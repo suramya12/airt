@@ -643,9 +643,12 @@ def attach_screenshot(store: Store, finding_id: str, evidence_id: str, caption: 
     return shots
 
 
+RETEST_VALUES = ("repeatable", "needs_state", "one_time")
+
+
 @op(("finding_id",),
     ("observation", "description", "impact", "scenario", "remediation", "references", "screenshots",
-     "cvss_vector", "cvss_score"),
+     "cvss_vector", "cvss_score", "retest", "retest_note"),
     "Fill the report fields of one of your findings: observation (what was seen, where; the demonstrated "
     "outcome; `description` is the same), impact (the potential impact, kept apart), scenario (short "
     "exploitation bullets, a JSON list or lines), remediation (bullets), references ([{title, url}] with "
@@ -653,9 +656,11 @@ def attach_screenshot(store: Store, finding_id: str, evidence_id: str, caption: 
     "capture_evidence_screenshot and browser_screenshot can attach them directly), and a CVSS:4.0 vector "
     "with its cvss_score (3.1 vectors are checked and scored by AIRT). The severity follows the vector: it is set "
     "to the CVSS base-score band (0.1-3.9 low, 4.0-6.9 medium, 7.0-8.9 high, 9.0-10 critical) and a "
-    "severity_note says when that changed it. Never changes the review status or reviewer.")
+    "severity_note says when that changed it. retest (repeatable, needs_state or one_time) with an optional "
+    "retest_note says whether a later retest can simply replay the proof. Never changes the review status or reviewer.")
 def update_finding(finding_id, observation=None, description=None, impact=None, scenario=None, remediation=None,
-                   references=None, screenshots=None, cvss_vector=None, cvss_score=None):
+                   references=None, screenshots=None, cvss_vector=None, cvss_score=None, retest=None,
+                   retest_note=None):
     store = Store(data_root())
     try:
         f = _finding(store, finding_id)
@@ -696,6 +701,13 @@ def update_finding(finding_id, observation=None, description=None, impact=None, 
                 sets["severity"] = new_sev
         elif cvss_score not in (None, ""):
             raise OpError("cvss_score goes with a CVSS:4.0 cvss_vector", "bad_input")
+        if retest not in (None, ""):
+            value = str(retest).strip().lower()
+            if value not in RETEST_VALUES:
+                raise OpError(f"retest must be one of {', '.join(RETEST_VALUES)}", "bad_input")
+            sets["retest"] = value
+        if retest_note not in (None, ""):
+            sets["retest_note"] = _text(retest_note, "retest_note", 300)
         if not sets:
             raise OpError("give at least one field to update", "bad_input")
         with store.tx():

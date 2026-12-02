@@ -31,6 +31,11 @@ def _or_np(v) -> str:
     return str(v).strip() if v not in (None, "") and str(v).strip() else NP
 
 
+def _marked_title(finding: dict) -> str:
+    ids = finding.get("integrity_warnings") or []
+    return finding["title"] + (" (Integrity warning: " + ", ".join(ids) + ")" if ids else "")
+
+
 def _safe_link(url: str) -> str | None:
     return url if re.match(r"https?://[^\s]+$", str(url or "")) else None
 
@@ -94,6 +99,8 @@ def _finding_table(x: dict, pngs: dict, final: bool) -> str:
            f"<span class='lab' style='margin-top:6px'>Potential impact</span>{_e(_or_np(x['impact']))}")
     if x["evidence_ids"]:
         obs += f"<p class='small'>Evidence: {_e(', '.join(x['evidence_ids']))}</p>"
+    if x["integrity_warnings"]:
+        obs += f"<p class='warn'>Integrity warning: {_e(', '.join(x['integrity_warnings']))}</p>"
     figs = "".join(
         f"<div class='figure'><img alt='Figure {f['n']}' src='data:image/png;base64,"
         f"{base64.b64encode(pngs[f['evidence_id']]).decode()}'><p class='cap'>Figure {f['n']}: "
@@ -110,6 +117,8 @@ def _finding_table(x: dict, pngs: dict, final: bool) -> str:
             ("Affected URLs", urls or _e(NP), False),
             ("Remediation", _list(x["remediation"]), False),
             ("References", f"<ul>{refs}</ul>" if refs else _e(NP), False)]
+    if x["retest"]:
+        body.append(("Retest", _e(x["retest"] + (" — " + x["retest_note"] if x["retest_note"] else "")), False))
     for label, content, own_label in body:
         inner = content if own_label else f"<span class='lab'>{_e(label)}</span>{content}"
         rows.append(f"<tr><td colspan='3'>{inner}</td></tr>")
@@ -129,6 +138,8 @@ def _coverage_html(d: dict) -> str:
            f"<b>{cov['cells']['total']}</b> (surface x parameter x vulnerability class). Frontier: "
            f"{cov['frontier']['visited']} pages visited, {cov['frontier']['queued']} queued, "
            f"{cov['frontier']['skipped']} skipped.</p>"]
+    out.append("<p>Provenance: " + _e(", ".join(f"{k}: {v}" for k, v in cov["provenance_counts"].items()))
+               + ". Seen in source, not yet observed: " + _e(", ".join(cov["source_only"]) or "none") + ".</p>")
     statuses = ("open", "tested_clean", "vulnerable", "not_applicable", "blocked")
     rows = "".join(f"<tr><td>{_e(c)}</td>" + "".join(f"<td>{n.get(s, 0)}</td>" for s in statuses) + "</tr>"
                    for c, n in sorted(cov["cells"]["by_class"].items()))
@@ -165,6 +176,8 @@ def build_html(d: dict, ctx: dict, pngs: dict) -> str:
                  + " Fixture results are not observations of the target.</p>")
     if not final:
         b.append("<p class='banner'>DRAFT: includes findings validated by AIRT that the analyst has not confirmed yet.</p>")
+    if d["integrity_warnings"]:
+        b.append("<h2>Integrity warnings</h2><p class='warn'>" + _e(", ".join(d["integrity_warnings"])) + "</p>")
     b.append("<h2>Executive summary</h2>")
     n = len(ctx["details"])
     b.append(f"<p>{n} finding{'s' if n != 1 else ''} {'are' if n != 1 else 'is'} reported"
@@ -201,12 +214,12 @@ def build_html(d: dict, ctx: dict, pngs: dict) -> str:
         b.append("<p>No findings to report.</p>")
     b.append("<h2>Appendices</h2><h3>A. Unvalidated leads</h3>")
     b.append(("<table class='plain'><tr><th>ID</th><th>Title</th><th>Severity</th><th>Status</th><th>URL</th></tr>"
-              + "".join(f"<tr><td>{_e(x['finding_id'])}</td><td>{_e(x['title'])}</td><td>{_e(x['severity'])}</td>"
+              + "".join(f"<tr><td>{_e(x['finding_id'])}</td><td>{_e(_marked_title(x))}</td><td>{_e(x['severity'])}</td>"
                         f"<td>{_e(x['review_status'])}</td><td>{_e(x['url'])}</td></tr>" for x in ctx["leads"])
               + "</table>") if ctx["leads"] else "<p>None.</p>")
     b.append("<h3>B. False positives and rejected findings</h3>")
     b.append(("<table class='plain'><tr><th>ID</th><th>Title</th><th>Status</th><th>Note</th></tr>"
-              + "".join(f"<tr><td>{_e(x['finding_id'])}</td><td>{_e(x['title'])}</td><td>{_e(x['review_status'])}</td>"
+              + "".join(f"<tr><td>{_e(x['finding_id'])}</td><td>{_e(_marked_title(x))}</td><td>{_e(x['review_status'])}</td>"
                         f"<td>{_e(x['triage_note'] or x['likely_false_positive'] or '')}</td></tr>" for x in ctx["rejected"])
               + "</table>") if ctx["rejected"] else "<p>None.</p>")
     c = d["coverage"]
@@ -355,6 +368,8 @@ def _docx_finding(doc, x: dict, pngs: dict, final: bool) -> None:
     _para(c, _or_np(x["impact"]))
     if x["evidence_ids"]:
         _para(c, "Evidence: " + ", ".join(x["evidence_ids"]), size=8.5)
+    if x["integrity_warnings"]:
+        _para(c, "Integrity warning: " + ", ".join(x["integrity_warnings"]), bold=True)
     _bullets(full[1], x["scenario"], "Exploitation Scenario")
     c = full[2]
     _para(c, "Evidence/Screenshots", bold=True, first=True)
@@ -383,6 +398,11 @@ def _docx_finding(doc, x: dict, pngs: dict, final: bool) -> None:
         _para(c, NP)
     for r in x["references"]:
         _para(c, f"• {r['title']}: {r['url']}" if _safe_link(r["url"]) else f"• {r['title']}")
+    if x["retest"]:
+        cells = t.add_row().cells
+        c = cells[0].merge(cells[2])
+        _para(c, "Retest", bold=True, first=True)
+        _para(c, x["retest"] + (" — " + x["retest_note"] if x["retest_note"] else ""))
     for row in t.rows:                    # rows may break across pages; nothing is kept together except figure+caption
         for cell in row.cells:
             for p in cell.paragraphs:
@@ -433,6 +453,9 @@ def build_docx(d: dict, ctx: dict, pngs: dict, path) -> None:
         doc.add_paragraph("WARNING: this report contains sample data. " + "; ".join(d["fixture_reasons"])).runs[0].bold = True
     if not final:
         doc.add_paragraph("DRAFT: includes findings validated by AIRT that the analyst has not confirmed yet.").runs[0].bold = True
+    if d["integrity_warnings"]:
+        doc.add_heading("Integrity warnings", 1)
+        doc.add_paragraph(", ".join(d["integrity_warnings"]))
     doc.add_heading("Executive summary", 1)
     n = len(ctx["details"])
     doc.add_paragraph(f"{n} finding{'s' if n != 1 else ''} reported; {len(ctx['leads'])} unvalidated lead(s) and "
@@ -461,6 +484,8 @@ def build_docx(d: dict, ctx: dict, pngs: dict, path) -> None:
     cov = d["coverage_matrix"]
     doc.add_paragraph(f"Surface entries: {cov['surfaces']}. Test cells: {cov['cells']['total']}. Frontier: "
                       f"{cov['frontier']['visited']} visited, {cov['frontier']['queued']} queued.")
+    doc.add_paragraph("Provenance: " + ", ".join(f"{k}: {v}" for k, v in cov["provenance_counts"].items())
+                      + ". Seen in source, not yet observed: " + (", ".join(cov["source_only"]) or "none"))
     statuses = ("open", "tested_clean", "vulnerable", "not_applicable", "blocked")
     _docx_table(doc, ("Class",) + tuple(s.replace("_", " ") for s in statuses),
                 [(c, *[str(v.get(s, 0)) for s in statuses]) for c, v in sorted(cov["cells"]["by_class"].items())]
@@ -477,11 +502,11 @@ def build_docx(d: dict, ctx: dict, pngs: dict, path) -> None:
     doc.add_heading("Appendices", 1)
     doc.add_heading("A. Unvalidated leads", 2)
     _docx_table(doc, ("ID", "Title", "Severity", "Status", "URL"),
-                [(x["finding_id"], x["title"], x["severity"], x["review_status"], x["url"]) for x in ctx["leads"]]
+                [(x["finding_id"], _marked_title(x), x["severity"], x["review_status"], x["url"]) for x in ctx["leads"]]
                 or [("None", "", "", "", "")])
     doc.add_heading("B. False positives and rejected findings", 2)
     _docx_table(doc, ("ID", "Title", "Status", "Note"),
-                [(x["finding_id"], x["title"], x["review_status"], x["triage_note"] or x["likely_false_positive"] or "")
+                [(x["finding_id"], _marked_title(x), x["review_status"], x["triage_note"] or x["likely_false_positive"] or "")
                  for x in ctx["rejected"]] or [("None", "", "", "")])
     c = d["coverage"]
     doc.add_heading("C. Checklist coverage", 2)

@@ -101,6 +101,11 @@ evidence shows.
   `request_handoff` call to make, see Computer control). Recorded fixtures are used only when the
   analyst set `AIRT_ADAPTER_FIXTURES` or passed `allow_fixture`; then say the result is fixture-based.
   Burp Community has no scanner: use `burp_import_items` (Save items) and the skill `airt-burp-community`.
+  A HAR file from browser DevTools or another proxy goes in with `import_har` (observations only; replay with
+  `send_request`).
+- `lookup_reference` looks up CWE, WSTG and ATT&CK entries offline. `verify_evidence` rehashes evidence files; a
+  file that changed makes `get_evidence` fail with `evidence_tampered` and the report lists it under Integrity
+  warnings. Report the ID to the analyst and never work around it.
 - New target with no manifest: use the `airt-intake` skill. Collect an **authorization
   reference** (a URL alone never creates scope), target origins, environment, credentials or
   **none**, and the active-testing mode, then `create_manifest`. For an open target pass no
@@ -131,6 +136,8 @@ Intruder, ZAP report export, a page that needs human-like interaction). AIRT doe
   remediation, references, CVSS vector) and screenshots from `capture_evidence_screenshot` (request and response as
   an image) or `browser_screenshot --finding-id` (the page, `--session` for signed in). A finding without them is
   listed by `coverage_status` as incomplete.
+- `update_finding` also takes `retest` (`repeatable`, `needs_state`, `one_time`) and `retest_note`: say whether a later
+  retest can replay the proof or needs fresh state.
 - Only the analyst's `review_finding` (an approval popup) confirms a finding. Never describe a
   finding as confirmed before `list_findings` shows it so. Tool findings are leads: run
   `recheck_scanner_findings` and say which look like false positives.

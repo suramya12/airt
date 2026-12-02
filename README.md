@@ -95,6 +95,16 @@ surface, writes its own payloads, runs shell tools, proves what it finds, and wr
 - **Your checklist, kept current.** Import CSV, JSON, or XLSX, or use the bundled OWASP WSTG
   black-box checklist. AIRT runs its own checks; the model proposes verdicts for the rest with
   evidence.
+- **Evidence you can check.** Every evidence file is stored under its SHA-256. `get_evidence` and
+  `build_report` rehash what they read or copy; a changed file raises `evidence_tampered`, and the
+  report leaves that proof out and lists it under "Integrity warnings". `verify_evidence` checks
+  every file for a run.
+- **Browser traffic you already have.** `import_har` reads a HAR export (DevTools or another proxy).
+- **An offline reference.** `lookup_reference` answers `CWE-89`, `WSTG-INPV-05`, `T1190`, or a
+  keyword, with links to the OWASP 2021 category and AIRT's vulnerability class. No network.
+- **Routes marked by how they were found.** Each surface is tagged `source` (seen in page code, never
+  requested), `traffic` (observed in a real request), or both; `coverage_status` lists the
+  source-only ones as "seen in source, not yet observed".
 - **A report you can hand over.** `build_report` writes Markdown, HTML, JSON, and SARIF with scope,
   coverage, findings by severity, evidence, and the audit-log hash.
 - **A tamper-evident trail.** Every action lands in a hash-chained log. Secrets and cookie values
@@ -117,6 +127,9 @@ surface, writes its own payloads, runs shell tools, proves what it finds, and wr
 | `zap_spider`, `zap_active_scan` | Starts a ZAP spider or active scan in an AIRT scope context, then imports alerts | ZAP to target directly | Fake ZAP server |
 | `zap_passive_read` | Reads ZAP's passive alerts after its queue drains | None from AIRT | Fake ZAP server |
 | `zap_import_report`, `burp_import_issues`, `burp_import_items` | Reads a saved report or Burp "Save items" export | None | Fixtures |
+| `import_har` | Reads a HAR 1.2 file from browser DevTools or another proxy; keeps in-scope exchanges as evidence with secrets withheld | None | Unit tests |
+| `verify_evidence`, `get_evidence` | Rehashes evidence files and refuses (or flags in the report) any that changed | None | Live (demo app) |
+| `lookup_reference` | Looks up a CWE, OWASP WSTG test, or MITRE ATT&CK technique offline | None | Unit tests |
 | `burp_scan` | Starts a Burp Pro scan through its REST API | Burp to target directly | Fake Burp server |
 | `newman_run` | Starts newman on a Postman collection you supply | newman to target directly | Fixtures |
 | `request_handoff`, `submit_handoff` | Hands a GUI step to the orchestrator's computer control, then ingests the screenshots and exports | Whatever the GUI tool sends | Unit tests |
@@ -298,7 +311,12 @@ summary (with a red box listing any gaps), and **Vulnerability Details**: one bo
 finding with the name (severity-coloured), CWE, OWASP Top 10, severity, CVSS score and vector,
 observation and potential impact, exploitation scenario, numbered screenshots with captions,
 affected URLs, remediation, and references. A missing field reads *Not provided*. Severity
-follows the CVSS score, and OWASP is filled from the CWE.
+follows the CVSS score, and OWASP is filled from the CWE. When a finding has no references, the CWE
+name from the offline reference is shown. An extra **Retest** row appears when the model set
+`retest` (`repeatable`, `needs_state`, `one_time`) and an optional `retest_note` with `update_finding`.
+
+If an evidence file no longer matches its hash, the report leaves it out, marks the finding, and
+lists the evidence ID under **Integrity warnings** (HTML, PDF, Word, Markdown, JSON).
 
 Screenshots come from two places: `capture_evidence_screenshot` draws the proof request and
 response like Burp Repeater, with the proof highlighted, and `browser_screenshot` shows the page,
@@ -335,6 +353,13 @@ traffic through Burp, so it all shows up in Burp's HTTP history. If Burp isn't a
 AIRT sends direct and says so in the result (`via_burp: false`). To give the model Burp's view of
 the site, select items in HTTP history or the site map, choose **Save items**, and ask the model to
 import the file (`burp_import_items`).
+
+**HAR import.** Browser DevTools (Network > Save all as HAR) and most proxies export HAR 1.2. Ask the
+model to import the file (`import_har --run-id <RUN> --path <file.har>`). AIRT keeps only in-scope
+entries, withholds Cookie, Authorization, Set-Cookie values and secret-looking query or form
+values before anything is written, counts duplicates and malformed entries, and refuses files over
+50 MB or 20000 entries. The exchanges are observations: replay them with `send_request`. The file
+must sit outside the AIRT data directory.
 
 Some steps only exist in a GUI: Repeater, Intruder in Community, ZAP's report export, or a page
 that needs a human-like interaction. When AIRT can't do a step, it says so with a

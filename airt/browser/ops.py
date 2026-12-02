@@ -251,26 +251,28 @@ def _register_surface_from(store, scope, run_id: str, page_url: str, surface: di
     """Forms, query parameters and JS endpoints of a page join the coverage surface (best effort)."""
     touched = []
     try:
-        sid, _ = coverage.register_surface(store, scope, run_id, "GET", page_url, (), "attack_surface")
+        sid, _ = coverage.register_surface(store, scope, run_id, "GET", page_url, (), "attack_surface",
+                                             provenance="traffic")
         touched.append(sid)
         for f in surface.get("forms", []):
             loc = "query" if f["method"] == "GET" else "body"
             params = [{"name": x["name"], "location": loc, "type_hint": _FIELD_HINTS.get(x["type"], "text")}
                       for x in f.get("fields", [])]
             touched.append(coverage.register_surface(store, scope, run_id, f["method"], f["action"], params,
-                                                     "attack_surface")[0])
+                                                     "attack_surface", provenance="source")[0])
         for u, names in (surface.get("params") or {}).items():
             touched.append(coverage.register_surface(store, scope, run_id, "GET", u,
                                                      [{"name": n, "location": "query"} for n in names],
-                                                     "attack_surface")[0])
+                                                     "attack_surface", provenance="source")[0])
         for e in surface.get("endpoints", []):
             ep = e["url"] if e["url"].startswith("http") else urljoin(page_url, e["url"])
             if urlsplit(ep).scheme in ("http", "https"):
-                touched.append(coverage.register_surface(store, scope, run_id, "GET", ep, (), "attack_surface")[0])
+                touched.append(coverage.register_surface(store, scope, run_id, "GET", ep, (), "attack_surface",
+                                                         provenance="source")[0])
         for name in surface.get("file_uploads", []):
             touched.append(coverage.register_surface(store, scope, run_id, "POST", page_url,
                                                      [{"name": name, "location": "body", "type_hint": "file"}],
-                                                     "attack_surface")[0])
+                                                     "attack_surface", provenance="source")[0])
     except Exception:
         pass
     return touched

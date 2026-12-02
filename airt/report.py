@@ -10,12 +10,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
-import shutil
+import uuid
 from pathlib import Path
 
 from . import __version__, auditlog, coverage as coverage_engine, findings
 from .common import OpError, data_root, now_iso
+from .evidence import checked_bytes
 from .ops import _truthy, op
 from .report_doc import build_docx, build_html, build_pdf
 from .review import cvss_score, cvss_severity, latest_annotations
@@ -91,20 +93,41 @@ def _sev(value) -> str:
     return v if v in SEV_ORDER else "unrated"
 
 
-def _evidence_refs(store: Store, ids, out_dir: Path) -> list[dict]:
+def _quarantine(store: Store, path: Path) -> None:
+    if path.exists() or path.is_symlink():
+        folder = store.data_root / "integrity_quarantine"
+        folder.mkdir(parents=True, exist_ok=True)
+        os.replace(path, folder / f"{uuid.uuid4().hex}-{path.name}")
+
+
+def _evidence_refs(store: Store, ids, out_dir: Path, warnings: set) -> list[dict]:
     """Cited evidence, copied into <report folder>/evidence/ and referenced by relative path."""
     out = []
     for i in ids:
-        r = store.conn.execute("SELECT path FROM evidence WHERE id=?", (i,)).fetchone()
+        r = store.conn.execute("SELECT * FROM evidence WHERE id=?", (i,)).fetchone()
         rel = None
         if r:
             src = store.data_root / r["path"]
-            if src.is_file():
+            raw, state = checked_bytes(store.data_root, r)
+            dst = out_dir / "evidence" / f"{i}{src.suffix}"
+            if state == "ok":
                 (out_dir / "evidence").mkdir(parents=True, exist_ok=True)
-                dst = out_dir / "evidence" / f"{i}{src.suffix}"
-                if not dst.exists():
-                    shutil.copyfile(src, dst)
-                rel = f"evidence/{i}{src.suffix}"
+                if dst.is_symlink():
+                    state = "mismatch"
+                elif dst.exists():
+                    try:
+                        if hashlib.sha256(dst.read_bytes()).hexdigest() != r["sha256"]:
+                            state = "mismatch"
+                    except OSError:
+                        state = "missing"
+                else:
+                    dst.write_bytes(raw)
+                if state == "ok":
+                    rel = f"evidence/{i}{src.suffix}"
+            if state != "ok":
+                _quarantine(store, dst)
+        if not rel:
+            warnings.add(i)
         out.append({"id": i, "path": rel})
     return out
 
@@ -145,7 +168,7 @@ def _count(store: Store, run_id: str, type_: str) -> int:
     return store.conn.execute("SELECT COUNT(*) FROM events WHERE run_id=? AND type=?", (run_id, type_)).fetchone()[0]
 
 
-def _finding_entry(store: Store, f: dict, out_dir: Path) -> dict:
+def _finding_entry(store: Store, f: dict, out_dir: Path, warnings: set) -> dict:
     v = findings.finding_view(f)
     score, version = None, None
     if v["cvss_vector"] and str(v["cvss_vector"]).startswith("CVSS:4.0/"):
@@ -160,10 +183,17 @@ def _finding_entry(store: Store, f: dict, out_dir: Path) -> dict:
               "endpoint": findings.endpoint_display(i["url"], i["param"]),
               "validated": i["status"] == "validated"} for i in findings.list_instances(store, f["id"])]
     sev = cvss_severity(score) if score is not None else v["severity"]          # the severity follows the CVSS band
+    ids = list(v["evidence_ids"]) + list(v["validation_evidence"])
+    ids += [s["evidence_id"] for s in v["screenshots"]]
+    ids += [i for inst in insts for i in inst["evidence_ids"]]
+    refs = {r["id"]: r for r in _evidence_refs(store, dict.fromkeys(ids), out_dir, warnings)}
+    bad = [i for i in dict.fromkeys(ids) if not refs[i]["path"]]
     return {**v, "severity": _sev(sev), "severity_as_given": f["severity"], "confidence": f["confidence"],
             "description": f.get("description") or "", "reproduction": f.get("reproduction") or "",
-            "evidence": _evidence_refs(store, v["evidence_ids"], out_dir),
-            "validation_evidence": _evidence_refs(store, v["validation_evidence"], out_dir),
+            "evidence": [refs[i] for i in v["evidence_ids"]],
+            "validation_evidence": [refs[i] for i in v["validation_evidence"]],
+            "screenshots": [s for s in v["screenshots"] if refs[s["evidence_id"]]["path"]],
+            "integrity_warnings": bad, "retest": f.get("retest"), "retest_note": f.get("retest_note"),
             "instances": insts,
             "cvss_score": score, "cvss_version": version,
             "cvss_severity": cvss_severity(score) if score is not None and version == "3.1" else None,
@@ -179,10 +209,15 @@ def collect(store: Store, run_id: str, out_dir: Path | None = None) -> dict:
     eng = store.get_engagement(run["engagement_id"])
     scope = load_manifest(eng["manifest_path"])
     out_dir = out_dir or store.data_root / "exports" / run_id
+    if out_dir.is_symlink():
+        _quarantine(store, out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    if (out_dir / "evidence").is_symlink():
+        _quarantine(store, out_dir / "evidence")
     rows = store.list_rows(run_id)
     notes = latest_annotations(store, run_id)
-    entries = [_finding_entry(store, f, out_dir) for f in findings.list_findings(store, run_id)]
+    warnings = set()
+    entries = [_finding_entry(store, f, out_dir, warnings) for f in findings.list_findings(store, run_id)]
     scanner = _events(store, run_id, SCANNER_EVENTS)
     fixture_why = []
     if any(e["live_or_fixture"] == "fixture" for e in entries):
@@ -204,6 +239,7 @@ def collect(store: Store, run_id: str, out_dir: Path | None = None) -> dict:
     if fixture_why:
         limits.append("Some results are sample data, not observations of the target.")
     cov = coverage_engine.status_data(store, run_id, 10)
+    cov.update(coverage_engine.provenance_summary(store.conn, run_id))
     d = {
         "schema": SCHEMA, "schema_doc": SCHEMA_DOC, "generated_at": now_iso(),
         "header": {
@@ -221,7 +257,7 @@ def collect(store: Store, run_id: str, out_dir: Path | None = None) -> dict:
         "coverage": coverage(rows, notes), "row_counts": row_counts(rows), "coverage_matrix": cov,
         "model_verdicts": [{"row_id": r["row_id"], "title": r["title"], "airt_verdict": r["verdict"],
                             **notes[r["row_id"]]} for r in rows if r["row_id"] in notes],
-        "findings": entries, "scanner_imports": scanner,
+        "findings": entries, "scanner_imports": scanner, "integrity_warnings": sorted(warnings),
         "autonomous_activity": {"send_request_requests": len(probes), "run_shell_commands": _count(store, run_id, "shell.run"),
                                 "blocked_connections": _count(store, run_id, "scope.blocked") + _count(store, run_id, "probe.blocked"),
                                 "model_findings": sum(1 for e in entries if e["source_kind"] == "model")},
@@ -255,21 +291,41 @@ def prepare(store: Store, d: dict, final: bool) -> tuple[dict, dict]:
     for e in details_src:
         figs = []
         for s in e["screenshots"]:
-            row = store.conn.execute("SELECT path,kind FROM evidence WHERE id=?", (s["evidence_id"],)).fetchone()
-            src = store.data_root / row["path"] if row else None
-            if not src or not src.is_file() or row["kind"] not in ("png", "jpeg"):
+            row = store.conn.execute("SELECT * FROM evidence WHERE id=?", (s["evidence_id"],)).fetchone()
+            raw, state = checked_bytes(store.data_root, row) if row else (None, "missing")
+            if state != "ok" or row["kind"] not in ("png", "jpeg"):
+                if s["evidence_id"] not in e["integrity_warnings"]:
+                    e["integrity_warnings"].append(s["evidence_id"])
+                if s["evidence_id"] not in d["integrity_warnings"]:
+                    d["integrity_warnings"].append(s["evidence_id"])
+                if row:
+                    _quarantine(store, store.data_root / "exports" / d["header"]["run_id"] / "evidence" /
+                                f"{s['evidence_id']}{Path(row['path']).suffix}")
+                for ref in e["evidence"] + e["validation_evidence"]:
+                    if ref["id"] == s["evidence_id"]:
+                        ref["path"] = None
                 continue
-            pngs.setdefault(s["evidence_id"], src.read_bytes())
+            pngs.setdefault(s["evidence_id"], raw)
             n += 1
             figs.append({"n": n, "evidence_id": s["evidence_id"], "caption": s.get("caption") or ""})
+        e["screenshots"] = [s for s in e["screenshots"] if s["evidence_id"] in pngs]
         insts = [i for i in e["instances"] if i["status"] != "false_positive" and (i["validated"] or not final)]
         vec = e["cvss_vector"]
+        refs = e["references"]
+        if not refs and e["cwe"]:
+            from .reference import cwe_name
+            name = cwe_name(e["cwe"])
+            if name:
+                ident = str(e["cwe"])
+                refs = [{"title": f"{ident if ident.upper().startswith('CWE-') else 'CWE-' + ident}: {name}", "url": ""}]
+                e["references"] = refs
         details.append({
             "finding_id": e["finding_id"], "title": e["title"], "severity": e["severity"], "status": e["review_status"],
             "cwe_text": f"CWE-{e['cwe']}" if e["cwe"] else "Not provided", "owasp_text": e["owasp"] or "Not provided",
             "cvss_text": f"{e['cvss_score']} (CVSS {e['cvss_version']})" if e["cvss_score"] is not None else "Not provided",
             "vector_text": vec or "Not provided", "observation": e["observation"], "impact": e["impact"],
-            "scenario": e["scenario"], "remediation": e["remediation"], "references": e["references"],
+            "scenario": e["scenario"], "remediation": e["remediation"], "references": refs,
+            "integrity_warnings": e["integrity_warnings"], "retest": e["retest"], "retest_note": e["retest_note"],
             "figures": figs, "instances": insts, "evidence_ids": [r["id"] for r in e["evidence"]],
             "cvss_sort": e["cvss_score"]})
     counts: dict = {}
@@ -292,6 +348,10 @@ def _md_finding(e: dict, dups: dict) -> list[str]:
     if e["cvss_vector"]:
         meta.append(f"CVSS: {_md(e['cvss_vector'])}" + (f" ({e['cvss_score']})" if e["cvss_score"] is not None else ""))
     out.append("- " + "; ".join(meta))
+    if e["integrity_warnings"]:
+        out.append("- **Integrity warning:** " + _md(", ".join(e["integrity_warnings"])))
+    if e["retest"]:
+        out.append("- Retest: " + _md(e["retest"]) + (" — " + _md(e["retest_note"]) if e["retest_note"] else ""))
     if e["url"]:
         out.append(f"- URL: {_md(e['url'])}")
     if e["likely_false_positive"]:
@@ -310,7 +370,7 @@ def _md_finding(e: dict, dups: dict) -> list[str]:
             f"  - {i['method']} {_md(i['endpoint'])}" + (f" (parameter: {_md(i['param'])})" if i["param"] else "")
             + ("" if i["validated"] else " (not validated)") for i in e["instances"]]
     for s in e["screenshots"]:
-        out.append(f"- Figure: {_md(s.get('caption') or s['evidence_id'])} (evidence/{s['evidence_id']}.png)")
+        out.append(f"- Figure: {_md(s.get('caption') or s['evidence_id'])} ({s['evidence_id']})")
     if e["references"]:
         out += ["- References:"] + [f"  - {_md(r['title'])}: {_md(r['url'])}" for r in e["references"]]
     if e["triage_note"]:
@@ -337,6 +397,8 @@ def render_md(d: dict, ctx: dict) -> str:
     if d["fixture_warning"]:
         out += ["> **WARNING: this report contains sample data.** " + _md("; ".join(d["fixture_reasons"])) +
                 " Fixture results are not observations of the target.", ""]
+    if d["integrity_warnings"]:
+        out += ["## Integrity warnings", "", _md(", ".join(d["integrity_warnings"])), ""]
     out += ["## Engagement", ""]
     for label, val in (("Authorization reference", h["authorization_ref"]), ("Environment", h["environment"]),
                        ("Origins", ", ".join(h["origins"])), ("Paths allowed", ", ".join(h["path_allow"])),
@@ -358,6 +420,8 @@ def render_md(d: dict, ctx: dict) -> str:
                        ("Unfinished", "unfinished")):
         out.append(f"- {label}: {c[key]}")
     cm = d["coverage_matrix"]
+    out.append("- Provenance: " + ", ".join(f"{k}: {v}" for k, v in cm["provenance_counts"].items()))
+    out.append("- Seen in source, not yet observed: " + _md(", ".join(cm["source_only"]) or "none"))
     out += ["", f"Test cells: {cm['cells']['total']} ({', '.join(f'{k} {v}' for k, v in cm['cells']['by_status'].items())}); "
             f"surfaces {cm['surfaces']}; pages left to crawl {cm['frontier']['queued']}."]
     if not cm["complete"]:
@@ -461,6 +525,9 @@ def build_report(run_id, formats=DEFAULT_FORMATS, final=False):
         store.get_run(run_id)
         d = collect(store, run_id, out_dir)
         ctx, pngs = prepare(store, d, final)
+        if d["integrity_warnings"]:
+            for name in FILE_NAMES.values():
+                _quarantine(store, out_dir / name)
         ctx["tools"] = _tools(store, run_id)
         ok_status = ("confirmed",) if final else None
         doc = d if ok_status is None else {**d, "findings": [e for e in d["findings"] if e["review_status"] in ok_status]}
@@ -489,6 +556,7 @@ def build_report(run_id, formats=DEFAULT_FORMATS, final=False):
                 "findings": len(d["findings"]), "findings_reported": len(ctx["details"]),
                 "figures": sum(len(x["figures"]) for x in ctx["details"]), "coverage": d["coverage"],
                 "row_counts": d["row_counts"], "coverage_complete": d["coverage_matrix"]["complete"],
-                "fixture_warning": d["fixture_warning"], "verify_log_ok": d["audit"]["verify_log_ok"]}
+                "fixture_warning": d["fixture_warning"], "verify_log_ok": d["audit"]["verify_log_ok"],
+                "integrity_warnings": d["integrity_warnings"]}
     finally:
         store.close()

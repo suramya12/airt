@@ -9,6 +9,17 @@ from . import redact
 from .common import now_iso, sha256_bytes
 
 
+def checked_bytes(data_root, row):
+    """Return verified bytes and status without parsing or trusting a file path."""
+    try:
+        data = (Path(data_root) / row["path"]).read_bytes()
+    except OSError:
+        return None, "missing"
+    if sha256_bytes(data) != row["sha256"]:
+        return None, "mismatch"
+    return data, "ok"
+
+
 def _write(data_root: Path, data: bytes, ext: str) -> tuple[str, str]:
     sha = sha256_bytes(data)
     rel = f"evidence/{sha[:2]}/{sha}.{ext}"

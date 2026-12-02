@@ -16,11 +16,12 @@ Steps:
    stop), then `.\airt.ps1 complete_run --run-id <RUN>`. Findings need their report fields first:
    `update_finding --finding-id <F> --observation ... --impact ... --scenario ... --remediation ...
    --references ... --cvss-vector ...` and figures from `capture_evidence_screenshot` or
-   `browser_screenshot --finding-id <F>`.
+   `browser_screenshot --finding-id <F>`. Add `--retest repeatable|needs_state|one_time` (and
+   `--retest-note`) so the report shows whether a retest can replay the proof.
 2. `.\airt.ps1 recheck_scanner_findings --run-id <RUN>` if scanner findings exist and it hasn't
    run (needs model requests on and the run authorized; skip it otherwise and say so).
 3. `.\airt.ps1 list_findings --run-id <RUN>` (counts per status, affected URLs per finding).
-4. `.\airt.ps1 verify_log`
+4. `.\airt.ps1 verify_log` and `.\airt.ps1 verify_evidence --run-id <RUN>` (rehashes the evidence files).
 5. `.\airt.ps1 export_csv --run-id <RUN>` (checklist with AIRT verdicts, model-proposed verdicts,
    and linked finding IDs).
 6. `.\airt.ps1 build_report --run-id <RUN>` writes to `<data_root>/exports/<RUN>/`:
@@ -50,6 +51,11 @@ Output to the analyst:
   `verify_log` result.
 - Exports stay on this machine; sending them to clients, SOC, or remediation teams is the
   analyst's action.
+
+Integrity warnings: if `build_report` returns `integrity_warnings` or `get_evidence` says
+`evidence_tampered`, the proof file changed after it was stored. The report omits it and lists the evidence ID
+under "Integrity warnings". Tell the analyst which IDs, do not describe those findings as proven by that
+evidence, and do not rebuild around it.
 
 Recovery: if `verify_log` reports a break, give the first bad event ID and stop making claims
 about the run's integrity until the analyst reviews it. If `build_report` fails, still give the

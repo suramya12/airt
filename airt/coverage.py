@@ -157,7 +157,8 @@ def ensure_cells(store: Store, run_id: str, sid: str, method: str, template: str
 
 # ------------------------------------------------------------------ surface
 def register_surface(store: Store, scope, run_id: str, method: str, url: str, params=(), source: str = "crawl",
-                     page_evidence_id: str | None = None, example: str | None = None) -> tuple[str | None, int]:
+                     page_evidence_id: str | None = None, example: str | None = None,
+                     provenance: str | None = None) -> tuple[str | None, int]:
     """Add (or merge into) the surface entry for METHOD + path template. Out-of-scope URLs are dropped.
     Returns (surface_id or None, new cells)."""
     ok, _ = scope.check_url(url)
@@ -170,28 +171,55 @@ def register_surface(store: Store, scope, run_id: str, method: str, url: str, pa
     if "{id}" in template and not any(p["location"] == "path" for p in plist):
         plist.append({"name": "{id}", "location": "path", "type_hint": "numeric"})
     ex = example if example is not None else normalize_url(url)
+    if source in ("send_request", "burp_items", "har"):
+        provenance = "traffic"
+    if provenance not in (None, "traffic", "source"):
+        raise ValueError("unknown surface provenance")
     with store.tx():
         r = store.conn.execute("SELECT * FROM surface WHERE run_id=? AND method=? AND path_template=?",
                                (run_id, method, template)).fetchone()
+        origins = set(json.loads(r["provenance"] or "[]")) if r else set()
+        if provenance:
+            origins.add(provenance)
+        origins_json = json.dumps(sorted(origins))
         if r:
             sid = r["id"]
             merged = _merge_params(json.loads(r["params"] or "[]"), plist)
-            store.conn.execute("UPDATE surface SET params=?, example_url=COALESCE(example_url, ?), "
+            store.conn.execute("UPDATE surface SET params=?, provenance=?, example_url=COALESCE(example_url, ?), "
                                "page_evidence_id=COALESCE(page_evidence_id, ?) WHERE run_id=? AND id=?",
-                               (json.dumps(merged), ex, page_evidence_id, run_id, sid))
+                               (json.dumps(merged), origins_json, ex, page_evidence_id, run_id, sid))
         else:
             sid, merged = "S-" + secrets.token_hex(4), plist
             store.conn.execute(
                 "INSERT INTO surface(run_id,id,method,path_template,params,source,page_evidence_id,first_seen,"
-                "example_url) VALUES (?,?,?,?,?,?,?,?,?)",
-                (run_id, sid, method, template, json.dumps(merged), source, page_evidence_id, now_iso(), ex))
+                "example_url,provenance) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (run_id, sid, method, template, json.dumps(merged), source, page_evidence_id, now_iso(), ex, origins_json))
         new = ensure_cells(store, run_id, sid, method, template, merged)
     return sid, new
 
 
 def surface_view(r) -> dict:
     return {"surface_id": r["id"], "method": r["method"], "path_template": r["path_template"],
-            "params": json.loads(r["params"] or "[]"), "source": r["source"], "example_url": r["example_url"]}
+            "params": json.loads(r["params"] or "[]"),
+            "source": r["source"], "example_url": r["example_url"], "provenance": json.loads(r["provenance"] or "[]")}
+
+
+def provenance_summary(conn, run_id: str) -> dict:
+    """Source and traffic counts overlap. Unknown means the origin cannot be inferred."""
+    counts = {"source": 0, "traffic": 0, "both": 0, "unknown": 0}
+    source_only = []
+    for r in conn.execute("SELECT provenance, method, path_template FROM surface WHERE run_id=? "
+                          "ORDER BY path_template, method", (run_id,)):
+        origins = json.loads(r["provenance"] or "[]")
+        for origin in origins:
+            counts[origin] += 1
+        if not origins:
+            counts["unknown"] += 1
+        elif len(origins) == 2:
+            counts["both"] += 1
+        elif origins == ["source"]:
+            source_only.append(f"{r['method']} {r['path_template']}")
+    return {"provenance_counts": counts, "source_only": redact.scrub(source_only)}
 
 
 def _body_params(body) -> list[dict]:
@@ -297,7 +325,7 @@ def add_urls(store: Store, scope, run_id: str, items, source: str) -> dict:
     n_surface = n_frontier = 0
     for method, url in items:
         try:
-            sid, _ = register_surface(store, scope, run_id, method, url, (), source)
+            sid, _ = register_surface(store, scope, run_id, method, url, (), source, provenance="traffic")
             n_surface += bool(sid)
             if sid and str(method).upper() == "GET":
                 n_frontier += frontier_add(store, scope, run_id, url, 1) == "added"
@@ -433,7 +461,7 @@ def status_data(store: Store, run_id: str, limit: int = 30) -> dict:
         reasons.append(f"{len(incomplete)} findings missing report fields or screenshots")
     return {"run_id": run_id, "run_status": run["status"], "complete": not reasons, "incomplete_because": reasons,
             "hard_stop": stop, "warnings": [w for w in [shell_warning(store, run, scope)] if w],
-            "surfaces": surfaces,
+            "surfaces": surfaces, **provenance_summary(store.conn, run_id),
             "cells": {"total": sum(totals.values()), "by_status": totals, "by_class": by_class},
             "frontier": fr,
             "rows": {"model_testing": len(mt), "model_testing_without_class": len(no_class),

@@ -1,6 +1,6 @@
 # AIRT build status
 
-Updated 2026-12-02. v0.7.0. Resume work from "Next" below.
+Updated 2026-12-02. v0.8.0. Resume work from "Next" below.
 
 Tested on: Windows 11 Home (build 26300), Python 3.12.10, Playwright 1.49.1 (Chromium 1148),
 Codex CLI 0.172.0. macOS and Linux: launchers and setup.sh written, **untested**.
@@ -64,6 +64,10 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 | Codex discovers skills/AGENTS.md; runs dry_run + start_engagement from first message | live | codex exec log; run RUN-20261201-193942 |
 | Codex drives worker/row/evidence end to end | **awaiting** | Codex usage limit hit after start; same commands passed by hand |
 | Detached worker inside Codex `workspace-write` sandbox | **awaiting** | detached worker tested outside Codex only |
+| Evidence integrity: tampered JSON/PNG evidence and a stale export copy caught by `get_evidence`, `verify_evidence`, `build_report` (html/md/json/docx) | live (demo app) | tests/test_p6_evidence.py |
+| HAR 1.2 import: scope, duplicates, malformed entries, size caps; no cookie/Authorization/token value in any data byte | live (demo app, synthetic HAR) | tests/test_p6_evidence.py |
+| Offline reference lookup (CWE, WSTG, ATT&CK) by ID and keyword; report References row falls back to the CWE name | unit | tests/test_p6_evidence.py |
+| Route provenance (`source` / `traffic` / both) with old-DB migration; `retest` field on findings | live (demo app) / unit | tests/test_p6_evidence.py |
 
 ## Honest limitations
 
@@ -91,7 +95,7 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 
 ## Next (in order)
 
-0. ARTEX-inspired roadmap (0.8 evidence integrity + HAR intake, 0.9 retest history, 0.10 parallel workers +
+0. ARTEX-inspired roadmap (0.8 evidence integrity + HAR intake: done, 0.9 retest history, 0.10 parallel workers +
    live browser takeover, 1.0 sealed shell runner), pending analyst approval. First live run of the built-in chat
    with a paid provider.
 

@@ -1,0 +1,120 @@
+- id: T1190
+  name: Exploit Public-Facing Application
+  summary: A weakness in an exposed application can provide initial access.
+- id: T1078
+  name: Valid Accounts
+  summary: An adversary uses legitimate accounts to access resources.
+- id: T1078.001
+  name: Default Accounts
+  summary: An adversary uses accounts shipped with default access settings.
+- id: T1078.002
+  name: Domain Accounts
+  summary: An adversary uses accounts managed by a domain.
+- id: T1078.003
+  name: Local Accounts
+  summary: An adversary uses accounts local to a system.
+- id: T1078.004
+  name: Cloud Accounts
+  summary: An adversary uses accounts belonging to a cloud environment.
+- id: T1110
+  name: Brute Force
+  summary: Repeated authentication attempts may uncover valid credentials.
+- id: T1110.001
+  name: Password Guessing
+  summary: An adversary tries likely passwords against accounts.
+- id: T1110.002
+  name: Password Cracking
+  summary: An adversary attempts to recover passwords from password data.
+- id: T1110.003
+  name: Password Spraying
+  summary: An adversary tries a small set of passwords across multiple accounts.
+- id: T1110.004
+  name: Credential Stuffing
+  summary: Previously acquired credentials are tried against another service.
+- id: T1059
+  name: Command and Scripting Interpreter
+  summary: An adversary uses an interpreter to run commands or scripts.
+- id: T1059.007
+  name: JavaScript
+  summary: JavaScript can be used as an execution environment.
+- id: T1505
+  name: Server Software Component
+  summary: An adversary changes server components to maintain access.
+- id: T1505.003
+  name: Web Shell
+  summary: A server-side component provides an adversary with remote access.
+- id: T1552
+  name: Unsecured Credentials
+  summary: Credentials may be exposed in poorly protected locations.
+- id: T1552.001
+  name: Credentials In Files
+  summary: Credentials may be present in accessible files.
+- id: T1552.004
+  name: Private Keys
+  summary: Private cryptographic keys can provide access when exposed.
+- id: T1552.005
+  name: Cloud Instance Metadata API
+  summary: Cloud instance metadata may expose credentials to a workload.
+- id: T1539
+  name: Steal Web Session Cookie
+  summary: A stolen session cookie may permit access as its owner.
+- id: T1185
+  name: Browser Session Hijacking
+  summary: An adversary interferes with an existing browser session.
+- id: T1212
+  name: Exploitation for Credential Access
+  summary: A software weakness may expose credentials.
+- id: T1213
+  name: Data from Information Repositories
+  summary: An adversary accesses information held in shared repositories.
+- id: T1213.001
+  name: Confluence
+  summary: Information stored in Confluence may be accessed by an adversary.
+- id: T1213.002
+  name: Sharepoint
+  summary: Information stored in SharePoint may be accessed by an adversary.
+- id: T1530
+  name: Data from Cloud Storage
+  summary: An adversary accesses data in cloud storage.
+- id: T1557
+  name: Adversary-in-the-Middle
+  summary: An adversary positions itself between communicating parties.
+- id: T1557.001
+  name: LLMNR/NBT-NS Poisoning and SMB Relay
+  summary: Local network name resolution and authentication can be redirected through an adversary.
+- id: T1557.002
+  name: ARP Cache Poisoning
+  summary: Altered address resolution can redirect local network traffic.
+- id: T1557.003
+  name: DHCP Spoofing
+  summary: A deceptive DHCP service can influence network configuration.
+- id: T1531
+  name: Account Access Removal
+  summary: An adversary prevents legitimate users from accessing accounts.
+- id: T1098
+  name: Account Manipulation
+  summary: Changes to an account can preserve or increase adversary access.
+- id: T1136
+  name: Create Account
+  summary: An adversary creates an account to retain access.
+- id: T1136.003
+  name: Cloud Account
+  summary: An adversary creates an account in a cloud environment.
+- id: T1528
+  name: Steal Application Access Token
+  summary: An application access token can be taken and reused.
+- id: T1550
+  name: Use Alternate Authentication Material
+  summary: Authentication material other than a password may provide access.
+- id: T1550.001
+  name: Application Access Token
+  summary: An adversary uses an application access token to authenticate.
+- id: T1606
+  name: Forge Web Credentials
+  summary: An adversary creates web credentials that a service may accept.
+- id: T1606.001
+  name: Web Cookies
+  summary: A forged web cookie may be accepted as an authenticated session.
+- id: T1606.002
+  name: SAML Tokens
+  summary: A forged SAML token may be accepted by a relying service.

@@ -68,7 +68,11 @@ CREATE TABLE IF NOT EXISTS zap_alert_keys(
 CREATE TABLE IF NOT EXISTS surface(
   run_id TEXT NOT NULL, id TEXT NOT NULL, method TEXT NOT NULL, path_template TEXT NOT NULL,
   params TEXT NOT NULL DEFAULT '[]', source TEXT, page_evidence_id TEXT, first_seen TEXT, example_url TEXT,
+  provenance TEXT NOT NULL DEFAULT '[]',
   PRIMARY KEY(run_id, id), UNIQUE(run_id, method, path_template));
+CREATE TABLE IF NOT EXISTS har_exchanges(
+  run_id TEXT NOT NULL REFERENCES runs(run_id), digest TEXT NOT NULL, evidence_id TEXT NOT NULL REFERENCES evidence(id),
+  PRIMARY KEY(run_id, digest));
 CREATE TABLE IF NOT EXISTS frontier(
   run_id TEXT NOT NULL, url TEXT NOT NULL, depth INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'queued',
   reason TEXT, PRIMARY KEY(run_id, url));
@@ -99,7 +103,8 @@ FINDING_COLS = (("source_kind", "TEXT DEFAULT 'tool'"), ("review_status", "TEXT 
                 ("reproduction", "TEXT"), ("evidence_ids", "TEXT"), ("validation_evidence", "TEXT"),
                 ("duplicate_of", "TEXT"), ("triage_note", "TEXT"), ("reviewer", "TEXT"), ("reviewed_at", "TEXT"),
                 ("likely_false_positive", "TEXT"), ("impact", "TEXT"), ("scenario", "TEXT"), ("remediation", "TEXT"),
-                ("references_json", "TEXT"), ("screenshots", "TEXT"), ("cvss_score", "REAL"))
+                ("references_json", "TEXT"), ("screenshots", "TEXT"), ("cvss_score", "REAL"),
+                ("retest", "TEXT"), ("retest_note", "TEXT"))
 
 ROW_COLS = {"state", "verdict", "reason", "needs", "evidence_ids", "reviewer", "notes", "tool",
             "finished_at", "resume_after", "attempts_n"}
@@ -143,6 +148,13 @@ class Store:
         self._migrate()
 
     def _migrate(self):
+        if "provenance" not in {r[1] for r in self.conn.execute("PRAGMA table_info(surface)")}:
+            with self.tx():
+                if "provenance" not in {r[1] for r in self.conn.execute("PRAGMA table_info(surface)")}:
+                    self.conn.execute("ALTER TABLE surface ADD COLUMN provenance TEXT NOT NULL DEFAULT '[]'")
+                    # Earlier crawls used the same source label for fetched pages and links.
+                    self.conn.execute("UPDATE surface SET provenance=? WHERE source IN ('send_request','burp_items')",
+                                      (json.dumps(["traffic"]),))
         if "credential_profile" not in {r[1] for r in self.conn.execute("PRAGMA table_info(runs)")}:
             with self.tx():
                 if "credential_profile" not in {r[1] for r in self.conn.execute("PRAGMA table_info(runs)")}:

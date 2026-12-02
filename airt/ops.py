@@ -400,11 +400,15 @@ def get_evidence(evidence_id):
         e = store.conn.execute("SELECT * FROM evidence WHERE id=?", (evidence_id.strip(),)).fetchone()
         if not e:
             raise OpError(f"unknown evidence id '{evidence_id}'", "evidence_not_found")
+        from .evidence import checked_bytes
+        raw, state = checked_bytes(store.data_root, e)
+        if state != "ok":
+            raise OpError(f"evidence {e['id']} is {state}", "evidence_tampered" if state == "mismatch" else "evidence_not_found")
         path = store.data_root / e["path"]
         if e["kind"] in ("png", "jpeg"):
             return {"evidence_id": e["id"], "kind": e["kind"], "sha256": e["sha256"], "path": str(path),
                     "run_id": e["run_id"], "row_id": e["row_id"]}
-        doc = json.loads(path.read_text(encoding="utf-8"))
+        doc = json.loads(raw.decode("utf-8"))
         resp = (doc.get("observation") or {}).get("response")
         if isinstance(resp, dict) and isinstance(resp.get("body_full"), str) and len(resp["body_full"]) > BODY_VIEW:
             total = len(resp["body_full"])       # the file keeps the whole body; the view stays small
@@ -414,13 +418,43 @@ def get_evidence(evidence_id):
         shots = []
         shot = (doc.get("observation") or {}).get("screenshot")
         if isinstance(shot, str) and shot.startswith("EV-"):
-            s = store.conn.execute("SELECT path FROM evidence WHERE id=?", (shot,)).fetchone()
+            s = store.conn.execute("SELECT * FROM evidence WHERE id=?", (shot,)).fetchone()
             if s:
+                _, state = checked_bytes(store.data_root, s)
+                if state != "ok":
+                    raise OpError(f"evidence {shot} is {state}", "evidence_tampered" if state == "mismatch" else "evidence_not_found")
                 shots.append(str(store.data_root / s["path"]))
         return {"evidence_id": e["id"], "kind": "json", "sha256": e["sha256"], "evidence": doc,
                 "screenshot_paths": shots}
     finally:
         store.close()
+
+
+@op((), ("run_id",), "Verify the content hashes of evidence files.")
+def verify_evidence(run_id=None):
+    from .evidence import checked_bytes
+    store = Store(data_root())
+    try:
+        if run_id:
+            store.get_run(run_id)
+        rows = store.conn.execute("SELECT * FROM evidence" + (" WHERE run_id=?" if run_id else ""),
+                                  (run_id,) if run_id else ()).fetchall()
+        ids = {"ok": [], "missing": [], "mismatch": []}
+        for row in rows:
+            _, state = checked_bytes(store.data_root, row)
+            ids[state].append(row["id"])
+        result = {"run_id": run_id, "counts": {k: len(v) for k, v in ids.items()}, "ids": ids}
+        store.emit(run_id, "evidence.verified", result)
+        return result
+    finally:
+        store.close()
+
+
+@op(("query",), (), "Offline lookup of CWE, OWASP WSTG and MITRE ATT&CK entries by ID (CWE-89, 89, WSTG-INPV-05, T1190) "
+    "or keyword. Up to 10 matches with links to the OWASP 2021 category and the AIRT vulnerability class.")
+def lookup_reference(query):
+    from . import reference
+    return reference.lookup_reference(query)
 
 
 @op(("run_id",), (), "Pause between rows; waiting rows keep waiting.")

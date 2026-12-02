@@ -1,0 +1,646 @@
+- id: CWE-89
+  name: Improper Neutralization of Special Elements used in an SQL Command
+  summary: Attacker-supplied text reaches a database query as syntax, so the query's meaning changes.
+  owasp: A03:2021
+- id: CWE-79
+  name: Improper Neutralization of Input During Web Page Generation
+  summary: Untrusted input is placed into a page without encoding, letting script run in a visitor's browser.
+  owasp: A03:2021
+- id: CWE-78
+  name: Improper Neutralization of Special Elements used in an OS Command
+  summary: User input is built into an operating-system command line and changes what the server executes.
+  owasp: A03:2021
+- id: CWE-77
+  name: Improper Neutralization of Special Elements used in a Command
+  summary: Input that is assembled into a command lets an outsider add or alter instructions.
+  owasp: A03:2021
+- id: CWE-22
+  name: Improper Limitation of a Pathname to a Restricted Directory
+  summary: File paths built from user input can point outside the folder the application meant to serve.
+  owasp: A01:2021
+- id: CWE-23
+  name: Relative Path Traversal
+  summary: Path pieces such as ../ in user input steer file access out of the intended directory.
+  owasp: A01:2021
+- id: CWE-200
+  name: Exposure of Sensitive Information to an Unauthorized Actor
+  summary: Data that should stay private is shown to someone who has no right to see it.
+  owasp: A01:2021
+- id: CWE-209
+  name: Generation of Error Message Containing Sensitive Information
+  summary: Error pages or messages reveal internal details that help an attacker.
+  owasp: A04:2021
+- id: CWE-284
+  name: Improper Access Control
+  summary: Restrictions on who may reach a resource or action are missing or can be sidestepped.
+  owasp: A01:2021
+- id: CWE-285
+  name: Improper Authorization
+  summary: The application does not correctly check that a user is allowed to perform an action.
+  owasp: A01:2021
+- id: CWE-287
+  name: Improper Authentication
+  summary: The service accepts a claimed identity without proving it adequately.
+  owasp: A07:2021
+- id: CWE-306
+  name: Missing Authentication for Critical Functionality
+  summary: A sensitive function can be used without any sign-in at all.
+  owasp: A07:2021
+- id: CWE-352
+  name: Cross-Site Request Forgery
+  summary: A site accepts state-changing requests that a victim's browser sends without the user's intent.
+  owasp: A01:2021
+- id: CWE-384
+  name: Session Fixation
+  summary: The session identifier is not renewed at login, so an attacker who knows it can reuse it.
+  owasp: A07:2021
+- id: CWE-434
+  name: Unrestricted Upload of File with Dangerous Type
+  summary: Uploaded files of risky types are accepted and can later be executed or served as active content.
+  owasp: A04:2021
+- id: CWE-502
+  name: Deserialization of Untrusted Data
+  summary: Serialized data from an untrusted source is rebuilt into objects without safe checks.
+  owasp: A08:2021
+- id: CWE-601
+  name: URL Redirection to Untrusted Site
+  summary: The application sends users to an address chosen by an attacker through a redirect parameter.
+  owasp: A01:2021
+- id: CWE-611
+  name: Improper Restriction of XML External Entity Reference
+  summary: XML parsing allows documents to pull in external resources, exposing files or internal services.
+  owasp: A05:2021
+- id: CWE-639
+  name: Authorization Bypass Through User-Controlled Key
+  summary: Changing an identifier in a request gives access to another user's record.
+  owasp: A01:2021
+- id: CWE-798
+  name: Use of Hard-coded Credentials
+  summary: Passwords or secrets are written into the code or configuration of the product.
+  owasp: A07:2021
+- id: CWE-862
+  name: Missing Authorization
+  summary: An action or resource has no authorization check at all.
+  owasp: A01:2021
+- id: CWE-863
+  name: Incorrect Authorization
+  summary: An authorization check exists but grants access to the wrong people or in the wrong cases.
+  owasp: A01:2021
+- id: CWE-918
+  name: Server-Side Request Forgery
+  summary: The server can be tricked into making requests to destinations chosen by the attacker.
+  owasp: A10:2021
+- id: CWE-327
+  name: Use of a Broken or Risky Cryptographic Algorithm
+  summary: An obsolete or weak cryptographic method is used where strong protection is required.
+  owasp: A02:2021
+- id: CWE-319
+  name: Cleartext Transmission of Sensitive Information
+  summary: Sensitive data travels over a channel that anyone on the path can read.
+  owasp: A02:2021
+- id: CWE-614
+  name: Sensitive Cookie in HTTPS Session Without 'Secure' Attribute
+  summary: A session cookie sent over HTTPS lacks the flag that keeps it off plain HTTP.
+  owasp: A05:2021
+- id: CWE-1004
+  name: Sensitive Cookie Without 'HttpOnly' Flag
+  summary: A session cookie can be read by page scripts because the HttpOnly flag is missing.
+  owasp: A05:2021
+- id: CWE-20
+  name: Improper Input Validation
+  summary: Input is accepted without checking that it has the expected form, size or range.
+  owasp: A03:2021
+- id: CWE-74
+  name: Improper Neutralization of Special Elements in Output Used by a Downstream Component
+  summary: Data passed to another component is not cleaned for that component's own special characters.
+  owasp: A03:2021
+- id: CWE-94
+  name: Improper Control of Generation of Code
+  summary: Input is used to build code that the application then runs.
+  owasp: A03:2021
+- id: CWE-98
+  name: Improper Control of Filename for Include/Require Statement in PHP Program
+  summary: A PHP include or require path is influenced by input, allowing other files to be loaded.
+  owasp: A03:2021
+- id: CWE-113
+  name: Improper Neutralization of CRLF Sequences in HTTP Headers
+  summary: Line-break characters in input end up inside HTTP headers, allowing header or response injection.
+  owasp: A03:2021
+- id: CWE-117
+  name: Improper Output Neutralization for Logs
+  summary: Log entries are written without neutralizing input, so forged lines or markup can be added.
+  owasp: A09:2021
+- id: CWE-190
+  name: Integer Overflow or Wraparound
+  summary: A numeric calculation exceeds its limit and wraps around, giving a wrong value.
+- id: CWE-295
+  name: Improper Certificate Validation
+  summary: The certificate presented by a peer is not properly checked before it is trusted.
+  owasp: A07:2021
+- id: CWE-307
+  name: Improper Restriction of Excessive Authentication Attempts
+  summary: There is no effective limit on how many sign-in attempts can be made.
+  owasp: A07:2021
+- id: CWE-312
+  name: Cleartext Storage of Sensitive Information
+  summary: Sensitive data is stored without encryption.
+  owasp: A04:2021
+- id: CWE-326
+  name: Inadequate Encryption Strength
+  summary: Encryption is used, but its key or algorithm is too weak to resist attack.
+  owasp: A02:2021
+- id: CWE-347
+  name: Improper Verification of Cryptographic Signature
+  summary: A signature on data is not verified correctly, so forged content may be accepted.
+  owasp: A02:2021
+- id: CWE-400
+  name: Uncontrolled Resource Consumption
+  summary: A request can make the system spend resources without a sensible ceiling.
+- id: CWE-444
+  name: Inconsistent Interpretation of HTTP Requests
+  summary: Two components read the same HTTP message differently, which allows smuggling or bypass tricks.
+  owasp: A04:2021
+- id: CWE-522
+  name: Insufficiently Protected Credentials
+  summary: Credentials are kept or sent in a way that does not protect them well enough.
+  owasp: A04:2021
+- id: CWE-525
+  name: Use of Web Browser Cache Containing Sensitive Information
+  summary: Pages with private content can be kept by the browser cache and shown later.
+  owasp: A04:2021
+- id: CWE-532
+  name: Insertion of Sensitive Information into Log File
+  summary: Secrets or personal data are written to log files.
+  owasp: A09:2021
+- id: CWE-538
+  name: Insertion of Sensitive Information into Externally-Accessible File or Directory
+  summary: Sensitive data is left in files or folders that outsiders can reach.
+  owasp: A01:2021
+- id: CWE-548
+  name: Exposure of Information Through Directory Listing
+  summary: A server lists folder contents to visitors, revealing files that were not meant to be browsed.
+  owasp: A01:2021
+- id: CWE-552
+  name: Files or Directories Accessible to External Parties
+  summary: Files or folders are reachable by parties who should not have them.
+  owasp: A01:2021
+- id: CWE-565
+  name: Reliance on Cookies without Validation and Integrity Checking
+  summary: The application trusts cookie contents without checking that they were not changed.
+  owasp: A08:2021
+- id: CWE-640
+  name: Weak Password Recovery Mechanism for Forgotten Password
+  summary: The way a forgotten password is recovered can be abused to take over an account.
+  owasp: A07:2021
+- id: CWE-643
+  name: Improper Neutralization of Data within XPath Expressions
+  summary: Input is placed into an XPath query without neutralization, changing what the query selects.
+  owasp: A03:2021
+- id: CWE-650
+  name: Trusting HTTP Permission Methods on the Server Side
+  summary: The server relies on the HTTP method used as proof that a request is allowed.
+  owasp: A04:2021
+- id: CWE-776
+  name: Improper Restriction of Recursive Entity References in DTDs
+  summary: A parser does not limit recursive entity definitions, allowing resource-exhausting XML.
+  owasp: A05:2021
+- id: CWE-778
+  name: Insufficient Logging
+  summary: Security-relevant events are not recorded, so attacks leave little trace.
+  owasp: A09:2021
+- id: CWE-799
+  name: Improper Control of Interaction Frequency
+  summary: The product does not limit how often an action can be repeated.
+  owasp: A04:2021
+- id: CWE-807
+  name: Reliance on Untrusted Inputs in a Security Decision
+  summary: A security decision depends on values the client can change.
+  owasp: A04:2021
+- id: CWE-829
+  name: Inclusion of Functionality from Untrusted Control Sphere
+  summary: The application loads code or features from a source it does not control.
+  owasp: A08:2021
+- id: CWE-916
+  name: Use of Password Hash With Insufficient Computational Effort
+  summary: Passwords are hashed with a method that is too cheap to compute for attackers.
+  owasp: A02:2021
+- id: CWE-917
+  name: Improper Neutralization of Special Elements used in an Expression Language Statement
+  summary: Input is evaluated inside an expression language statement, which can run attacker logic.
+  owasp: A03:2021
+- id: CWE-942
+  name: Permissive Cross-domain Security Policy with Untrusted Domains
+  summary: Cross-origin sharing rules trust domains that should not be trusted.
+  owasp: A05:2021
+- id: CWE-1021
+  name: Improper Restriction of Rendered UI Layers or Frames
+  summary: Pages can be framed by others, enabling clickjacking over the real interface.
+  owasp: A04:2021
+- id: CWE-259
+  name: Use of Hard-coded Password
+  summary: A password is written directly into source code or a fixed file.
+  owasp: A02:2021
+- id: CWE-73
+  name: External Control of File Name or Path
+  summary: The name or path of a file used by the application is set by user input.
+  owasp: A04:2021
+- id: CWE-345
+  name: Insufficient Verification of Data Authenticity
+  summary: The application does not confirm where data came from or that it is unaltered.
+  owasp: A08:2021
+- id: CWE-261
+  name: Weak Encoding for Password
+  summary: Passwords are stored with only simple encoding that is easy to reverse.
+  owasp: A02:2021
+- id: CWE-183
+  name: Permissive List of Allowed Inputs
+  summary: A filter allows more input values than intended, letting unsafe values through.
+  owasp: A04:2021
+- id: CWE-11
+  name: 'ASP.NET Misconfiguration: Creating Debug Binary'
+  summary: A .NET application is built or deployed with debugging enabled.
+  owasp: A05:2021
+- id: CWE-353
+  name: Missing Support for Integrity Check
+  summary: Data is sent or stored without a check that would reveal tampering.
+  owasp: A08:2021
+- id: CWE-223
+  name: Omission of Security-relevant Information
+  summary: Important security information is left out of records or messages.
+  owasp: A09:2021
+- id: CWE-35
+  name: 'Path Traversal: ''.../...//'''
+  summary: Repeated dot-and-slash sequences evade a path filter and reach other directories.
+  owasp: A01:2021
+- id: CWE-296
+  name: Improper Following of a Certificate's Chain of Trust
+  summary: The chain of signing authorities behind a certificate is not checked fully.
+  owasp: A02:2021
+- id: CWE-75
+  name: Failure to Sanitize Special Elements into a Different Plane
+  summary: Special characters meant for one context are passed into another without conversion.
+  owasp: A03:2021
+- id: CWE-13
+  name: 'ASP.NET Misconfiguration: Password in Configuration File'
+  summary: A password sits in a .NET configuration file.
+  owasp: A05:2021
+- id: CWE-1104
+  name: Use of Unmaintained Third Party Components
+  summary: The product depends on components that no longer receive fixes.
+  owasp: A06:2021
+- id: CWE-426
+  name: Untrusted Search Path
+  summary: The program looks for resources in locations that an attacker can influence.
+  owasp: A08:2021
+- id: CWE-59
+  name: Improper Link Resolution Before File Access
+  summary: A file operation follows a link or shortcut to a target that was not intended.
+  owasp: A01:2021
+- id: CWE-213
+  name: Exposure of Sensitive Information Due to Incompatible Policies
+  summary: Data is revealed because two privacy policies of the product disagree.
+  owasp: A04:2021
+- id: CWE-15
+  name: External Control of System or Configuration Setting
+  summary: A setting that controls the system or its configuration can be changed from outside.
+  owasp: A05:2021
+- id: CWE-288
+  name: Authentication Bypass Using an Alternate Path or Channel
+  summary: An alternate route into the application skips the normal sign-in step.
+  owasp: A07:2021
+- id: CWE-494
+  name: Download of Code Without Integrity Check
+  summary: Code is fetched and run without checking its authenticity or integrity.
+  owasp: A08:2021
+- id: CWE-235
+  name: Improper Handling of Extra Parameters
+  summary: Extra or repeated request parameters are handled in an unexpected way.
+  owasp: A04:2021
+- id: CWE-290
+  name: Authentication Bypass by Spoofing
+  summary: An attacker passes as a trusted party by faking identifying details.
+  owasp: A07:2021
+- id: CWE-201
+  name: Insertion of Sensitive Information Into Sent Data
+  summary: Private information is included in data the product sends out.
+  owasp: A01:2021
+- id: CWE-321
+  name: Use of Hard-coded Cryptographic Key
+  summary: A cryptographic key is embedded in the product and identical everywhere.
+  owasp: A02:2021
+- id: CWE-256
+  name: Plaintext Storage of a Password
+  summary: Passwords are saved readable, with no hashing or encryption.
+  owasp: A04:2021
+- id: CWE-260
+  name: Password in Configuration File
+  summary: A password is stored in a configuration file.
+  owasp: A05:2021
+- id: CWE-294
+  name: Authentication Bypass by Capture-replay
+  summary: A recorded valid exchange can be replayed to authenticate again.
+  owasp: A07:2021
+- id: CWE-219
+  name: Storage of File with Sensitive Data Under Web Root
+  summary: Files containing sensitive data are placed in a folder the web server publishes.
+  owasp: A01:2021
+- id: CWE-322
+  name: Key Exchange without Entity Authentication
+  summary: Keys are exchanged without confirming who is on the other end.
+  owasp: A02:2021
+- id: CWE-80
+  name: Improper Neutralization of Script-Related HTML Tags in a Web Page
+  summary: HTML tags containing script are not neutralized before being shown on a page.
+  owasp: A03:2021
+- id: CWE-257
+  name: Storing Passwords in a Recoverable Format
+  summary: Passwords are kept in a form that can be turned back into the original.
+  owasp: A04:2021
+- id: CWE-315
+  name: Cleartext Storage of Sensitive Information in a Cookie
+  summary: Sensitive data is stored inside a cookie in readable form.
+  owasp: A05:2021
+- id: CWE-784
+  name: Reliance on Cookies without Validation and Integrity Checking in a Security Decision
+  summary: A decision about access trusts cookie values that were not validated.
+  owasp: A08:2021
+- id: CWE-323
+  name: Reusing a Nonce, Key Pair in Encryption
+  summary: A nonce or key pair is used again in encryption, weakening it.
+  owasp: A02:2021
+- id: CWE-83
+  name: Improper Neutralization of Script in Attributes in a Web Page
+  summary: Script placed into a tag attribute is not neutralized in the page.
+  owasp: A03:2021
+- id: CWE-266
+  name: Incorrect Privilege Assignment
+  summary: A user or role is given more privileges than it should have.
+  owasp: A04:2021
+- id: CWE-520
+  name: '.NET Misconfiguration: Use of Impersonation'
+  summary: A .NET application runs code as another identity, risking excess privilege.
+  owasp: A05:2021
+- id: CWE-297
+  name: Improper Validation of Certificate with Host Mismatch
+  summary: A certificate is accepted although its host name does not match the server.
+  owasp: A07:2021
+- id: CWE-324
+  name: Use of a Key Past its Expiration Date
+  summary: A cryptographic key is still used after it should have expired.
+  owasp: A02:2021
+- id: CWE-87
+  name: Improper Neutralization of Alternate XSS Syntax
+  summary: Unusual script spellings slip past an XSS filter.
+  owasp: A03:2021
+- id: CWE-269
+  name: Improper Privilege Management
+  summary: Privileges are not assigned, tracked or removed correctly.
+  owasp: A04:2021
+- id: CWE-526
+  name: Cleartext Storage of Sensitive Information in an Environment Variable
+  summary: Secrets are kept in environment variables that other processes may read.
+  owasp: A05:2021
+- id: CWE-300
+  name: Channel Accessible by Non-Endpoint
+  summary: A third party on the path can read or alter traffic between two endpoints.
+  owasp: A07:2021
+- id: CWE-830
+  name: Inclusion of Web Functionality from an Untrusted Source
+  summary: A page pulls in web content such as scripts from a source outside its control.
+  owasp: A08:2021
+- id: CWE-276
+  name: Incorrect Default Permissions
+  summary: New resources receive permissions that are wider than needed.
+  owasp: A01:2021
+- id: CWE-325
+  name: Missing Cryptographic Step
+  summary: A required step in a cryptographic process is left out, weakening the protection.
+  owasp: A02:2021
+- id: CWE-88
+  name: Improper Neutralization of Argument Delimiters in a Command
+  summary: Input containing separators adds unintended arguments to a command.
+  owasp: A03:2021
+- id: CWE-280
+  name: Improper Handling of Insufficient Permissions or Privileges
+  summary: The product mishandles the case where it lacks the privileges to complete an operation.
+  owasp: A04:2021
+- id: CWE-537
+  name: Java Runtime Error Message Containing Sensitive Information
+  summary: Java error output exposes internal details to users.
+  owasp: A05:2021
+- id: CWE-302
+  name: Authentication Bypass by Assumed-Immutable Data
+  summary: Authentication relies on a value that the user can modify.
+  owasp: A07:2021
+- id: CWE-915
+  name: Improperly Controlled Modification of Dynamically-Determined Object Attributes
+  summary: Request data can set object fields that should not be settable.
+  owasp: A08:2021
+- id: CWE-311
+  name: Missing Encryption of Sensitive Data
+  summary: Sensitive information is not encrypted when stored or sent.
+  owasp: A04:2021
+- id: CWE-541
+  name: Inclusion of Sensitive Information in an Include File
+  summary: A shared include file holds secrets that end up exposed.
+  owasp: A05:2021
+- id: CWE-304
+  name: Missing Critical Step in Authentication
+  summary: A needed step in the sign-in process can be skipped.
+  owasp: A07:2021
+- id: CWE-90
+  name: Improper Neutralization of Special Elements used in an LDAP Query
+  summary: Input changes the meaning of a directory (LDAP) search filter.
+  owasp: A03:2021
+- id: CWE-547
+  name: Use of Hard-coded, Security-relevant Constants
+  summary: Security-relevant values such as limits or flags are fixed in code.
+  owasp: A05:2021
+- id: CWE-328
+  name: Use of Weak Hash
+  summary: A hash function known to be broken or weak is used for security.
+  owasp: A02:2021
+- id: CWE-91
+  name: XML Injection
+  summary: Input is placed into an XML document and changes its structure.
+  owasp: A03:2021
+- id: CWE-313
+  name: Cleartext Storage in a File or on Disk
+  summary: Sensitive data is saved in a file or on disk without protection.
+  owasp: A04:2021
+- id: CWE-359
+  name: Exposure of Private Personal Information to an Unauthorized Actor
+  summary: Personal data is disclosed to people not entitled to it.
+  owasp: A01:2021
+- id: CWE-329
+  name: Generation of Predictable IV with CBC Mode
+  summary: CBC encryption uses an initialization vector that an attacker can predict.
+  owasp: A02:2021
+- id: CWE-93
+  name: Improper Neutralization of CRLF Sequences
+  summary: Line-ending characters in input split a record or message into extra parts.
+  owasp: A03:2021
+- id: CWE-316
+  name: Cleartext Storage of Sensitive Information in Memory
+  summary: Sensitive data stays unprotected in memory.
+  owasp: A04:2021
+- id: CWE-346
+  name: Origin Validation Error
+  summary: The origin of a request or message is not verified correctly.
+  owasp: A07:2021
+- id: CWE-330
+  name: Use of Insufficiently Random Values
+  summary: Values that need to be unpredictable are drawn from too small or too regular a source.
+  owasp: A02:2021
+- id: CWE-419
+  name: Unprotected Primary Channel
+  summary: The main channel used to reach a resource lacks protection.
+  owasp: A04:2021
+- id: CWE-756
+  name: Missing Custom Error Page
+  summary: No custom error page is set, so default technical errors are shown.
+  owasp: A05:2021
+- id: CWE-402
+  name: Transmission of Private Resources into a New Sphere
+  summary: A private resource is handed to a different trust area.
+  owasp: A01:2021
+- id: CWE-331
+  name: Insufficient Entropy
+  summary: Random data has too little unpredictability for its purpose.
+  owasp: A02:2021
+- id: CWE-95
+  name: Improper Neutralization of Directives in Dynamically Evaluated Code
+  summary: Input is evaluated as code while the program runs.
+  owasp: A03:2021
+- id: CWE-430
+  name: Deployment of Wrong Handler
+  summary: A request is routed to the wrong handler, such as for the wrong file type.
+  owasp: A04:2021
+- id: CWE-521
+  name: Weak Password Requirements
+  summary: The rules for passwords are too lax, allowing weak choices.
+  owasp: A07:2021
+- id: CWE-425
+  name: Direct Request
+  summary: A protected page can be fetched by requesting its address directly, skipping the intended flow.
+  owasp: A01:2021
+- id: CWE-335
+  name: Incorrect Usage of Seeds in Pseudo-Random Number Generator (PRNG)
+  summary: A random number generator is seeded incorrectly.
+  owasp: A02:2021
+- id: CWE-96
+  name: Improper Neutralization of Directives in Statically Saved Code
+  summary: Input is written into code that is saved and later run.
+  owasp: A03:2021
+- id: CWE-441
+  name: Unintended Proxy or Intermediary
+  summary: The product can be used as a relay that forwards requests for an attacker.
+  owasp: A01:2021
+- id: CWE-336
+  name: Same Seed in Pseudo-Random Number Generator (PRNG)
+  summary: Generators start from the same seed, so their output repeats.
+  owasp: A02:2021
+- id: CWE-97
+  name: Improper Neutralization of Server-Side Includes (SSI) Within a Web Page
+  summary: Server-side include directives in input are executed by the web server.
+  owasp: A03:2021
+- id: CWE-620
+  name: Unverified Password Change
+  summary: A password can be changed without proof of the current one.
+  owasp: A07:2021
+- id: CWE-497
+  name: Exposure of Sensitive System Information to an Unauthorized Control Sphere
+  summary: Details about the host or environment are revealed to unauthorized parties.
+  owasp: A01:2021
+- id: CWE-337
+  name: Predictable Seed in Pseudo-Random Number Generator (PRNG)
+  summary: A random number generator starts from a seed that can be guessed.
+  owasp: A02:2021
+- id: CWE-451
+  name: User Interface (UI) Misrepresentation of Critical Information
+  summary: The interface displays critical information in a way that misleads the user.
+  owasp: A04:2021
+- id: CWE-338
+  name: Use of Cryptographically Weak Pseudo-Random Number Generator (PRNG)
+  summary: A random generator not designed for security is used for a security purpose.
+  owasp: A02:2021
+- id: CWE-99
+  name: Improper Control of Resource Identifiers
+  summary: Resource names or locations are taken from input without control.
+  owasp: A03:2021
+- id: CWE-472
+  name: External Control of Assumed-Immutable Web Parameter
+  summary: A web parameter assumed to be fixed can be changed by the client.
+  owasp: A04:2021
+- id: CWE-1174
+  name: 'ASP.NET Misconfiguration: Improper Model Validation'
+  summary: An ASP.NET application does not correctly validate its model data.
+  owasp: A05:2021
+- id: CWE-540
+  name: Inclusion of Sensitive Information in Source Code
+  summary: Source code contains sensitive information.
+  owasp: A01:2021
+- id: CWE-340
+  name: Generation of Predictable Numbers or Identifiers
+  summary: Identifiers or numbers can be predicted by an attacker.
+  owasp: A02:2021
+- id: CWE-501
+  name: Trust Boundary Violation
+  summary: Data crosses between trusted and untrusted areas without proper validation.
+  owasp: A04:2021
+- id: CWE-940
+  name: Improper Verification of Source of a Communication Channel
+  summary: The application does not confirm the source of an incoming communication.
+  owasp: A07:2021
+- id: CWE-523
+  name: Unprotected Transport of Credentials
+  summary: Credentials are sent over a path that does not protect them.
+  owasp: A02:2021
+- id: CWE-116
+  name: Improper Encoding or Escaping of Output
+  summary: Output is not encoded correctly for where it will be used.
+  owasp: A03:2021
+- id: CWE-566
+  name: Authorization Bypass Through User-Controlled SQL Primary Key
+  summary: A database key in a request can be changed to read another user's record.
+  owasp: A01:2021
+- id: CWE-138
+  name: Improper Neutralization of Special Elements
+  summary: Input with special meaning to a downstream parser is not handled.
+  owasp: A03:2021
+- id: CWE-539
+  name: Use of Persistent Cookies Containing Sensitive Information
+  summary: Persistent cookies hold sensitive data that lasts after the session.
+  owasp: A04:2021
+- id: CWE-757
+  name: Selection of Less-Secure Algorithm During Negotiation
+  summary: A negotiation lets the peers settle for a weaker algorithm than they support.
+  owasp: A02:2021
+- id: CWE-184
+  name: Incomplete List of Disallowed Inputs
+  summary: A block list misses some harmful values.
+  owasp: A03:2021
+- id: CWE-579
+  name: 'J2EE Bad Practices: Non-serializable Object Stored in Session'
+  summary: An object that cannot be serialized is stored in a J2EE session.
+  owasp: A04:2021
+- id: CWE-759
+  name: Use of a One-Way Hash without a Salt
+  summary: Hashing without a salt makes password cracking with precomputed tables practical.
+  owasp: A02:2021
+- id: CWE-470
+  name: Use of Externally-Controlled Input to Select Classes or Code
+  summary: Input chooses which class or code the application loads.
+  owasp: A03:2021
+- id: CWE-598
+  name: Use of HTTP Request With Sensitive Query String
+  summary: Sensitive values are sent in the URL query string, where they are logged and cached.
+  owasp: A04:2021
+- id: CWE-564
+  name: Use of Hibernate with HQL/SQL Query String Containing External Input
+  summary: Input is placed into a Hibernate query written as HQL or SQL.
+  owasp: A03:2021
+- id: CWE-613
+  name: Insufficient Session Expiration
+  summary: Sessions last longer than they should or are not ended properly.
+  owasp: A07:2021

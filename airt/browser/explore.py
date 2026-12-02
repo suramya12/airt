@@ -198,7 +198,8 @@ def crawl(page, scope, store, run_id: str, start_url: str, max_pages: int) -> di
         if origin_of(here) != origin or not scope.check_url(here)[0]:
             continue                       # the router would have blocked this; never read it
         found.add(coverage.normalize_url(here))
-        sid, _ = coverage.register_surface(store, scope, run_id, "GET", here, (), "crawl")
+        sid, _ = coverage.register_surface(store, scope, run_id, "GET", here, (), "crawl",
+                                            provenance="traffic")
         touched.add(sid)
         try:
             forms.extend(read_forms(page))
@@ -208,7 +209,8 @@ def crawl(page, scope, store, run_id: str, start_url: str, max_pages: int) -> di
             failed += 1
             continue
         for f in typed:
-            sid, _ = coverage.register_surface(store, scope, run_id, f["method"], f["action"], f["params"], "crawl")
+            sid, _ = coverage.register_surface(store, scope, run_id, f["method"], f["action"], f["params"], "crawl",
+                                            provenance="source")
             touched.add(sid)
         for href in anchors:
             href = urldefrag(href)[0]
@@ -223,7 +225,8 @@ def crawl(page, scope, store, run_id: str, start_url: str, max_pages: int) -> di
             skip[res] = skip.get(res, 0) + (res != "added")
             if res in ("added", "duplicate"):
                 found.add(coverage.normalize_url(href))
-                sid, _ = coverage.register_surface(store, scope, run_id, "GET", href, (), "crawl")
+                sid, _ = coverage.register_surface(store, scope, run_id, "GET", href, (), "crawl",
+                                                provenance="source")
                 touched.add(sid)
     counts = coverage.frontier_counts(store, run_id)
     if stopped is None:

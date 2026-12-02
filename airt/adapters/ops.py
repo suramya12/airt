@@ -17,6 +17,7 @@ from ..handoff import hint_on_unavailable
 from ..ops import op
 from ..scope import load_manifest
 from ..store import Store
+from . import har
 from .burp import BurpAdapter, parse_items_xml
 from .postman import PostmanAdapter
 from .zap import ZapAdapter, normalize_alert
@@ -331,6 +332,71 @@ def burp_scan(run_id, allow_fixture=False):
         out = _record_findings(store, run_id, "burp", mode, issues, scope, "tool")
         store.emit(run_id, "burp.scan", {"mode": mode, **out})
         return {"run_id": run_id, "adapter": "burp", "mode": mode, **out}
+    finally:
+        store.close()
+
+
+@op(("run_id", "path"), ("row_id",),
+    "Import a HAR 1.2 file exported from browser DevTools or another proxy (offline). In-scope exchanges become "
+    "traffic evidence (adapter har) and join the coverage matrix with provenance traffic; out-of-scope ones are "
+    "dropped and counted. Cookie, Authorization and other secret values are withheld before storing; duplicates "
+    "(method, URL, request body) and malformed entries are counted. Imported exchanges are observations only: "
+    "replay them with send_request. Returns accepted, out_of_scope, duplicates, malformed, evidence_ids (first 50) "
+    "and surfaces_added.", exposure="passive")
+def import_har(run_id, path, row_id=None):
+    store = Store(data_root())
+    try:
+        run, eng, scope = _run_scope(store, run_id)
+        if row_id not in (None, ""):
+            store.get_row(run_id, str(row_id))
+        from pathlib import Path
+        try:
+            p = Path(str(path)).resolve(strict=True)
+        except (OSError, RuntimeError):
+            raise OpError(f"HAR file not found: {path}", "bad_input")
+        root = store.data_root.resolve()
+        if p == root or root in p.parents:
+            raise OpError("the HAR file must not be inside the AIRT data directory", "bad_input")
+        entries = har.read_har(p)["entries"]
+        out = {"accepted": 0, "out_of_scope": 0, "duplicates": 0, "malformed": 0}
+        ids, before = [], store.conn.execute("SELECT COUNT(*) FROM surface WHERE run_id=?", (run_id,)).fetchone()[0]
+        for entry in entries:
+            try:
+                ex = har.parse_entry(entry)
+            except (ValueError, TypeError, AttributeError, KeyError):
+                out["malformed"] += 1
+                continue
+            if not scope.check_url(ex["url"])[0]:
+                out["out_of_scope"] += 1
+                continue
+            key = har.digest(ex)
+            if store.conn.execute("SELECT 1 FROM har_exchanges WHERE run_id=? AND digest=?", (run_id, key)).fetchone():
+                out["duplicates"] += 1
+                continue
+            observation = {"source": "har", "imported_via": "file", "imported_from": p.name,
+                           "request": {"method": ex["method"], "url": ex["url_masked"], **ex["request"]},
+                           "response": ex["response"]}
+            rec = evidence.store_json(store.data_root, observation, adapter="har", run_id=run_id,
+                                      row_id=str(row_id or ""), environment=scope.environment, build=run["build"],
+                                      account_alias="anonymous", extra={"author": "imported"})
+            with store.tx():
+                store.insert("evidence", {k: rec[k] for k in ("id", "sha256", "path", "kind", "adapter", "run_id",
+                                                              "row_id", "ts_utc")}, replace=True)
+                store.conn.execute("INSERT INTO har_exchanges(run_id,digest,evidence_id) VALUES (?,?,?)",
+                                   (run_id, key, rec["id"]))
+            locate = "query" if ex["method"] in ("GET", "HEAD", "DELETE") else "body"
+            coverage.register_surface(store, scope, run_id, ex["method"], ex["url_masked"],
+                                      [{"name": n, "location": locate} for n in ex["params"]], "har",
+                                      rec["id"], example=coverage.blank_query(ex["url_masked"]))
+            out["accepted"] += 1
+            ids.append(rec["id"])
+        after = store.conn.execute("SELECT COUNT(*) FROM surface WHERE run_id=?", (run_id,)).fetchone()[0]
+        out = {"run_id": run_id, "adapter": "har", **out, "entries_in_file": len(entries),
+               "evidence_ids": ids[:50], "surfaces_added": after - before,
+               "note": "imported exchanges are observations, not verdicts; replay them with send_request"}
+        store.emit(run_id, "har.import", {"file": p.name, **{k: out[k] for k in (
+            "accepted", "out_of_scope", "duplicates", "malformed", "surfaces_added")}})
+        return out
     finally:
         store.close()
 
