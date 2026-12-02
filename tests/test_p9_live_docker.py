@@ -6,7 +6,10 @@ import pytest
 
 from airt import ops, runner
 
-from .test_p9_runner import code, sh, site, start  # noqa: F401  (site is a fixture)
+from . import test_p9_runner as base
+from .test_p9_runner import code, sh, start
+
+site = base.site          # re-export the fixture for this module
 
 pytestmark = pytest.mark.skipif(os.environ.get("AIRT_LIVE_DOCKER") != "1", reason="set AIRT_LIVE_DOCKER=1")
 
@@ -21,7 +24,7 @@ def live(monkeypatch):
         pytest.skip("docker not found")
 
 
-def test_live_selftest_sealed_commands_and_cleanup(workspace, live, site, tmp_path):  # noqa: F811
+def test_live_selftest_sealed_commands_and_cleanup(workspace, live, site, tmp_path):
     ws = workspace()
     run_id = start(ws, site, AUTONOMY)
     assert code(lambda: sh(run_id)) == "selftest_required"          # required isolation: no self-test, no command
