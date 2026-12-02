@@ -86,6 +86,96 @@ def browser_extract(run_id, path="/", what="text"):
         return redact.scrub(out)
 
 
+def _save_evidence(store, rec) -> None:
+    with store.tx():
+        store.insert("evidence", {k: rec[k] for k in ("id", "sha256", "path", "kind", "adapter",
+                                                      "run_id", "row_id", "ts_utc")}, replace=True)
+
+
+@op(("run_id",), ("path", "full_page"),
+    "Take a screenshot of an in-scope page to look at the UI. Returns the PNG path (open it to see the "
+    "page) and an evidence ID. Skipped if a secret is visible on the page.")
+def browser_screenshot(run_id, path="/", full_page=False):
+    with explore.open_session(run_id, "try") as (store, scope, session, _):
+        url = explore.resolve_url(scope, path)
+        mc, page = explore.fresh_page(session)
+        resp = explore.go(page, url)
+        _register_cookies(mc)
+        if str(full_page).lower() in ("1", "true", "yes", "on"):
+            page.set_viewport_size({"width": 1280, "height": min(page.evaluate("document.body.scrollHeight") or 800, 6000)})
+        rec, why = safe_screenshot(page, store.data_root, run_id, "browser_screenshot")
+        out = {"url": explore.clean(safe_url(page.url), 500), "status": resp.status if resp else None,
+               "title": _title(page)}
+        if rec:
+            _save_evidence(store, rec)
+            out.update(evidence_id=rec["id"], png_path=str(store.data_root / rec["path"]))
+        else:
+            out["skipped"] = why
+        store.emit(run_id, "browser.screenshot", {"url": safe_url(url), "evidence": out.get("evidence_id")})
+        return redact.scrub(out)
+
+
+_SURFACE_JS = r"""() => {
+  const q = (s) => Array.from(document.querySelectorAll(s));
+  const forms = q('form').slice(0, 50).map(f => ({
+    method: (f.getAttribute('method') || 'GET').toUpperCase(), action: f.action || location.href,
+    enctype: f.enctype || '', fields: Array.from(f.elements).slice(0, 60).filter(e => e.name || e.id).map(e => ({
+      name: e.name || e.id, type: (e.type || e.tagName).toLowerCase(), required: !!e.required,
+      maxlength: e.maxLength > 0 ? e.maxLength : null, pattern: e.pattern || null}))}));
+  const params = {};
+  q('a[href],form[action],iframe[src]').forEach(el => {
+    try { const u = new URL(el.href || el.action || el.src, location.href);
+      u.searchParams.forEach((v, k) => { (params[u.origin + u.pathname] = params[u.origin + u.pathname] || new Set()).add(k); });
+    } catch (e) {} });
+  const scripts = q('script[src]').map(s => s.src).slice(0, 100);
+  const inline = q('script:not([src])').map(s => s.textContent).join('\n').slice(0, 200000);
+  const endpoints = new Set();
+  const re = /["'`]((?:https?:\/\/[^"'`\s]+)|(?:\/(?:api|v\d|graphql|rest|ajax|auth|admin|upload|search)[^"'`\s]*))["'`]/gi;
+  let m; while ((m = re.exec(inline)) && endpoints.size < 200) endpoints.add(m[1]);
+  const handlers = q('*').filter(e => Array.from(e.attributes).some(a => a.name.startsWith('on'))).length;
+  const hidden = q('input[type=hidden]').map(e => e.name).filter(Boolean).slice(0, 50);
+  const uploads = q('input[type=file]').map(e => e.name || e.id).slice(0, 20);
+  return {forms, params: Object.fromEntries(Object.entries(params).slice(0, 100).map(([k, v]) => [k, Array.from(v)])),
+          scripts, endpoints: Array.from(endpoints), inline_event_handlers: handlers, hidden_fields: hidden,
+          file_uploads: uploads, iframes: q('iframe[src]').map(f => f.src).slice(0, 20),
+          meta_csp: (document.querySelector('meta[http-equiv="Content-Security-Policy" i]') || {}).content || null};
+}"""
+
+
+@op(("run_id",), ("path",),
+    "Map a page's attack surface: forms and field types, query parameter names, script sources, "
+    "endpoints referenced in inline JS, hidden fields, uploads, event handlers, cookies (names and "
+    "flags only), and security headers. Read-only.")
+def browser_attack_surface(run_id, path="/"):
+    with explore.open_session(run_id, "try") as (store, scope, session, _):
+        url = explore.resolve_url(scope, path)
+        mc, page = explore.fresh_page(session)
+        resp = explore.go(page, url)
+        _register_cookies(mc)
+        surface = page.evaluate(_SURFACE_JS)
+        for key in ("scripts", "iframes", "endpoints"):
+            surface[key] = [{"url": explore.clean(safe_url(u), 500),
+                             "in_scope": bool(scope.check_url(u)[0]) if u.startswith("http") else None}
+                            for u in surface[key]]
+        for f in surface["forms"]:
+            f["action"] = explore.clean(safe_url(f["action"]), 500)
+            f["action_in_scope"] = bool(scope.check_url(f["action"])[0])
+        hdrs = {k.lower(): v for k, v in (resp.headers.items() if resp else [])}
+        sec = ("content-security-policy", "strict-transport-security", "x-frame-options", "x-content-type-options",
+               "referrer-policy", "permissions-policy", "access-control-allow-origin", "server", "x-powered-by")
+        try:
+            cookies = [{"name": c["name"], "http_only": c.get("httpOnly"), "secure": c.get("secure"),
+                        "same_site": c.get("sameSite"), "path": c.get("path")} for c in mc.cookies()]
+        except Exception:
+            cookies = []
+        out = {"url": explore.clean(safe_url(page.url), 500), "status": resp.status if resp else None,
+               "title": _title(page), "security_headers": {k: hdrs.get(k) for k in sec}, "cookies": cookies,
+               **surface}
+        store.emit(run_id, "browser.attack_surface", {"url": safe_url(url), "forms": len(surface["forms"]),
+                                                      "endpoints": len(surface["endpoints"])})
+        return redact.scrub(out)
+
+
 @op(("run_id", "steps_json"), (),
     "ACTIVE. Run structured steps [{action: goto|fill|click|wait_url|expect_text, selector, value, secret}] in scope.",
     exposure="active")

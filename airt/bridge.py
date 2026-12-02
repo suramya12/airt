@@ -14,7 +14,7 @@ from . import ops, redact
 from .common import OpError
 
 _OBJECT_KEYS = {"column_map", "headers"}           # JSON objects
-_BOOL_KEYS = {"headed", "decline", "overwrite", "tls_verify"}
+_BOOL_KEYS = {"headed", "decline", "overwrite", "tls_verify", "full_page"}
 
 
 def _prop(key: str) -> dict:

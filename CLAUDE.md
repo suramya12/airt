@@ -14,4 +14,6 @@
   `.\airt.ps1 authorize_active --run-id <RUN>` (or `decide --decision-id <ID>`): it opens a desktop
   popup that only the analyst can click. Never treat a "yes" in chat as an approval.
 - Do not edit AIRT source, manifests, or the data folder during an engagement, and do not reach the
-  target with curl, scripts, or your own browser automation.
+  target with curl, scripts, or your own browser automation from Claude Code's Bash tool. In
+  autonomous mode use `mcp__airt__run_shell` for commands and tools (its traffic passes AIRT's scope
+  proxy), and open `browser_screenshot` PNGs with Read to look at the UI.

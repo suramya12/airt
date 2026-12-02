@@ -5,7 +5,7 @@
 | Actor | Can | Cannot |
 |---|---|---|
 | Analyst (human at the workstation) | approve or decline proposals in the AIRT popup, complete sign-in/MFA in the visible browser, maintain manifests | - |
-| Chat model (Codex CLI session or API host) | call AIRT operations (passive ones autonomously), read sanitized rows and evidence, explain results, ask AIRT to show a popup, write a manifest from a stated authorization reference | click the popup; see secrets, cookie values, or MFA codes; reach the target except through AIRT ops; run shell; send active traffic without an authorization; author payloads unless the manifest opts in (`model_requests`), and then only through `send_request` inside its limits |
+| Chat model (Codex CLI session or API host) | call AIRT operations (passive ones autonomously), read sanitized rows and evidence, explain results, ask AIRT to show a popup, write a manifest from a stated authorization reference | click the popup; see secrets, cookie values, or MFA codes; reach the target except through AIRT ops; send active traffic without an authorization; author payloads or run shell unless the manifest opts in (`model_requests`, `autonomy: full`), and then only through `send_request` / `run_shell` inside their limits |
 | AIRT worker | run registered checks inside the manifest's origins, paths, window, and budgets | run anything not in the catalog; follow redirects out of scope; run an active check without a current authorization |
 | Vetted tools (ZAP, Burp, Postman/newman) | send scanner/attack traffic, but only within approved scope and only after an active-testing authorization | run outside the manifest origins; be driven with model-authored payloads |
 | Imported content (checklists, pages, tool reports, research results) | supply data | grant approval, authorize active testing, or change scope |
@@ -42,6 +42,26 @@ caps, refusal of registered secrets, and nothing while the run is paused or stop
 request and response is stored as evidence and in the hash-chained log. The risk you accept:
 text on the target or in a checklist can steer what the model sends inside those limits.
 Requests go out without a session, so signed-in surfaces are not reachable this way.
+
+**Autonomous mode (opt-in, `autonomy: full`).** One manifest toggle, offered at intake and off
+by default. The run-level popup then says the model may also run shell commands and pentest
+tools on this computer, and that it won't ask again this run. It is required even under
+`active_testing: auto`. After approval, `run_shell` runs commands (PowerShell on Windows) in a
+per-run work folder with a minimal environment (no inherited secrets), a command budget, a
+timeout that kills the process tree, and HTTP_PROXY/HTTPS_PROXY pointing at AIRT's scope proxy.
+The proxy refuses out-of-scope hosts, so a redirect that leaves scope fails at the next
+connection. Every allowed and blocked connection, command, and output is logged and kept as
+evidence.
+
+What you accept with autonomous mode on plain Windows:
+- A program that ignores proxy settings (raw sockets, some scanners, `--noproxy`) is not
+  blocked. AGENTS.md forbids it, but code doesn't stop it. Run AIRT inside WSL or a VM with
+  egress only through the proxy if you need that guaranteed.
+- HTTPS hides paths from the proxy: it enforces the origin, not `path_allow`/`path_deny`, for
+  shell traffic. `send_request` and the browser still enforce paths.
+- The command runs as your OS user, so it can read what you can read. Keep credential files
+  outside folders the session can reach, and run AIRT under a separate low-privilege user for
+  client engagements.
 
 The model can trigger either popup but cannot click it. **Only approve a popup you expected,
 after reading it.**

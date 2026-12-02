@@ -81,13 +81,23 @@ def _model_requests_text(scope) -> str:
     mr = getattr(scope, "model_requests", None) or {}
     if not mr.get("enabled"):
         return ""
-    return (f". ALSO lets the AI model write and send its own requests and payloads (up to "
-            f"{mr['max_requests']}, methods {', '.join(mr['methods'])}) to in-scope URLs without asking again")
+    text = (f". ALSO lets the AI model write and send its own requests and payloads (up to "
+            f"{mr['max_requests']}, methods {', '.join(mr['methods'])}) to in-scope URLs")
+    au = getattr(scope, "autonomy", None) or {}
+    if au.get("mode") == "full":
+        text += (f", and run shell commands and pentest tools on this computer (up to "
+                 f"{au['max_shell_commands']}) with their web traffic forced through AIRT's scope proxy. "
+                 f"AUTONOMOUS MODE: it will not ask again this run")
+    else:
+        text += " without asking again"
+    return text
 
 
 def needs_popup(scope) -> bool:
-    """`auto` pre-authorizes vetted scanners only. Model-written requests always need the popup."""
-    return scope.active_testing != "auto" or bool((getattr(scope, "model_requests", None) or {}).get("enabled"))
+    """`auto` pre-authorizes vetted scanners only. Model-written requests and autonomous mode
+    always need the popup."""
+    return (scope.active_testing != "auto" or bool((getattr(scope, "model_requests", None) or {}).get("enabled"))
+            or getattr(scope, "autonomous", False))
 
 
 # ------------------------------------------------------------------ state changes (each with its event)

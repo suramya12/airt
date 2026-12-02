@@ -41,15 +41,16 @@ def _as_dict(v, default=None):
 @op(("project", "scope_id", "origins", "authorization_ref", "environment"),
     ("path_allow", "path_deny", "identity_providers", "accounts", "credential_profile",
      "window_start", "window_end", "budgets", "journeys_allowed", "policies", "tls_verify",
-     "active_testing", "build_source", "overwrite", "model_requests"),
+     "active_testing", "build_source", "overwrite", "model_requests", "autonomy"),
     "Write an approved engagement manifest from intake fields. authorization_ref is required. "
-    "model_requests=on lets the model send its own in-scope requests after the analyst's one "
-    "run-level popup approval (off by default).")
+    "autonomy=full (the analyst's choice, off by default) lets the model send its own payloads and run "
+    "shell/pentest tools through AIRT's scope proxy after one run-level popup approval. "
+    "model_requests=on allows only the payloads.")
 def create_manifest(project, scope_id, origins, authorization_ref, environment,
                     path_allow=None, path_deny=None, identity_providers=None, accounts=None,
                     credential_profile=None, window_start=None, window_end=None, budgets=None,
                     journeys_allowed=None, policies=None, tls_verify=True, active_testing="approve",
-                    build_source="header", overwrite=False, model_requests="off"):
+                    build_source="header", overwrite=False, model_requests="off", autonomy="off"):
     origins = _as_list(origins)
     if not origins:
         raise OpError("origins is required (one or more https://host[:port])", "bad_input")
@@ -80,6 +81,11 @@ def create_manifest(project, scope_id, origins, authorization_ref, environment,
     if str(model_requests).lower() in ("on", "true", "yes", "1"):
         manifest["model_requests"] = {"enabled": True, "max_requests": 200,
                                       "methods": ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH"]}
+    au = str(autonomy).lower()
+    if au not in ("off", "full"):
+        raise OpError("autonomy must be 'off' or 'full'", "bad_input")
+    if au == "full":
+        manifest["autonomy"] = {"mode": "full", "max_shell_commands": 100, "shell_timeout_s": 600}
     dest = projects_dir() / project / "engagements" / f"{scope_id}.yaml"
     if dest.exists() and not _truthy(overwrite):
         raise OpError(f"manifest already exists: {dest} (pass overwrite to replace)", "exists")
@@ -99,7 +105,7 @@ def create_manifest(project, scope_id, origins, authorization_ref, environment,
     return {
         "project": project, "scope_id": scope_id, "path": str(dest), "origins": origins,
         "environment": environment, "open_target": open_target, "active_testing": at,
-        "model_requests": "model_requests" in manifest,
+        "model_requests": "model_requests" in manifest or au == "full", "autonomy": au,
         "accounts": sorted(accounts_d.keys()), "validated": True,
         "next_action": (f"start_engagement --target-url {origins[0]} --scope-id {scope_id} "
                         f"--credential-profile {cred} --checklist-path <checklist>"),

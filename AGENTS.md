@@ -13,7 +13,9 @@ evidence shows.
 - Use the skills in `.agents/skills/` for the workflows: start an engagement, run the
   checklist, review evidence, handle decisions, report.
 - Do not contact the target application any other way: no curl, no scripts, no browser
-  automation of your own, no editing of AIRT source, manifests, or the data directory.
+  automation of your own from your client's shell, no editing of AIRT source, manifests, or the
+  data directory. In autonomous mode, shell commands and tools go through AIRT's `run_shell`,
+  never your client's own shell, so the scope proxy sees their traffic.
 - Do not read files in the AIRT data directory directly. Use `get_row`, `get_evidence`,
   `status`, `waiting`.
 
@@ -35,9 +37,26 @@ evidence shows.
   specialist review, unless the manifest enables model-written requests (below). AIRT can link an
   independently supplied result.
 
+## Autonomous mode (opt-in: `autonomy: full`)
+
+- `authz_status` shows `autonomy: full` when the analyst turned it on. After the run's one popup
+  approval, work like a pentester without asking again: look at the UI (`browser_screenshot`,
+  then open the PNG), map the attack surface (`browser_attack_surface`, `browser_crawl`), pick
+  the points of attack, send your own payloads (`send_request`), and run shell commands or
+  pentest tools (`run_shell`, PowerShell on Windows). Report what you found, with evidence IDs.
+- `run_shell` traffic goes through AIRT's scope proxy (HTTP_PROXY/HTTPS_PROXY are set for you).
+  Use tools that honor proxy settings and point them only at in-scope URLs; with
+  `tls: {verify: false}` tell the tool to accept the target's certificate. A 403 with
+  `X-AIRT-Blocked`, or a refused tunnel, is a hard stop: never retry around it, never use tools
+  or flags that bypass the proxy (raw sockets, `--noproxy`, other hosts).
+- Never install software, change system settings, start background services, read credential
+  or data folders, or touch anything outside the run's work folder without the analyst asking.
+- Hard stops hold in every mode: out-of-scope hosts and paths, redirects that leave scope, the
+  engagement window, budgets, pause/stop, and approvals only through the popup.
+
 ## Model-written requests (opt-in)
 
-- If the manifest has `model_requests: {enabled: true}`, you may write your own HTTP requests and
+- If the manifest has `model_requests: {enabled: true}` (implied by `autonomy: full`), you may write your own HTTP requests and
   payloads and send them with `send_request` (method, url, headers object, body, row_id, purpose).
   It needs the same run approval (`authorize_active`) and the popup names this capability; under
   `active_testing: auto` it still needs that approval. After approval, send without asking again.

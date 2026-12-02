@@ -20,6 +20,12 @@ Commands:
   `.\airt.ps1 send_request --run-id <RUN> --method GET --url <in-scope URL> --row-id <R0NN> --purpose "<what you test>"`
   (add `--headers "{\"X-Name\":\"v\"}"` and `--body ...` as needed). Work the rows routed to
   specialist review one at a time, minimal and non-destructive, and cite each evidence ID.
+- Look at the UI (any mode): `.\airt.ps1 browser_screenshot --run-id <RUN> --path /login`
+  (open the returned PNG) and `.\airt.ps1 browser_attack_surface --run-id <RUN> --path /login`.
+- Autonomous mode only (`authz_status` shows `autonomy: full`, authorized): run tools with
+  `.\airt.ps1 run_shell --run-id <RUN> --command "<command>" --purpose "<why>"`. Traffic goes
+  through the scope proxy; a 403 `X-AIRT-Blocked` or refused tunnel is final. Do not ask the
+  analyst before each step: plan, attack in-scope points, and report findings with evidence.
 
 Outputs: report rows accounted for vs rows tested, counts by state and verdict, the worker
 state, and anything waiting (then use `airt-decisions`). Closing chat does not stop the

@@ -71,7 +71,15 @@ class Scope:
         methods = [str(m).upper() for m in (mr.get("methods") or MODEL_REQUEST_METHODS)]
         if not set(methods) <= ALL_METHODS:
             raise OpError(f"manifest model_requests.methods must be from {sorted(ALL_METHODS)}", "bad_manifest")
-        self.model_requests = {"enabled": bool(mr.get("enabled", False)),
+        au = data.get("autonomy") or "off"
+        au = {"mode": au} if isinstance(au, str) else au
+        if not isinstance(au, dict) or str(au.get("mode", "off")).lower() not in ("off", "full"):
+            raise OpError("manifest autonomy must be 'off' or 'full' (or a mapping with mode)", "bad_manifest")
+        self.autonomy = {"mode": str(au.get("mode", "off")).lower(),
+                         "max_shell_commands": int(au.get("max_shell_commands", 100)),
+                         "shell_timeout_s": min(int(au.get("shell_timeout_s", 600)), 3600)}
+        full = self.autonomy["mode"] == "full"
+        self.model_requests = {"enabled": bool(mr.get("enabled", full)),
                                "max_requests": int(mr.get("max_requests", 200)), "methods": methods}
         self.budgets = data.get("budgets") or {}
         w = data.get("window") or {}
@@ -81,6 +89,10 @@ class Scope:
             raise OpError(f"manifest window is invalid: {e}", "bad_manifest")
         self.requests_used = 0
         self._t0: float | None = None
+
+    @property
+    def autonomous(self) -> bool:
+        return self.autonomy["mode"] == "full"
 
     @staticmethod
     def _origins(values, key) -> list[str]:

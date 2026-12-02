@@ -553,7 +553,7 @@ def authz_status(run_id):
                     "note": "manifest pre-authorizes active testing"}
         ok, reason, a = authz.is_authorized(store, run, "active")
         out = {"run_id": run_id, "active_testing": scope.active_testing, "authorized": ok, "reason": reason,
-               "model_requests": mr}
+               "model_requests": mr, "autonomy": scope.autonomy["mode"]}
         if scope.active_testing == "auto":
             out["note"] = "vetted scanners run under auto; model-written requests (send_request) need this approval"
         if a:
@@ -703,7 +703,7 @@ def doctor():
 
 # Adapter and browser operations live in their own modules and self-register via @op on import.
 # They are optional so the core CLI still loads if an adapter module is absent.
-for _mod in ("airt.adapters.ops", "airt.browser.ops", "airt.intake", "airt.probe"):
+for _mod in ("airt.adapters.ops", "airt.browser.ops", "airt.intake", "airt.probe", "airt.shell"):
     try:
         __import__(_mod)
     except ImportError:

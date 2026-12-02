@@ -4,7 +4,10 @@ AIRT is a harness for AI-run web application security testing. You give it a tar
 authorized to test and a checklist. Then you drive it from chat in **Claude Code**, **Codex CLI**,
 or a plain **API chat** in your terminal. The model works through typed AIRT operations. AIRT
 enforces scope, runs the checks with Playwright, OWASP ZAP, Burp Suite, and Postman, and keeps
-the checklist and evidence current. It stops and asks you before anything sends attack traffic.
+the checklist and evidence current. It asks you once before anything sends attack traffic.
+Turn on autonomous mode and, after that one approval, the model works like a pentester on its
+own: it looks at the UI, maps the attack surface, writes its own payloads, and runs shell tools.
+Scope stays a hard stop the whole time.
 
 ![How AIRT works](docs/img/airt-architecture.png)
 
@@ -21,17 +24,23 @@ the checklist and evidence current. It stops and asks you before anything sends 
 - **Active work waits for you.** ZAP active scans, Burp scans, Postman runs, and state-changing
   browser steps stay blocked until you approve one desktop popup for the run. The model can open
   that popup but can't click it.
-- **Its own payloads, if you opt in.** Turn on `model_requests` for an engagement and the model
-  can write its own requests (an injection probe, a tampered parameter) and send them with
-  `send_request`. The same one popup approves it, and it names this power and its budget. After
-  that the model runs on its own. AIRT still enforces scope, the method list, the budget, and
-  pause on every request, and it never follows redirects or lets the model set cookies.
+- **The model looks at the UI.** `browser_screenshot` saves a PNG the model can open, and
+  `browser_attack_surface` lists forms and field types, query parameters, scripts, endpoints
+  named in page code, hidden fields, uploads, cookie flags, and security headers.
+- **Autonomous mode, one toggle.** Set `autonomy: full` for an engagement (intake asks; it's off
+  by default). The run's one popup then says the model may also send payloads it wrote
+  (`send_request`) and run shell commands and pentest tools (`run_shell`, PowerShell on
+  Windows), and that it won't ask again. After you approve, nothing else interrupts you.
+- **Hard stops, in every mode.** AIRT refuses out-of-scope hosts and paths and redirects that
+  leave scope. It also stops at the engagement window, the request and command budgets, and
+  pause or stop, and it never counts a "yes" in chat as approval. Shell traffic goes through
+  AIRT's scope proxy, which blocks every connection to a host outside scope.
 - **Your checklist, kept current.** Import CSV, JSON, or XLSX. AIRT maps rows to checks, records
   evidence and a verdict per row, and exports the filled checklist.
 - **A tamper-evident trail.** AIRT writes every action to a hash-chained log. Secrets and cookie
   values stay out of chat, logs, and exports.
 
-![What AIRT will and won't do](docs/img/airt-guardrails.png)
+![What AIRT always does, what autonomous mode unlocks, and what it never does](docs/img/airt-guardrails.png)
 
 ## Requirements
 
@@ -114,14 +123,15 @@ this machine.
    my decision."*
 2. **Set up a real target.** Say *"I want to assess https://your-app.example"*. The `airt-intake`
    skill asks for the authorization reference, origins, environment, credentials or `none`,
-   active-testing mode (`approve` or `auto`), and whether the model may write its own requests
-   (`model_requests`, off by default). The model then calls `create_manifest`.
+   active-testing mode (`approve` or `auto`), and autonomous mode (`autonomy`: `off` or
+   `full`). The model then calls `create_manifest`.
 3. **Start the run.** Give the checklist file. AIRT imports it, maps rows to checks, and runs the
    passive work. On an open target, AIRT marks sign-in checks not applicable.
 4. **Approve active testing once.** Before the first scan that sends attack traffic, the model
    asks you to run `.\airt.ps1 authorize_active --run-id <RUN>`. Read the popup and approve or
    decline. Setting `active_testing: auto` in the manifest pre-approves routine scans. It
-   doesn't cover model-written requests, which always need this popup.
+   doesn't cover autonomous mode, which always needs this popup. In autonomous mode this is the
+   only time AIRT asks you.
 5. **Review.** Ask *"What is waiting on me?"*, *"Show me the evidence for row 4"*, *"List
    findings"*, *"Export the checklist"*, *"Pause"*, or *"Resume"*. Closing the chat doesn't stop
    the run. Give the run ID to pick it back up.
@@ -167,9 +177,17 @@ tested live, what we've tested only against recorded data, and what still needs 
   describes the model and how to harden it.
 - The catalog covers common header, cookie, cache, and session checks. AIRT routes other
   checklist rows to triage, specialist review, or analyst-supplied evidence.
+- Autonomous mode on plain Windows: the scope proxy only sees programs that honor proxy
+  settings. A tool that opens raw sockets gets past it. Over HTTPS the proxy checks the host,
+  not the path. Commands run as your OS user. For a hard network boundary, run AIRT in WSL or a
+  VM whose only way out is the proxy. [docs/TRUST-BOUNDARY.md](docs/TRUST-BOUNDARY.md) has the
+  details.
 - `send_request` goes out without a signed-in session, so it reaches only what an anonymous
-  visitor can. It records evidence but sets no verdict. If you turn it on, the target's own
-  text can influence what the model sends, inside the limits above.
+  visitor can. Neither it nor `run_shell` sets verdicts. The model reports what it found, with
+  evidence IDs. With autonomy on, text on the target can steer what the model tries, inside the
+  hard stops.
+- No real pentest tool (sqlmap, ffuf, nuclei) has run through `run_shell` yet. The tests use the
+  demo app and a small Python client.
 - AIRT runs on Windows 11 today. The macOS and Linux launchers exist but haven't been tested yet.
 
 Design notes: [docs/DESIGN-v2.md](docs/DESIGN-v2.md).
@@ -177,8 +195,9 @@ Design notes: [docs/DESIGN-v2.md](docs/DESIGN-v2.md).
 ## Contributing
 
 Issues and pull requests are welcome. Keep the guardrails intact. Every new operation needs an
-exposure tag (`passive` or `active`). The model must not get a raw shell. Model-written HTTP goes
-only through `send_request` and its limits. Add a test that runs offline.
+exposure tag (`passive` or `active`). Shell and model-written HTTP stay behind the
+`autonomy`/`model_requests` opt-in and go only through `run_shell` and `send_request`. Add a test
+that runs offline.
 
 ## License
 

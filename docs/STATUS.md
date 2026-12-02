@@ -1,6 +1,6 @@
 # AIRT build status
 
-Updated 2026-12-02. v0.3.0. Resume work from "Next" below.
+Updated 2026-12-02. v0.4.0. Resume work from "Next" below.
 
 Tested on: Windows 11 Home (build 26300), Python 3.12.10, Playwright 1.49.1 (Chromium 1148),
 Codex CLI 0.172.0. macOS and Linux: launchers and setup.sh written, **untested**.
@@ -8,11 +8,13 @@ Codex CLI 0.172.0. macOS and Linux: launchers and setup.sh written, **untested**
 ## What AIRT is now
 
 A checklist-driven web-assessment engine the analyst drives from chat. Ops are a typed
-registry (no shell). Each op/check is tagged **passive** (runs autonomously against the
-authorized target) or **active** (attack / state change; gated by one run-level authorization,
-or a manifest `active_testing: auto`). Offensive traffic comes from vetted tools (ZAP, Burp,
-Postman/newman) inside approved scope, plus, only when a manifest opts in to `model_requests`,
-requests the model writes itself through `send_request` after the run's popup approval.
+registry. Each op/check is tagged **passive** (runs autonomously against the authorized
+target) or **active** (attack / state change; gated by one run-level authorization, or a
+manifest `active_testing: auto`). Offensive traffic comes from vetted tools (ZAP, Burp,
+Postman/newman) inside approved scope. With the opt-in **autonomous mode** (`autonomy: full`)
+and the run's popup approval, the model also sends its own payloads (`send_request`) and runs
+shell commands and pentest tools (`run_shell`, traffic through AIRT's scope proxy) without
+further prompts.
 
 ## Verification
 
@@ -39,6 +41,8 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 | **Run-level active-testing authorization**: approve/decline/revoke/digest/expiry/stale | live (headless FakeProvider) | tests/test_authz.py (12) |
 | Active op blocked until authorized; `active_testing: auto` bypasses the popup | fixture | tests/test_adapters_zap.py, test_authz.py |
 | **Model-written requests** (`send_request`): off by default; popup required even under `auto`; scope, redirect, method, header, budget, pause limits; evidence + log | live (demo app) | tests/test_send_request.py (4) |
+| **Autonomous mode** (`autonomy: full`): one toggle + one popup (even under `auto`); `run_shell` via scope proxy; out-of-scope hosts and 2-hop redirect blocked; no inherited env secrets; timeout kill; pause; budget | live (demo app, Windows PowerShell) | tests/test_autonomy.py (5) |
+| **UI**: `browser_screenshot` (PNG evidence), `browser_attack_surface` (forms, params, scripts, endpoints, cookie flags, headers) | live (demo app) | tests/test_autonomy.py |
 | **ZAP** spider / passive read / active scan / report import; findings scoped + row-mapped | fixture | tests/test_adapters_zap.py (3) |
 | **Burp** issue import + scan; HSTS/TLS-cookie mapped, offsite dropped | fixture | tests/test_adapters_burp.py (6 w/ postman) |
 | **Postman/newman** run; failed assertions recorded (unmapped, no CWE) | fixture | tests/test_adapters_postman.py |
@@ -67,6 +71,9 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 - Redirect gate probes later hops with an extra GET; add a network-level block as a second
   layer.
 - Many PT checklist titles are still unmapped and route to triage/specialist/artifact.
+- `run_shell` on plain Windows: proxy-ignoring programs are not blocked, HTTPS paths are not
+  visible to the proxy (origin-level check only), commands run as the analyst's OS user. See
+  docs/TRUST-BOUNDARY.md. No real pentest tool (sqlmap, ffuf, nuclei) has been run through it yet.
 - `send_request` goes out without the account's session (unauthenticated only) and sets no
   verdict; the model reports what the response shows.
 
@@ -81,3 +88,6 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 5. Stronger approval path (org channel or OS key signature) for non-demo use; manifest signing.
 6. Verify `airt mcp` inside Claude Code and Codex, and one live `airt chat` session.
 7. Signed-in `send_request`: attach the account's session host-side (model never sees it).
+8. Live run of sqlmap / ffuf / nuclei through `run_shell` against the demo app.
+9. Optional sealed runner (WSL or container with egress only via the proxy) for a hard network
+   boundary on shell traffic.

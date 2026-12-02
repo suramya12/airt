@@ -1,0 +1,158 @@
+"""Scope proxy: a local HTTP/HTTPS forward proxy that lets traffic out only to the manifest's scope.
+
+Shell commands and pentest tools run in autonomous mode get HTTP_PROXY/HTTPS_PROXY pointing here.
+- Plain HTTP: the full URL is checked (origin, path_allow/path_deny, window). Responses that
+  redirect out of scope are passed back unchanged, but the next request to that place is refused.
+- HTTPS (CONNECT): only host:port is visible without decrypting, so the check is the origin.
+  Paths inside an allowed origin are not visible here (documented limit).
+- Everything else, and any refusal, gets a 403 with an X-AIRT-Blocked header; every decision is
+  logged as an event. Tools that ignore proxy settings bypass this (documented limit on Windows).
+"""
+from __future__ import annotations
+
+import select
+import socket
+import socketserver
+import threading
+from http.server import BaseHTTPRequestHandler
+from urllib.parse import urlsplit
+
+from .scope import origin_of
+
+TUNNEL_IDLE_S = 120
+
+
+class _Server(socketserver.ThreadingMixIn, socketserver.TCPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+class ScopeProxy:
+    def __init__(self, scope, on_event=None, max_requests: int | None = None):
+        self.scope, self.on_event = scope, on_event or (lambda kind, data: None)
+        self.max_requests, self.count = max_requests, 0
+        self.allowed, self.blocked = 0, []
+        self._lock = threading.Lock()
+        proxy = self
+
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, *a):
+                pass
+
+            def _deny(self, target, why):
+                proxy._record(False, self.command, target, why)
+                body = f"AIRT scope proxy blocked this request: {why}\n".encode()
+                self.send_response(403, "Blocked by AIRT scope")
+                self.send_header("X-AIRT-Blocked", why[:200])
+                self.send_header("Content-Type", "text/plain")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.write(body)
+                self.close_connection = True
+
+            def do_CONNECT(self):
+                host, _, port = self.path.rpartition(":")
+                target = f"https://{host.strip('[]')}:{port or 443}"
+                ok, why = proxy.check(target, connect=True)
+                if not ok:
+                    return self._deny(self.path, why)
+                try:
+                    up = socket.create_connection((host.strip("[]"), int(port or 443)), timeout=15)
+                except OSError as e:
+                    return self._deny(self.path, f"upstream unreachable ({type(e).__name__})")
+                proxy._record(True, "CONNECT", self.path, "in scope (origin)")
+                self.send_response(200, "Connection Established")
+                self.end_headers()
+                self.close_connection = True
+                _pipe(self.connection, up)
+
+            def _forward(self):
+                url = self.path
+                if not url.lower().startswith("http://"):
+                    return self._deny(url, "only absolute http:// URLs or CONNECT are proxied")
+                ok, why = proxy.check(url)
+                if not ok:
+                    return self._deny(url, why)
+                p = urlsplit(url)
+                try:
+                    up = socket.create_connection((p.hostname, p.port or 80), timeout=15)
+                except OSError as e:
+                    return self._deny(url, f"upstream unreachable ({type(e).__name__})")
+                proxy._record(True, self.command, url, "in scope")
+                path = (p.path or "/") + (f"?{p.query}" if p.query else "")
+                n = int(self.headers.get("Content-Length") or 0)
+                body = self.rfile.read(n) if n else b""
+                lines = [f"{self.command} {path} HTTP/1.1"]
+                for k, v in self.headers.items():
+                    if k.lower() not in ("proxy-connection", "proxy-authorization", "connection", "keep-alive"):
+                        lines.append(f"{k}: {v}")
+                lines.append("Connection: close")
+                up.sendall(("\r\n".join(lines) + "\r\n\r\n").encode("latin-1") + body)
+                self.close_connection = True
+                _pipe(self.connection, up)
+
+            do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = do_HEAD = do_OPTIONS = _forward
+
+        self._srv = _Server(("127.0.0.1", 0), Handler)
+        self.port = self._srv.server_address[1]
+        self.url = f"http://127.0.0.1:{self.port}"
+        self._t = threading.Thread(target=self._srv.serve_forever, daemon=True)
+
+    def check(self, url: str, connect: bool = False) -> tuple[bool, str]:
+        if connect:
+            o = origin_of(url)
+            if o is None or (o not in self.scope.origins and o not in self.scope.idps):
+                return False, f"origin {o or url} not in approved scope"
+        else:
+            ok, why = self.scope.check_url(url)
+            if not ok:
+                return False, why
+        ok, why = self.scope.check_window()
+        if not ok:
+            return False, why
+        with self._lock:
+            if self.max_requests is not None and self.count >= self.max_requests:
+                return False, "request budget exhausted"
+            self.count += 1
+        return True, "in scope"
+
+    def _record(self, allowed, method, target, why):
+        with self._lock:
+            if allowed:
+                self.allowed += 1
+            else:
+                self.blocked.append({"method": method, "target": str(target)[:300], "reason": why})
+        self.on_event("allowed" if allowed else "blocked", {"method": method, "target": str(target)[:300], "reason": why})
+
+    def __enter__(self):
+        self._t.start()
+        return self
+
+    def __exit__(self, *exc):
+        self._srv.shutdown()
+        self._srv.server_close()
+
+
+def _pipe(a: socket.socket, b: socket.socket) -> None:
+    socks = [a, b]
+    try:
+        while True:
+            r, _, x = select.select(socks, [], socks, TUNNEL_IDLE_S)
+            if x or not r:
+                break
+            for s in r:
+                data = s.recv(65536)
+                if not data:
+                    return
+                (b if s is a else a).sendall(data)
+    except OSError:
+        pass
+    finally:
+        for s in socks:
+            try:
+                s.close()
+            except OSError:
+                pass

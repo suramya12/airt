@@ -1,0 +1,142 @@
+"""`run_shell`: autonomous mode only. The model runs a shell command or pentest tool on this
+computer; its web traffic is forced through AIRT's scope proxy.
+
+Needs `autonomy: full` in the manifest and the run's popup approval (which names this power);
+after that it runs without asking. Per call AIRT: refuses while the run is paused/stopped,
+enforces a command budget and timeout (kills the process tree), runs in a per-run work folder
+with a minimal environment (no inherited secrets) and HTTP(S)_PROXY set to the scope proxy,
+records the command, output, and every allowed/blocked connection as evidence and events.
+Limit: a program that ignores proxy settings (raw sockets, some scanners) is not blocked on
+plain Windows. See docs/TRUST-BOUNDARY.md.
+"""
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+
+from . import authz, evidence, redact
+from .common import OpError, data_root
+from .ops import op
+from .proxy import ScopeProxy
+from .scope import load_manifest
+from .store import Store
+
+KEEP_ENV = ("SYSTEMROOT", "WINDIR", "PATH", "PATHEXT", "COMSPEC", "TEMP", "TMP", "USERPROFILE", "HOME",
+            "APPDATA", "LOCALAPPDATA", "HOMEDRIVE", "HOMEPATH", "PROCESSOR_ARCHITECTURE",
+            "NUMBER_OF_PROCESSORS", "OS", "LANG", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMDATA")
+HEAD, TAIL = 2000, 6000
+
+
+def _env(proxy_url: str) -> dict:
+    env = {k: os.environ[k] for k in KEEP_ENV if k in os.environ}
+    for k in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
+        env[k] = env[k.lower()] = proxy_url
+    env["NO_PROXY"] = env["no_proxy"] = ""
+    env["PYTHONIOENCODING"] = "utf-8"
+    return env
+
+
+def _argv(command: str) -> list[str]:
+    if sys.platform == "win32":
+        return ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", command]
+    return ["/bin/sh", "-c", command]
+
+
+def _kill_tree(p: subprocess.Popen) -> None:
+    if sys.platform == "win32":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True)
+    else:
+        p.kill()
+
+
+def _excerpt(text: str) -> tuple[str, bool]:
+    if len(text) <= HEAD + TAIL:
+        return text, False
+    return text[:HEAD] + f"\n... [{len(text) - HEAD - TAIL} characters omitted] ...\n" + text[-TAIL:], True
+
+
+@op(("run_id", "command"), ("purpose", "timeout_s", "row_id"),
+    "AUTONOMOUS MODE. Run a shell command or pentest tool (PowerShell on Windows, sh elsewhere) "
+    "in the run's work folder. HTTP(S) traffic goes through AIRT's scope proxy: out-of-scope hosts "
+    "and redirects are refused (403, X-AIRT-Blocked). Use proxy-aware tools; tell TLS tools to accept "
+    "the target's certificate if the manifest disables TLS verification. Returns exit code and output.",
+    exposure="active")
+def run_shell(run_id, command, purpose=None, timeout_s=None, row_id=None):
+    store = Store(data_root())
+    try:
+        run = store.get_run(run_id)
+        eng = store.get_engagement(run["engagement_id"])
+        scope = load_manifest(eng["manifest_path"])
+        if not scope.autonomous:
+            raise OpError("shell commands need autonomous mode; the analyst must set `autonomy: full` in the "
+                          "manifest (a new run then needs approval)", "autonomy_off")
+        ok, reason, _ = authz.is_authorized(store, run, "active")
+        if not ok:
+            raise OpError(f"autonomous mode needs the analyst's run approval ({reason}); ask them to run "
+                          f"`authorize_active --run-id {run_id}`", "active_not_authorized")
+        if run["status"] in ("paused", "stopping", "stopped"):
+            raise OpError(f"run {run_id} is {run['status']}; nothing runs until it is resumed", "run_not_active")
+        ok, why = scope.check_window()
+        if not ok:
+            raise OpError(why, "out_of_window")
+        command = str(command).strip()
+        if not command or len(command) > 8000:
+            raise OpError("command must be 1 to 8000 characters", "bad_input")
+        if redact.contains(command):
+            raise OpError("command contains a registered secret; AIRT will not run it", "secret_in_request")
+        au = scope.autonomy
+        used = store.conn.execute("SELECT COUNT(*) FROM events WHERE run_id=? AND type='shell.run'",
+                                  (run_id,)).fetchone()[0]
+        if used >= au["max_shell_commands"]:
+            raise OpError(f"shell command budget used up ({used}/{au['max_shell_commands']})", "budget_exhausted")
+        try:
+            timeout = max(1, min(int(timeout_s or au["shell_timeout_s"]), au["shell_timeout_s"]))
+        except ValueError:
+            raise OpError("timeout_s must be an integer", "bad_input")
+        work = store.data_root / "workspace" / run_id
+        work.mkdir(parents=True, exist_ok=True)
+
+        def log(kind, data):
+            if kind == "blocked":
+                store_ev = Store(data_root())
+                try:
+                    store_ev.emit(run_id, "scope.blocked", {"via": "shell_proxy", **data})
+                finally:
+                    store_ev.close()
+
+        mr = scope.budgets.get("max_requests")
+        left = None if mr is None else max(0, int(mr) - int(run["requests_used"]))
+        with ScopeProxy(scope, on_event=log, max_requests=left) as px:
+            p = subprocess.Popen(_argv(command), cwd=str(work), env=_env(px.url), stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            timed_out = False
+            try:
+                out, _ = p.communicate(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                timed_out = True
+                _kill_tree(p)
+                out, _ = p.communicate()
+        text = redact.scrub((out or b"").decode("utf-8", "replace"))
+        excerpt, truncated = _excerpt(text)
+        observation = {"command": command, "purpose": purpose or "", "exit_code": p.returncode,
+                       "timed_out": timed_out, "timeout_s": timeout, "output": excerpt,
+                       "output_chars": len(text), "output_truncated": truncated, "work_dir": str(work),
+                       "proxy": {"allowed": px.allowed, "blocked": px.blocked[:50]}}
+        rec = evidence.store_json(store.data_root, observation, adapter="run_shell", run_id=run_id,
+                                  row_id=row_id or "", environment=scope.environment, build=run["build"],
+                                  account_alias="anonymous", extra={"author": "model"})
+        with store.tx():
+            store.insert("evidence", {k: rec[k] for k in ("id", "sha256", "path", "kind", "adapter",
+                                                          "run_id", "row_id", "ts_utc")}, replace=True)
+            store.add_requests_used(run_id, int(run["requests_used"]) + px.count)
+            store.emit(run_id, "shell.run", {"command": command[:500], "exit_code": p.returncode,
+                                             "timed_out": timed_out, "evidence": rec["id"],
+                                             "proxy_allowed": px.allowed, "proxy_blocked": len(px.blocked),
+                                             "purpose": (purpose or "")[:200]})
+        return {"run_id": run_id, "evidence_id": rec["id"], "exit_code": p.returncode, "timed_out": timed_out,
+                "output": excerpt, "output_truncated": truncated, "work_dir": str(work),
+                "proxy": {"allowed": px.allowed, "blocked": px.blocked[:20]},
+                "budget": {"used": used + 1, "max": au["max_shell_commands"]}}
+    finally:
+        store.close()
