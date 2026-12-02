@@ -66,22 +66,7 @@ class Session:
             betas=[FALLBACK_BETA], fallbacks="default")
 
     def gate(self) -> dict | None:
-        """The coverage gate decision for the active autonomous run, or None (no gate, or any error)."""
-        try:
-            from . import coverage
-            from .common import data_root
-            from .store import Store
-            store = Store(data_root())
-            try:
-                d = coverage.gate_decision(store)
-                if d["block"]:
-                    run, scope = coverage._run_scope(store, d["run_id"])
-                    d["max_auto_continue"] = int(scope.autonomy.get("max_auto_continue", 30))
-                return d
-            finally:
-                store.close()
-        except Exception:
-            return None
+        return gate()
 
     def send(self, text: str, max_steps: int = 40) -> None:
         """One user turn. When the model ends its turn while the coverage matrix is incomplete, the gate message
@@ -131,12 +116,36 @@ class Session:
         return "steps"
 
 
+def gate() -> dict | None:
+    """The coverage gate decision for the active autonomous run, or None (no gate, or any error)."""
+    try:
+        from . import coverage
+        from .common import data_root
+        from .store import Store
+        store = Store(data_root())
+        try:
+            d = coverage.gate_decision(store)
+            if d["block"]:
+                run, scope = coverage._run_scope(store, d["run_id"])
+                d["max_auto_continue"] = int(scope.autonomy.get("max_auto_continue", 30))
+            return d
+        finally:
+            store.close()
+    except Exception:
+        return None
+
+
 def redact_args(args) -> dict:
     return {k: (redact.scrub(v) if isinstance(v, str) else v) for k, v in (args or {}).items()} \
         if isinstance(args, dict) else {}
 
 
 def main() -> int:
+    from .common import load_config
+    config = load_config().get("chat") or {}
+    if config.get("provider"):
+        from .review_chat import terminal
+        return terminal(config)
     try:
         import anthropic
     except ImportError:

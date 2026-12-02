@@ -32,6 +32,18 @@ def _scrub_str(s: str) -> str:
     return s
 
 
+def stream_part(text: str) -> tuple[str, str]:
+    """Hold a partial secret until the following chunk can disambiguate it."""
+    clean = _scrub_str(text)
+    keep = 0
+    for secret in _secrets.copy():
+        for length in range(min(len(secret) - 1, len(clean)), keep, -1):
+            if clean.endswith(secret[:length]):
+                keep = length
+                break
+    return (clean[:-keep], clean[-keep:]) if keep else (clean, "")
+
+
 def scrub(obj):
     if isinstance(obj, str):
         return _scrub_str(obj)

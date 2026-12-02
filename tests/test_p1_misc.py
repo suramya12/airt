@@ -207,10 +207,13 @@ def test_shell_scripts_parse():
 @pytest.mark.skipif(sys.platform != "win32", reason="PowerShell parser check is Windows only")
 def test_powershell_scripts_parse():
     ps = shutil.which("powershell")
-    script = ("foreach ($f in $args) { $e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile("
-              "$f, [ref]$null, [ref]$e); if ($e) { $e | ForEach-Object { $_.Message }; exit 1 } }")
-    run = subprocess.run([ps, "-NoProfile", "-Command", script, str(KIT / "setup.ps1"), str(KIT / "airt.ps1")],
-                         capture_output=True, text=True)
+    # PowerShell treats bare paths after -Command as code. Pass only the parser expression.
+    script = ("foreach ($f in 'setup.ps1', 'airt.ps1') { $e = $null; "
+              "[void][System.Management.Automation.Language.Parser]::ParseFile("
+              "[IO.Path]::GetFullPath($f), [ref]$null, [ref]$e); "
+              "if ($e) { $e | ForEach-Object { $_.Message }; exit 1 } }")
+    run = subprocess.run([ps, "-NoProfile", "-NonInteractive", "-Command", script],
+                         cwd=KIT, capture_output=True, text=True)
     assert run.returncode == 0, run.stdout + run.stderr
 
 

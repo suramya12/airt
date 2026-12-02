@@ -4,12 +4,12 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "airt"
-version = "0.6.0"
+version = "0.7.0"
 description = "Chat-operated web security assessment harness: typed ops, scope enforcement, human-approved active testing"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"
-dependencies = ["playwright==1.49.1", "PyYAML==6.0.2", "openpyxl==3.1.5", "python-docx==1.2.0", "cryptography"]  # cryptography: demo app TLS cert
+dependencies = ["playwright==1.49.1", "PyYAML==6.0.2", "openpyxl==3.1.5", "python-docx==1.2.0", "cryptography", "keyring==25.6.0"]  # cryptography: demo app TLS cert
 
 [project.optional-dependencies]
 api = ["anthropic==2.16.0"]
@@ -21,7 +21,7 @@ airt = "airt.cli:main"
 include = ["airt*"]
 
 [tool.setuptools.package-data]
-airt = ["catalog/*.yaml", "catalog/checks/*.yaml", "catalog/taxonomy/*.yaml"]
+airt = ["catalog/*.yaml", "catalog/checks/*.yaml", "catalog/taxonomy/*.yaml", "providers/presets.yaml", "ui/index.html"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

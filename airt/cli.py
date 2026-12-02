@@ -133,10 +133,18 @@ def main(argv=None) -> int:
                 raise OpError("--data-root needs a path", "bad_input")
             os.environ["AIRT_DATA_ROOT"] = argv[i + 1]
             del argv[i:i + 2]
-        if not argv or argv[0] in ("-h", "--help"):
+        if not argv or argv[0] == "start":
+            from .launcher import start
+            return start(argv[1:])
+        if argv[0] == "ui":
+            from .ui import serve
+            if argv[1:]:
+                raise OpError("Usage: airt ui", "bad_input")
+            return serve()
+        if argv[0] in ("-h", "--help"):
             return _emit({"operations": {n: {"required": list(o.required), "optional": list(o.optional),
                                              "doc": o.doc} for n, o in sorted(ops.OPS.items())},
-                          "also": ["worker --run RUN [--foreground] [--until-idle] [--headed]", "mcp  (MCP server over stdio)", "chat (Claude over the Anthropic API)",
+                          "also": ["start [--menu | --builtin]", "ui (local chat)", "worker --run RUN [--foreground] [--until-idle] [--headed]", "mcp  (MCP server over stdio)", "chat (terminal chat)",
                           "integrate [--into FOLDER]  (wire the kit into Claude Code, or into another project folder)",
                           "hook-stop  (Claude Code Stop hook: the coverage gate)"]})
         name, rest = argv[0], argv[1:]

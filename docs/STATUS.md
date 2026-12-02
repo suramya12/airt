@@ -1,6 +1,6 @@
 # AIRT build status
 
-Updated 2026-12-02. v0.6.0. Resume work from "Next" below.
+Updated 2026-12-02. v0.7.0. Resume work from "Next" below.
 
 Tested on: Windows 11 Home (build 26300), Python 3.12.10, Playwright 1.49.1 (Chromium 1148),
 Codex CLI 0.172.0. macOS and Linux: launchers and setup.sh written, **untested**.
@@ -50,6 +50,7 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 | **Burp Community**: chaining for send_request, run_shell, browser; out-of-scope never reaches Burp; `burp_import_items` | fake upstream proxy | tests/test_sessions_burp_handoff.py |
 | **Coverage gate**: surface/frontier/cell matrix from crawl and recon, record_coverage rules, coverage_status, complete_run, Claude Code Stop hook and API-chat auto-continue with release valves | live (demo app) + unit | tests/test_coverage_report.py, test_p4b_feedback.py |
 | **Per-finding report**: html/pdf/docx/md/json/sarif, nine-row table per finding, numbered figures, affected-URL instances, draft vs final, portable (no local paths) | live (demo app) | tests/test_coverage_report.py, test_p4d_report.py |
+| **Built-in chat** (`airt ui`, launcher menu): provider wizard (OpenRouter, Anthropic, OpenAI, Gemini, Groq, DeepSeek, Mistral, Ollama, LM Studio, custom), keychain-only keys, same tool set as MCP, coverage-gate auto-continue, spend caps, loopback UI with token + Host/Origin checks, no approve route | fake provider servers + headless Chromium | tests/test_builtin_chat.py |
 | **Toolbelt** through run_shell: proxy flag, rate limit, scope check on URL args, forbidden flags, nuclei -no-interactsh, import_tool_output | stub tools | tests/test_toolbelt.py |
 | **Computer-control handoff**: request/submit, drop-folder only, PNG/JPEG/Burp XML/ZAP JSON ingest, popup title fixed | unit | tests/test_sessions_burp_handoff.py |
 | Open target end to end via worker; worker crash surfaces in status; `@file`, `--args-file`, `--header`, `shell: none` | live (demo app) | tests/test_worker_startup.py, test_p1_misc.py |
@@ -90,7 +91,9 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 
 ## Next (in order)
 
-0. Built-in chat for any provider (OpenRouter first), launcher menu, local chat UI (in progress).
+0. ARTEX-inspired roadmap (0.8 evidence integrity + HAR intake, 0.9 retest history, 0.10 parallel workers +
+   live browser takeover, 1.0 sealed shell runner), pending analyst approval. First live run of the built-in chat
+   with a paid provider.
 
 1. Live adapter runs: one real ZAP passive+active, one Burp scan, one newman collection, each
    against the demo or an authorized target; confirm findings map and scope-drop as in fixtures.

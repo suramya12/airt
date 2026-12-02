@@ -65,6 +65,12 @@ def active_ops() -> list[str]:
     return sorted(n for n, o in OPS.items() if o.exposure == "active")
 
 
+@op(("name",), (), "Read an installed AIRT skill (workflow, playbook, report) by name, e.g. airt-run-checklist.")
+def read_skill(name):
+    from .review_skills import read
+    return {"name": name, "text": read(name)}
+
+
 def _require_active_authorization(run_id: str) -> None:
     """Fail closed before any active op. Scope `auto` pre-authorizes; otherwise an approved
     run authorization must exist. Raises OpError(active_not_authorized) with guidance if not."""

@@ -51,6 +51,8 @@ surface, writes its own payloads, runs shell tools, proves what it finds, and wr
   tools, and `setup.ps1 -Toolbelt` hasn't downloaded from GitHub on a test machine yet.
 - The stop gate is a Claude Code hook and an API-chat loop. Codex has no blocking hook, so there
   the rule to keep going is written instructions only.
+- The built-in chat is tested against fake provider servers and a local keychain stub. No paid
+  provider account or real OS keychain has been used yet; tool-calling quality depends on the model.
 - Eight common ZAP passive alerts (CSP, clickjacking, X-Content-Type-Options, server banner, and
   others) don't link to checklist rows yet, because the catalog has no matching check. They still
   appear as findings.
@@ -168,6 +170,30 @@ line that `integrate` prints, remove it with `codex mcp remove airt`.
 
 ## Pick your chat client
 
+Run `.\airt.ps1` (or `./airt.sh`) with no arguments. It lists Claude Code, Codex, and the
+built-in chat, marks which are installed, remembers your pick, and starts it.
+`.\airt.ps1 start --menu` asks again; `.\airt.ps1 start --builtin` (or `ui`) goes straight to the
+built-in chat.
+
+**Built-in chat (no Claude Code or Codex needed).** A local web page opens in your browser. On
+first use a short wizard asks for the provider (OpenRouter, Anthropic, OpenAI, Google Gemini,
+Groq, DeepSeek, Mistral, Ollama, LM Studio, or any OpenAI-compatible endpoint), your API key, and
+the model (listed from the provider, or type an ID). Save, and the chat opens. The model gets the
+same tools Claude Code gets, follows the same `AGENTS.md` rules and skills, and the coverage gate
+sends it back to work while a run is incomplete.
+
+- The API key goes into your OS keychain (or an environment variable you name), never into
+  `config.yaml`, the transcript, or the log. Ollama and LM Studio need no key.
+- The page listens on `127.0.0.1` only, on a random port, with a one-time token in the URL. It
+  checks Host and Origin, so other sites and other machines can't drive it.
+- Approvals are still yours: the page shows the `authorize_active` command to copy into your own
+  terminal, and the popup does the rest. The page has no approve button.
+- Optional spend caps in `config.yaml`: `chat.max_usd`, `chat.max_tokens_per_session`. The page
+  shows tokens and cost per session; transcripts resume after a restart.
+- Pick a model that handles tool calls well. Small local models often stall on long runs.
+
+`.\airt.ps1 chat` gives the same built-in chat in the terminal once a provider is saved.
+
 **Claude Code (subscription).** Open the repo folder itself in Claude Code (not a parent
 folder), or run `.\airt.ps1 integrate --into <your folder>` to wire AIRT into the folder you use. It reads `CLAUDE.md` (which
 imports `AGENTS.md`), the skills in `.claude/skills/`, and the `airt` MCP server from `.mcp.json`.
@@ -182,15 +208,9 @@ codex -s workspace-write --add-dir "$env:LOCALAPPDATA\AIRT" -c sandbox_workspace
 
 For the same typed tools as Claude Code, run the `codex mcp add ...` line `airt integrate` prints.
 
-**API chat (Anthropic API key).**
-
-```powershell
-$env:ANTHROPIC_API_KEY = "<your key>"
-.\airt.ps1 chat
-```
-
-It runs `claude-opus-5-5` by default (`AIRT_MODEL`, `AIRT_EFFORT` change it). Type
-`/airt <op> --key value` to run an operation yourself, for example an approval.
+**API chat (Anthropic API key, no provider saved).** With no provider saved in the built-in chat,
+`.\airt.ps1 chat` uses `ANTHROPIC_API_KEY` and `claude-opus-5-5` (`AIRT_MODEL`, `AIRT_EFFORT`
+change it). Type `/airt <op> --key value` to run an operation yourself, for example an approval.
 
 **Any other MCP client.** Run `airt mcp` as a stdio MCP server; `.mcp.json` shows the command.
 

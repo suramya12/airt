@@ -75,3 +75,4 @@ if ($NoIntegrate) {
 }
 Write-Output 'Running doctor'
 & (Join-Path $kit 'airt.ps1') doctor
+Write-Output 'Start AIRT: .\airt.ps1'
