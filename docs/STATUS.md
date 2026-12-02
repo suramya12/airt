@@ -1,6 +1,6 @@
 # AIRT build status
 
-Updated 2026-12-03. v0.10.0. Resume work from "Next" below.
+Updated 2026-12-03. v1.0.0. Resume work from "Next" below.
 
 Tested on: Windows 11 Home (build 26300), Python 3.12.10, Playwright 1.49.1 (Chromium 1148),
 Codex CLI 0.172.0. macOS and Linux: launchers and setup.sh written, **untested**.
@@ -75,6 +75,7 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 | Parallel chat workers (2 to 4): disjoint classes, foreign `record_coverage` refused, concurrent ops without database errors, pause stops all, interrupted workers resume | fake provider server | tests/test_p8_scale.py |
 | Opt-in flags `import_sessions` / `share_traces`: change the digest and the popup text, inert before approval and when off; captured jar from HAR and Burp items (scope and domain filter, latest value wins, expired dropped), no cookie value in any file outside the session store, jar used by `send_request`, `session_drop` | live (local HTTP test server) | tests/test_p8b_optin.py |
 | `worker_traces` / `share_note`: other workers' calls redacted and capped, `since` / `worker` / `limit`, notes visible to all workers, audit events, `trace_sharing_disabled`; two fake workers exchange leads and ownership still holds | fake provider server | tests/test_p8b_optin.py |
+| **Sealed runner** (`runner.mode: docker`): every docker call from one argv builder; `--internal` network, relay to the scope proxy port only, `--cap-drop ALL` / `no-new-privileges` / read-only / tmpfs / uid 1000 / limits, one `/work` mount, no ports, minimal env, `--pull never`; toolbelt `container_path`; `isolation_unavailable` fail closed (no docker, daemon down, image missing, non-internal network, host mode); `isolation: required` + `runner_selftest` within 24 h and same image; docker kill on timeout; cleanup at `complete_run`, `stop`, `runner_cleanup`; doctor; report states the mode | fake `docker` executable, and **live on Docker Desktop 29.9 / Windows 11** (self-test, IP and name leaks blocked, in-scope via proxy, out-of-scope 403, read-only root, uid 1000, cleanup) | tests/test_p9_runner.py, tests/test_p9_live_docker.py |
 | Route provenance (`source` / `traffic` / both) with old-DB migration; `retest` field on findings | live (demo app) / unit | tests/test_p6_evidence.py |
 
 ## Honest limitations
@@ -96,6 +97,8 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 - `run_shell` on plain Windows: proxy-ignoring programs are not blocked, HTTPS paths are not
   visible to the proxy (origin-level check only), commands run as the analyst's OS user. See
   docs/TRUST-BOUNDARY.md. No real pentest tool (sqlmap, ffuf, nuclei) has been run through it yet.
+- Sealed runner: live-verified on Windows Docker Desktop only; Linux/macOS Docker not run. The Dockerfile pulls the
+  base image by tag; pin its digest.
 - `run_shell` gets no session; signed-in payloads go through `send_request`. The worker's own
   sign-in check gives no MFA/CAPTCHA handoff hint.
 - Eight ZAP passive plugins (10020, 10021, 10036, 10037, 10038, 10054, 10055, 10202) have no
@@ -104,8 +107,8 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 ## Next (in order)
 
 0. ARTEX-inspired roadmap (0.8 evidence integrity + HAR intake: done, 0.9 retest history: done, 0.10 run budgets, analyst browser sign-in,
-   proxy traffic, parallel chat workers: done, 1.0 sealed shell runner), pending analyst approval. First live run of the built-in chat
-   with a paid provider.
+   proxy traffic, parallel chat workers: done, 1.0 sealed shell runner: done, live on Windows Docker Desktop): complete. Next: first live run of the built-in chat
+   with a paid provider; sealed runner on Linux Docker.
 
 1. Live adapter runs: one real ZAP passive+active, one Burp scan, one newman collection, each
    against the demo or an authorized target; confirm findings map and scope-drop as in fixtures.
@@ -117,5 +120,5 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 6. Verify `airt mcp` inside Claude Code and Codex, and one live `airt chat` session.
 7. Catalog checks for CSP, X-Frame-Options, X-Content-Type-Options, server banners, SameSite.
 8. Live run of sqlmap / ffuf / nuclei through `run_shell` against the demo app.
-9. Optional sealed runner (WSL or container with egress only via the proxy) for a hard network
-   boundary on shell traffic.
+9. Live run of the sealed runner on Docker Desktop (WSL 2): `setup.ps1 -Runner -Toolbelt`, `runner_selftest`,
+   then a toolbelt tool in the container (done in code, not yet live).

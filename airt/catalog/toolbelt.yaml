@@ -8,6 +8,8 @@
 #
 # Fields
 #   binaries      names the tool is invoked by (without directory or extension); `scripts` are python files
+#   container_path  where the sealed runner image has the tool (runner/Dockerfile, WITH_TOOLS=1); a tool without one is
+#                 not available when runner.mode is docker
 #   detect        where to look besides PATH, relative to <kit>/tools/ ("tools/commix/commix.py")
 #   version_args  argv appended to ask for a version (2 second timeout)
 #   install       the line doctor prints when the tool is missing
@@ -31,6 +33,7 @@ tools:
   sqlmap:
     source: "https://github.com/sqlmapproject/sqlmap (README.md); option list from lib/parse/cmdline.py of sqlmap 1.10.11 on PyPI"
     binaries: [sqlmap]
+    container_path: "/opt/airt/tools/sqlmap"
     scripts: [sqlmap.py]
     python_module: sqlmap
     detect: ["sqlmap/sqlmap.py", "sqlmap.py"]
@@ -53,6 +56,7 @@ tools:
   ffuf:
     source: "https://github.com/ffuf/ffuf (README.md, option tables)"
     binaries: [ffuf]
+    container_path: "/opt/airt/tools/ffuf"
     detect: []
     version_args: ["-V"]
     install: "release zip from https://github.com/ffuf/ffuf/releases into <kit>/tools/ (setup.ps1 -Toolbelt does it)"
@@ -69,6 +73,7 @@ tools:
   nuclei:
     source: "https://github.com/projectdiscovery/nuclei (README.md, usage tables of the dev branch)"
     binaries: [nuclei]
+    container_path: "/opt/airt/tools/nuclei"
     detect: []
     version_args: ["-version"]
     install: "release zip from https://github.com/projectdiscovery/nuclei/releases into <kit>/tools/, then nuclei -update-templates once (setup.ps1 -Toolbelt does both)"
@@ -90,6 +95,7 @@ tools:
   katana:
     source: "https://github.com/projectdiscovery/katana (README.md, usage tables)"
     binaries: [katana]
+    container_path: "/opt/airt/tools/katana"
     detect: []
     version_args: ["-version"]
     install: "release zip from https://github.com/projectdiscovery/katana/releases into <kit>/tools/ (setup.ps1 -Toolbelt does it)"
@@ -110,6 +116,7 @@ tools:
   dalfox:
     source: "https://github.com/hahwul/dalfox (README.md) and the CLI reference https://dalfox.hahwul.com/reference/cli/ (v3.3.0)"
     binaries: [dalfox]
+    container_path: "/opt/airt/tools/dalfox"
     detect: []
     version_args: ["--version"]
     install: "release zip from https://github.com/hahwul/dalfox/releases (only from GitHub Releases) into <kit>/tools/ (setup.ps1 -Toolbelt does it)"
@@ -128,6 +135,7 @@ tools:
   arjun:
     source: "https://github.com/s0md3v/Arjun (README.md); option list from arjun/__main__.py of arjun 2.2.7 on PyPI"
     binaries: [arjun]
+    container_path: "/opt/airt/tools/arjun"
     python_module: arjun
     detect: []
     version_args: ["-h"]
@@ -146,6 +154,7 @@ tools:
   wafw00f:
     source: "https://github.com/EnableSecurity/wafw00f (README.md); option list from wafw00f/main.py of wafw00f 2.4.2 on PyPI"
     binaries: [wafw00f]
+    container_path: "/opt/airt/tools/wafw00f"
     python_module: wafw00f
     detect: []
     version_args: ["--version"]

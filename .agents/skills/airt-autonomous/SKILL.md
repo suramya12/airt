@@ -29,7 +29,9 @@ say which and what the analyst can change.**
 ## The loop
 
 1. **Confirm**: `authz_status` (autonomy full, authorized), then `status`, `waiting` and
-   `coverage_status`. Note the budgets (request budget, shell budget, window).
+   `coverage_status`. Note the budgets (request budget, shell budget, window). If the manifest says
+   `isolation: required`, call `runner_selftest` once before the first `run_shell`; if `run_shell` or the
+   self-test says `isolation_unavailable`, stop and tell the analyst. Never retry on the host.
 2. **Recon until the frontier is empty**: call `browser_crawl` again and again (it resumes from the
    run's frontier; pass `--url` for a first page with a query) until `frontier_remaining` is 0, and
    run `browser_attack_surface` on every page with forms or scripts. Both return an `evidence_id`

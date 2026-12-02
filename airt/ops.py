@@ -501,6 +501,8 @@ def stop(run_id):
     store = Store(data_root())
     try:
         st = store.get_run(run_id)["status"]
+        from . import runner as _runner
+        _runner.cleanup_if_configured(store, run_id)            # sealed runner: remove containers and network
         if st in ("finished", "stopped"):
             return {"run_id": run_id, "status": st}
         if _worker_info(store, run_id)["alive"]:
@@ -839,6 +841,15 @@ def doctor():
                                    "to see AIRT traffic in Burp, import saved items (burp_import_items) or "
                                    "Pro issues (burp_import_issues), or skip Burp"})
     try:
+        from . import runner as _runner
+        _s = Store(data_root())
+        try:
+            optional.extend(_runner.doctor_entries(_s))
+        finally:
+            _s.close()
+    except Exception as e:
+        optional.append({"name": "runner", "ok": False, "detail": f"unavailable ({type(e).__name__})"})
+    try:
         from . import toolbelt as _tb
         optional.extend(_tb.doctor_entries())
     except Exception as e:
@@ -861,7 +872,7 @@ def doctor():
 # They are optional so the core CLI still loads if an adapter module is absent.
 for _mod in ("airt.adapters.ops", "airt.browser.ops", "airt.intake", "airt.probe", "airt.shell", "airt.review",
              "airt.report", "airt.sessions", "airt.handoff", "airt.coverage", "airt.evidence_shot",
-             "airt.toolbelt", "airt.retest", "airt.compare", "airt.login", "airt.traffic", "airt.worker_share"):
+             "airt.toolbelt", "airt.retest", "airt.compare", "airt.login", "airt.traffic", "airt.worker_share", "airt.runner"):
     try:
         __import__(_mod)
     except ImportError:

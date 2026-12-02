@@ -19,6 +19,19 @@
 #   max_tokens_per_run: 400000
 #   workers: 1                     # 1 to 4 parallel conversations when the coverage gate blocks
 
+# Sealed runner for run_shell (optional, needs Docker; build the image with setup.ps1 -Runner / setup.sh --runner).
+# mode host (default): commands run on this computer, only HTTP(S)_PROXY points them at AIRT's scope proxy.
+# mode docker: commands run in a container whose only network path is the scope proxy; if docker is not available
+# AIRT refuses to run commands (isolation_unavailable) instead of falling back to the host. A manifest with
+# `autonomy: {isolation: required}` demands this mode and a passing runner_selftest from the last 24 hours.
+# runner:
+#   mode: docker                     # host | docker           Env: AIRT_RUNNER_MODE
+#   image: "airt-runner:1"           #                         Env: AIRT_RUNNER_IMAGE
+#   memory: "2g"
+#   cpus: 2
+#   pids: 512
+#   docker: "C:/Program Files/Docker/Docker/resources/bin/docker.exe"   # default: docker on PATH, then this path (Windows). Env: AIRT_RUNNER_DOCKER
+
 # Scanner settings. Environment variables (AIRT_ZAP_ADDR, AIRT_ZAP_APIKEY, AIRT_BURP_ADDR,
 # AIRT_BURP_PROXY) override these values. apikey may be the key itself, "env:NAME" (an environment
 # variable) or "file:path" (a text file inside the kit folder, e.g. "file:secrets/zap.key").

@@ -8,6 +8,9 @@ with a minimal environment (no inherited secrets) and HTTP(S)_PROXY set to the s
 records the command, output, and every allowed/blocked connection as evidence and events.
 Limit: a program that ignores proxy settings (raw sockets, some scanners) is not blocked on
 plain Windows. See docs/TRUST-BOUNDARY.md.
+Sealed runner (config `runner.mode: docker`, airt/runner.py): the command runs in a container whose only network
+path is the scope proxy; if docker mode is configured (or the manifest sets `autonomy.isolation: required`) but not
+available, nothing runs (`isolation_unavailable`), never a silent fall back to the host.
 """
 from __future__ import annotations
 
@@ -16,7 +19,7 @@ import os
 import subprocess
 import sys
 
-from . import authz, evidence, redact, toolbelt
+from . import authz, evidence, redact, runner, toolbelt
 from .adapters.burp import chain_active
 from .common import OpError, data_root
 from .ops import op
@@ -85,6 +88,37 @@ def _kill_tree(p: subprocess.Popen) -> None:
         p.kill()
 
 
+def _run_sealed(rt, run_id, px, plan, shell, command, argv, work, timeout):
+    """One command in the sealed container runner. Returns (exit code, output bytes, timed_out, recorded command,
+    container facts). The docker CLI inherits the host environment; the container gets only the `-e` values."""
+    with runner.Sealed(rt, run_id, px.port) as sealed:
+        if plan is not None:
+            argv = plan.final_argv(sealed.proxy_url)
+            command = subprocess.list2cmdline(argv)
+            inner = argv
+        elif shell == "none":
+            inner = argv
+        else:
+            inner = ["/bin/sh", "-c", command]
+        name = sealed.new_name()
+        call = sealed.popen_argv(inner, work, name)
+        p = subprocess.Popen(call, cwd=str(work), env=dict(os.environ), stdin=subprocess.DEVNULL,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        timed_out = False
+        try:
+            out, _ = p.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            sealed.kill(name)                                  # docker kill; --rm then removes the container
+            _kill_tree(p)
+            out, _ = p.communicate()
+            sealed.remove(name)
+        info = {"image": rt.image, "network": sealed.network, "relay": sealed.relay, "name": name,
+                "proxy_bind": rt.bind, "proxy_port": px.port, "limits": {"memory": rt.cfg["memory"], "cpus": rt.cfg["cpus"],
+                                                  "pids": rt.cfg["pids"]}}
+    return p.returncode, out, timed_out, command, info
+
+
 def _excerpt(text: str) -> tuple[str, bool]:
     if len(text) <= HEAD + TAIL:
         return text, False
@@ -120,6 +154,10 @@ def run_shell(run_id, command=None, purpose=None, timeout_s=None, row_id=None, s
         shell = None if shell in (None, "") else str(shell).strip().lower()
         if shell is not None and shell not in SHELLS:
             raise OpError(f"shell must be one of {list(SHELLS)}", "bad_input")
+        rt = runner.preflight(scope, run_id, store)             # None: host mode (as before); else the sealed runtime
+        if rt is not None and shell in ("powershell", "cmd"):
+            raise OpError(f"shell '{shell}' is host-mode only; the sealed runner runs commands with /bin/sh (omit "
+                          "shell) or an argv array (shell 'none')", "bad_input")
         if shell == "none":
             if command not in (None, ""):
                 raise OpError("shell 'none' runs argv; do not pass command", "bad_input")
@@ -138,7 +176,7 @@ def run_shell(run_id, command=None, purpose=None, timeout_s=None, row_id=None, s
         plan = None
         try:
             if shell == "none":
-                plan = toolbelt.screen(argv, scope, work)
+                plan = toolbelt.screen(argv, scope, work, container=rt is not None)
             else:
                 known = toolbelt.invokes_known_tool(command)
                 if known:
@@ -171,28 +209,37 @@ def run_shell(run_id, command=None, purpose=None, timeout_s=None, row_id=None, s
         mr = scope.budgets.get("max_requests")
         left = None if mr is None else max(0, int(mr) - int(run["requests_used"]))
         burp = chain_active()          # Burp chaining: the scope proxy still checks first
-        with ScopeProxy(scope, on_event=log, max_requests=left, upstream=burp["proxy"] if burp else None) as px:
-            if plan is not None:
-                argv = plan.final_argv(px.url)
-                command = subprocess.list2cmdline(argv)
-            popen_args, command = _launch(shell, command, argv)
-            p = subprocess.Popen(popen_args, cwd=str(work), env=_env(px.url), stdin=subprocess.DEVNULL,
-                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-            timed_out = False
-            try:
-                out, _ = p.communicate(timeout=timeout)
-            except subprocess.TimeoutExpired:
-                timed_out = True
-                _kill_tree(p)
-                out, _ = p.communicate()
+        container = None
+        with ScopeProxy(scope, on_event=log, max_requests=left, upstream=burp["proxy"] if burp else None,
+                        bind=rt.bind if rt else "127.0.0.1") as px:
+            if rt is not None:
+                rc, out, timed_out, command, container = _run_sealed(rt, run_id, px, plan, shell, command, argv,
+                                                                     work, timeout)
+            else:
+                if plan is not None:
+                    argv = plan.final_argv(px.url)
+                    command = subprocess.list2cmdline(argv)
+                popen_args, command = _launch(shell, command, argv)
+                p = subprocess.Popen(popen_args, cwd=str(work), env=_env(px.url), stdin=subprocess.DEVNULL,
+                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                timed_out = False
+                try:
+                    out, _ = p.communicate(timeout=timeout)
+                except subprocess.TimeoutExpired:
+                    timed_out = True
+                    _kill_tree(p)
+                    out, _ = p.communicate()
+                rc = p.returncode
         recorder.flush()
         text = redact.scrub((out or b"").decode("utf-8", "replace"))
         excerpt, truncated = _excerpt(text)
         observation = {"command": command, "shell": shell or "default", "purpose": purpose or "",
-                       "exit_code": p.returncode,
+                       "exit_code": rc, "isolation": "docker" if rt else "host",
                        "timed_out": timed_out, "timeout_s": timeout, "output": excerpt,
                        "output_chars": len(text), "output_truncated": truncated, "work_dir": str(work),
                        "proxy": {"allowed": px.allowed, "blocked": px.blocked[:50]}, "via_burp": bool(burp)}
+        if container is not None:
+            observation["container"] = container
         if plan is not None:
             observation["toolbelt"] = {"tool": plan.tool, "injected": plan.injected + plan.clamped,
                                        "direct_connection": plan.direct, "proxy_mode": plan.proxy_mode,
@@ -204,14 +251,16 @@ def run_shell(run_id, command=None, purpose=None, timeout_s=None, row_id=None, s
             store.insert("evidence", {k: rec[k] for k in ("id", "sha256", "path", "kind", "adapter",
                                                           "run_id", "row_id", "ts_utc")}, replace=True)
             store.add_requests_used(run_id, int(run["requests_used"]) + px.count)
-            store.emit(run_id, "shell.run", {"command": command[:500], "exit_code": p.returncode,
+            store.emit(run_id, "shell.run", {"command": command[:500], "exit_code": rc,
+                                             "isolation": "docker" if rt else "host",
                                              "timed_out": timed_out, "evidence": rec["id"],
                                              "proxy_allowed": px.allowed, "proxy_blocked": len(px.blocked),
                                              "purpose": (purpose or "")[:200]})
             if plan is not None:
                 store.emit(run_id, "toolbelt.injected", {"tool": plan.tool, "injected": plan.injected + plan.clamped,
                                                         "direct_connection": plan.direct, "evidence": rec["id"]})
-        out = {"run_id": run_id, "evidence_id": rec["id"], "exit_code": p.returncode, "timed_out": timed_out,
+        out = {"run_id": run_id, "evidence_id": rec["id"], "exit_code": rc, "timed_out": timed_out,
+               "isolation": "docker" if rt else "host",
                 "output": excerpt, "output_truncated": truncated, "work_dir": str(work),
                 "proxy": {"allowed": px.allowed, "blocked": px.blocked[:20]}, "via_burp": bool(burp),
                 "budget": {"used": used + 1, "max": au["max_shell_commands"]}}

@@ -715,6 +715,8 @@ def complete_run(run_id, note=""):
         reason = "coverage complete" if st["complete"] else f"hard stop: {st['hard_stop']}"
         store.set_run_status(run_id, "finished", reason, {"completed_by": "complete_run",
                                                           "note": redact.scrub(str(note or ""))[:300]})
+        from . import runner
+        runner.cleanup_if_configured(store, run_id)             # sealed runner: remove containers and network
         return {"run_id": run_id, "status": "finished", "reason": reason, "next_action": f"build_report --run-id {run_id}"}
     finally:
         store.close()

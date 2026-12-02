@@ -31,6 +31,7 @@ ALLOW = [
     "docs/*.md",
     "tests/*.py",
     "scripts/build_release.py",
+    "runner/Dockerfile", "runner/*.py",
 ]
 DENY = [
     "config.yaml", "*.db", "*.db-*", "*.log", "*.pem", "*.key", "*.crt", ".venv/*", "*/__pycache__/*",

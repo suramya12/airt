@@ -54,6 +54,10 @@ evidence shows.
   `airt-toolbelt`.
 - Never install software, change system settings, start background services, read credential
   or data folders, or touch anything outside the run's work folder without the analyst asking.
+- If `run_shell` answers `isolation_unavailable`, stop and tell the analyst what the message says (docker missing,
+  daemon down, image not built, or a failed self-test). Never retry the command another way, and never ask to run it
+  on the host. If it answers `selftest_required`, call `runner_selftest`; if that fails, stop and tell the analyst.
+  In the sealed runner, use `/bin/sh` commands or `shell` none: PowerShell and cmd do not exist there.
 - Hard stops hold in every mode: out-of-scope hosts and paths, redirects that leave scope, the
   engagement window, budgets, pause/stop, and approvals only through the popup.
 

@@ -9,6 +9,7 @@ Shell commands and pentest tools run in autonomous mode get HTTP_PROXY/HTTPS_PRO
   below still runs first; only a request that passes is handed on. CONNECT is forwarded as CONNECT to
   the upstream proxy and absolute-URI HTTP requests are forwarded to it, so the analyst sees them in
   Burp's history. A request that fails the check never reaches the upstream.
+- Binds to 127.0.0.1 by default; the sealed runner (airt/runner.py) passes the docker bridge gateway on Linux. Never 0.0.0.0.
 - Everything else, and any refusal, gets a 403 with an X-AIRT-Blocked header; every decision is
   logged as an event. Tools that ignore proxy settings bypass this (documented limit on Windows).
 """
@@ -33,7 +34,10 @@ class _Server(socketserver.ThreadingMixIn, socketserver.TCPServer):
 
 
 class ScopeProxy:
-    def __init__(self, scope, on_event=None, max_requests: int | None = None, upstream: str | None = None):
+    def __init__(self, scope, on_event=None, max_requests: int | None = None, upstream: str | None = None,
+                 bind: str = "127.0.0.1"):
+        if bind in ("", "0.0.0.0", "::", "0:0:0:0:0:0:0:0"):
+            raise OpError("the scope proxy never listens on all interfaces", "bad_input")
         self.scope, self.on_event = scope, on_event or (lambda kind, data: None)
         up = urlsplit(upstream) if upstream else None
         self.upstream = (up.hostname, up.port or 8080) if up else None
@@ -108,9 +112,9 @@ class ScopeProxy:
 
             do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = do_HEAD = do_OPTIONS = _forward
 
-        self._srv = _Server(("127.0.0.1", 0), Handler)
+        self._srv = _Server((bind, 0), Handler)
         self.port = self._srv.server_address[1]
-        self.url = f"http://127.0.0.1:{self.port}"
+        self.url = f"http://{bind}:{self.port}"
         self._t = threading.Thread(target=self._srv.serve_forever, daemon=True)
 
     def check(self, url: str, connect: bool = False) -> tuple[bool, str]:

@@ -44,8 +44,12 @@ surface, writes its own payloads, runs shell tools, proves what it finds, and wr
   servers only. Check your first live scan's findings by hand.
 - Shell commands (`run_shell`) run on plain Windows through AIRT's scope proxy. A tool that
   ignores proxy settings (raw sockets) gets past it. Over HTTPS the proxy checks the host, not the
-  path. Commands run as your Windows user. For a hard boundary, run AIRT in a VM or WSL whose only
-  way out is the proxy. See [docs/TRUST-BOUNDARY.md](docs/TRUST-BOUNDARY.md).
+  path. Commands run as your Windows user. For a hard boundary use the sealed runner (below), or run
+  AIRT in a VM or WSL whose only way out is the proxy. See [docs/TRUST-BOUNDARY.md](docs/TRUST-BOUNDARY.md).
+- The sealed runner is verified live on one machine (Windows 11, Docker Desktop 29.9 with WSL 2): self-test,
+  blocked direct connections by IP and by name, in-scope traffic through the proxy, AIRT's 403 for out-of-scope,
+  read-only root, uid 1000, and clean-up (`tests/test_p9_live_docker.py`, `AIRT_LIVE_DOCKER=1`). Not yet run on
+  Linux or macOS Docker. The base image is pulled by tag; pin its digest yourself (see the section below).
 - Signed-in testing works through `send_request` sessions, not through `run_shell`.
 - `browser_login` needs a person at the screen (a visible browser window); its tests fill the sign-in form
   with Playwright instead. Only cookies are kept: a login that depends on a token in `localStorage` is not
@@ -133,7 +137,8 @@ surface, writes its own payloads, runs shell tools, proves what it finds, and wr
 | `browser_login` | You sign in yourself (SSO, MFA, CAPTCHA) in a visible browser window; the in-scope cookies go into the jar `manual:<name>` (not available to the model) | Scope router; only manifest `login_hosts` may leave scope | Live (demo app, form filled by Playwright) |
 | `request_browser_login` | The model asks you to sign in: records a waiting item and returns the command to run; opens nothing | None | Unit tests |
 | `proxy_traffic` | Lists what went through the scope proxy: HTTP method, host, path template, parameter names, hits (never query values) | None | Local test server |
-| `run_shell` | Starts a command or tool on your machine | AIRT scope proxy (see limits) | Live (demo app) |
+| `run_shell` | Starts a command or tool on your machine, or in the sealed container when `runner.mode: docker` | AIRT scope proxy (see limits); sealed: the proxy is the only path | Live (demo app); sealed: live (Docker Desktop, Windows) |
+| `runner_selftest`, `runner_cleanup` | Checks that the sealed container really has no other way out (four probes, one GET to the target); removes the run's relay containers and internal network | Scope proxy (one in-scope GET) | Live (Docker Desktop, Windows) |
 | `run_shell` with a toolbelt tool, `import_tool_output` | Starts sqlmap, ffuf, nuclei and others with AIRT's proxy, rate limit, and scope check added; imports their results | AIRT scope proxy | Stub tools |
 | `coverage_status`, `record_coverage`, `add_surface`, `complete_run` | Tracks every page, parameter, and attack still to test; refuses to complete early | None | Live (demo app) |
 | `capture_evidence_screenshot` | Draws a proof request and response as a Repeater-style image | None (offline render) | Unit tests |
@@ -415,6 +420,63 @@ page or a 401/403, or when no evidence is cited. A `fixed` outcome adds a remedi
 It never closes the finding or touches its evidence or your confirmation. `compare_runs` refuses runs of
 different clients (manifest `client`, else the engagement name prefix) and copies no permission between runs.
 
+## Sealed runner (recommended for autonomous runs)
+
+By default `run_shell` runs on your computer and only sets `HTTP_PROXY`/`HTTPS_PROXY`, so a program that ignores
+proxy settings can still open a direct connection. The sealed runner runs each command in a Docker container whose
+only network path is AIRT's scope proxy. It is optional and needs Docker (Docker Desktop with the WSL 2 backend on
+Windows).
+
+```powershell
+.\setup.ps1 -Runner               # builds the image airt-runner:1 from runner\Dockerfile
+.\setup.ps1 -Runner -Toolbelt     # the same, plus the Linux toolbelt binaries in the image
+```
+
+On macOS and Linux: `./setup.sh --runner` (with `AIRT_TOOLBELT=1` for the tools). Then turn it on in `config.yaml`:
+
+```yaml
+runner: {mode: docker, image: "airt-runner:1", memory: "2g", cpus: 2, pids: 512}
+```
+
+`mode: host` (the default) is the behaviour described everywhere else. AIRT finds `docker` from `runner.docker`
+(or `AIRT_RUNNER_DOCKER`), then PATH, then `C:\Program Files\Docker\Docker\resources\bin\docker.exe`. It never pulls
+an image when it runs a command; only the build pulls the base image. `runner/Dockerfile` takes
+`--build-arg PYTHON_BASE=python:3.12-slim@sha256:<digest>`: look up the digest of the image you trust and pin it there
+(the file ships with the tag, not a digest, because a digest has to come from your own pull).
+To demand the runner for a run, add `isolation: required` to the manifest: `autonomy: {mode: full, isolation: required}`.
+
+What AIRT does for each run:
+- Creates the Docker network `airt-sealed-<hash>` with `--internal` (no route out) and refuses to use an existing one
+  that is not internal.
+- Per command, starts a relay container on that network and on the default bridge. The relay is a small Python
+  script in the image (nothing is downloaded when it starts); it forwards one TCP port to the scope proxy on the host
+  (`host.docker.internal:<port>`) and nothing else. The scope proxy listens on `127.0.0.1` (Docker Desktop reaches host
+  loopback as `host.docker.internal`) or, on Linux, on the docker bridge gateway address. It never listens on `0.0.0.0`.
+- Runs the command with `docker run --rm --pull never`, on the sealed network only, with `--cap-drop ALL`,
+  `--security-opt no-new-privileges`, `--read-only` plus `--tmpfs /tmp`, user `1000:1000`, and the configured
+  memory, CPU and process limits. The only mount is the run's work folder as `/work`; no ports, no docker socket,
+  no kit, data or home folder. The environment is the proxy variables (pointing at the relay), an empty `NO_PROXY`,
+  `HOME=/work` and `PYTHONIOENCODING`. A timeout runs `docker kill`.
+- Runs commands with `/bin/sh -c` (or an argv array with `shell: none`). PowerShell and cmd are host-mode only.
+  Toolbelt tools resolve to the image's `/opt/airt/tools/<name>`; the proxy flag, rate cap and forbidden-flag
+  refusals are the same. Tools the image does not carry (sslscan, jwt_tool, commix) answer `tool_unavailable`.
+- Removes the run's containers and network at `complete_run`, `stop` and `runner_cleanup`. `doctor` reports docker,
+  the daemon, the image, leftovers and the last self-test.
+- Records `isolation: docker` or `host` for every command in the evidence and events, and the report's "Scope and
+  methodology" table says which mode the run used.
+
+If docker mode is configured, or the manifest requires isolation, and docker, its daemon or the image is missing, nothing
+runs: `run_shell` answers `isolation_unavailable`. AIRT never falls back to the host. A run with `isolation: required`
+also needs a passing `runner_selftest` from the last 24 hours with the current image (`selftest_required` otherwise). The
+self-test starts the same sealed container and checks that (1) a direct TCP connect to `1.1.1.1:443` fails, (2) a direct
+connection to an out-of-scope host name fails, (3) a request through the proxy to an out-of-scope URL gets AIRT's 403,
+and (4) the in-scope target answers through the proxy. It costs one GET to the target and none of the run's budget.
+
+What it does not do: Docker's embedded resolver can still answer DNS queries from inside the container. Host-side
+ops (the browser, ZAP, Burp, `send_request`) are not in the container; they have their own scope checks. HTTPS is
+checked by origin, not by path. On Linux the work folder must be writable by uid 1000, and a host firewall may need to
+allow the docker bridge to reach the scope proxy. Anything a tool writes to `/work` stays on your disk.
+
 ## Pentest toolbelt (optional)
 
 `.\setup.ps1 -Toolbelt` installs sqlmap, arjun, wafw00f, and commix into the venv, and downloads
@@ -424,7 +486,8 @@ model runs them through `run_shell --shell none --argv ...`; AIRT adds the proxy
 limit (20 requests a second by default, `autonomy.tool_rate_max`), and nuclei's
 `-no-interactsh`, so nothing calls out to a third-party server. `import_tool_output` feeds
 nuclei results into findings and ffuf or katana results into the coverage list. Network tools
-(nmap, Wireshark) aren't supported: they get around the scope proxy.
+(nmap, Wireshark) aren't supported: they get around the scope proxy. In the sealed runner the tools come from the
+image (`setup.ps1 -Runner -Toolbelt`; nuclei's templates are not baked in, pass `-t` a folder inside the work folder).
 
 ## Burp Community and computer control
 
@@ -509,6 +572,7 @@ error, and budgets. `.\airt.ps1 list_findings --run-id <RUN>` shows findings wit
 ```text
 airt/              engine: typed ops, scope, proxy, checks, worker, approvals, findings, report, adapters, MCP server, chat
 airt/catalog/      check definitions and the tool-finding map
+runner/            sealed runner image: Dockerfile, relay, self-test probe, tool downloader
 .agents/skills/    workflow skills and attack playbooks (Codex); mirrored to .claude/skills/
 AGENTS.md          runtime rules for any model driving AIRT (CLAUDE.md imports it)
 projects/demo/     sample engagement manifest, journeys, credential profile

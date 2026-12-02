@@ -57,8 +57,8 @@ evidence.
 
 What you accept with autonomous mode on plain Windows:
 - A program that ignores proxy settings (raw sockets, some scanners, `--noproxy`) is not
-  blocked. AGENTS.md forbids it, but code doesn't stop it. Run AIRT inside WSL or a VM with
-  egress only through the proxy if you need that guaranteed.
+  blocked. AGENTS.md forbids it, but code doesn't stop it. Turn on the sealed runner (below), or run
+  AIRT inside WSL or a VM with egress only through the proxy, if you need that guaranteed.
 - HTTPS hides paths from the proxy: it enforces the origin, not `path_allow`/`path_deny`, for
   shell traffic. `send_request` and the browser still enforce paths.
 - The command runs as your OS user, so it can read what you can read. Keep credential files
@@ -99,6 +99,38 @@ analyst approves again; before approval both ops answer as disabled.
   authority over scope, class ownership (enforced client-side before `record_coverage` runs) or approvals. Every note
   and every read is a hash-chained audit event. A note is text the model wrote, so a poisoned page that a worker
   repeats into a note reaches the other workers as data of the same kind it was on the page.
+
+## Sealed runner
+
+`runner: {mode: docker}` in `config.yaml` moves `run_shell` into a container. The manifest can demand it with
+`autonomy: {isolation: required}`. `airt/runner.py` builds every docker call; the image is `runner/Dockerfile`.
+
+What holds, by construction:
+- The command's only network is a per-run Docker network created with `--internal` (no route out). AIRT checks that
+  the network it finds is internal and refuses it otherwise. A relay container on that network and on the default
+  bridge forwards one TCP port to the host's scope proxy and nothing else; the scope proxy still decides what leaves
+  (origin and path for HTTP, origin for HTTPS, window, budget). The proxy listens on `127.0.0.1` (Docker Desktop) or
+  the docker bridge gateway (Linux), never on all interfaces.
+- The container has no capabilities, `no-new-privileges`, a read-only root plus a `/tmp` tmpfs, user 1000, memory,
+  CPU and process limits, no published ports, no docker socket, and exactly one mount: the run's work folder. Its
+  environment is the proxy variables and nothing from the host.
+- Fail closed: docker mode that is configured but unavailable, or `isolation: required` without docker mode or without
+  a passing self-test from the last 24 hours with the current image, makes `run_shell` answer `isolation_unavailable` /
+  `selftest_required`. It never runs the command on the host instead. `runner_selftest` proves it for this machine
+  (direct IP and name connections fail; an out-of-scope URL gets AIRT's 403; the target answers through the proxy).
+- Evidence and events record `isolation: docker|host` per command; the report states which mode the run used.
+
+What it does not stop:
+- DNS queries reach Docker's embedded resolver (the resolver does not forward from an internal network in the usual
+  setup, but the self-test only proves that connections fail, not that no query leaves).
+- Anything inside the work folder is on your disk. A tool can write there and read what is there.
+- A container escape (a kernel or Docker vulnerability) breaks the boundary, as for any container. Run Docker
+  Desktop's WSL 2 VM, not a shared host, for client work.
+- Host-side ops (the browser, ZAP, Burp, `send_request`, sessions) are not in the container.
+- The relay's listening port is reachable by other containers on the default bridge; what it reaches is still only the
+  scope proxy.
+- Verified live on Windows 11 with Docker Desktop (WSL 2): the self-test passes and direct connections by IP and by
+  name fail. Not yet run on Linux or macOS Docker; run `runner_selftest` there before relying on it.
 
 ## What the activity log can and cannot show
 

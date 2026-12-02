@@ -232,6 +232,7 @@ def build_html(d: dict, ctx: dict, pngs: dict) -> str:
         ("Run status", h["run_status"]), ("Worker ended", h["worker_ended_at"] or "not ended"),
         ("Last activity", h["last_activity"] or "none"), ("Build seen", h["build_seen"]), ("Account", h["account"]),
         ("Tools used", ", ".join(ctx["tools"]) or "none"),
+        ("Shell isolation", a["shell_isolation"]),
         ("Autonomous activity", f"{a['send_request_requests']} send_request requests, {a['run_shell_commands']} shell "
                                 f"commands, {a['blocked_connections']} blocked connections, {a['model_findings']} "
                                 "model-raised findings"))))
@@ -540,6 +541,7 @@ def build_docx(d: dict, ctx: dict, pngs: dict, path) -> None:
         ("Window", f"{h['window']['start']} to {h['window']['end']}" if h["window"] else "none"),
         ("Run status", h["run_status"]), ("Worker ended", h["worker_ended_at"] or "not ended"),
         ("Last activity", h["last_activity"] or "none"), ("Tools used", ", ".join(ctx["tools"]) or "none"),
+        ("Shell isolation", a["shell_isolation"]),
         ("Autonomous activity", f"{a['send_request_requests']} send_request requests, {a['run_shell_commands']} shell "
                                 f"commands, {a['blocked_connections']} blocked connections")])
     doc.add_heading("Coverage summary", 1)

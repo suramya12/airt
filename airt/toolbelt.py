@@ -225,14 +225,21 @@ def _check_file(scope, work: Path, name: str, tool: str) -> int:
     return n
 
 
-def screen(argv: list[str], scope, work: Path) -> Plan | None:
-    """Refuse or accept a known tool's argv. None means: not a known tool (run as given)."""
+def screen(argv: list[str], scope, work: Path, container: bool = False) -> Plan | None:
+    """Refuse or accept a known tool's argv. None means: not a known tool (run as given). With container=True
+    (the sealed runner) the tool is the image's binary (`container_path` in the catalog) and {work} is /work."""
     ident = identify(argv)
     if not ident:
         return None
     tool, n_prefix = ident
     spec = catalog()[tool]
-    prefix = find(tool)
+    if container:
+        if not spec.get("container_path"):
+            raise OpError(f"{tool} is not in the sealed runner image (the catalog has no container_path for it)",
+                          "tool_unavailable")
+        prefix = [spec["container_path"]]
+    else:
+        prefix = find(tool)
     if prefix is None:
         raise OpError(f"{tool} is not installed. Install: {spec['install']}", "tool_unavailable")
     args = list(argv[n_prefix:])
@@ -319,7 +326,7 @@ def screen(argv: list[str], scope, work: Path) -> Plan | None:
     plan.args = args
     # injections: required flags, rate default, TLS, proxy
     for r in spec.get("required") or []:
-        r = r.replace("{work}", str(work))
+        r = r.replace("{work}", "/work" if container else str(work))
         if _flag(r)[0] not in seen:
             plan.args.append(r)
             plan.injected.append(r)
@@ -604,7 +611,9 @@ def install_release(tool: str, dest: Path, fetch=None, api: str = GITHUB_API, pl
     if not pat:
         raise ValueError(f"{tool}: no release asset for {plat}")
     name = next((n for n in assets if re.search(pat, n)), None)
-    sums = next((n for n in assets if re.search(spec["checksums"], n)), None)
+    # A per-asset "<asset>.sha256" (dalfox v3) wins over a release-wide list that may omit the binaries.
+    sums = (name + ".sha256") if name and (name + ".sha256") in assets else \
+        next((n for n in assets if re.search(spec["checksums"], n)), None)
     if not name or not sums:
         raise ValueError(f"{tool}: release {rel.get('tag_name')} has no asset for {plat} or no checksums file")
     log(f"  download {assets[name]}")

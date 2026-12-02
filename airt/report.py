@@ -165,6 +165,21 @@ def _events(store: Store, run_id: str, types) -> list[dict]:
         (run_id, *types))]
 
 
+def _shell_isolation(store: Store, run_id: str) -> str:
+    """Which mode the run's shell commands used: `docker` (sealed container, only path out is the scope proxy) or
+    `host` (proxy variables only: a program that ignores them is not blocked)."""
+    modes = [e.get("isolation", "host") for e in _events(store, run_id, ("shell.run",))]
+    docker, host = modes.count("docker"), modes.count("host")
+    if not modes:
+        return "no shell commands were run"
+    if not host:
+        return f"docker: all {docker} commands ran in a sealed container whose only network path was AIRT's scope proxy"
+    if not docker:
+        return (f"host: {host} commands ran on the analyst's computer with HTTP(S)_PROXY pointing at AIRT's scope "
+                "proxy; a program that ignores proxy settings is not blocked")
+    return f"mixed: {docker} commands in a sealed container, {host} on the host (proxy variables only)"
+
+
 def _count(store: Store, run_id: str, type_: str) -> int:
     return store.conn.execute("SELECT COUNT(*) FROM events WHERE run_id=? AND type=?", (run_id, type_)).fetchone()[0]
 
@@ -261,6 +276,7 @@ def collect(store: Store, run_id: str, out_dir: Path | None = None) -> dict:
                             **notes[r["row_id"]]} for r in rows if r["row_id"] in notes],
         "findings": entries, "scanner_imports": scanner, "integrity_warnings": sorted(warnings),
         "autonomous_activity": {"send_request_requests": len(probes), "run_shell_commands": _count(store, run_id, "shell.run"),
+                                "shell_isolation": _shell_isolation(store, run_id),
                                 "blocked_connections": _count(store, run_id, "scope.blocked") + _count(store, run_id, "probe.blocked"),
                                 "model_findings": sum(1 for e in entries if e["source_kind"] == "model")},
         "audit": {"verify_log_ok": verify.get("ok"), "events": verify.get("events"), "head_hash": verify.get("head"),
@@ -493,7 +509,8 @@ def render_md(d: dict, ctx: dict) -> str:
         out.append("- none")
     a = d["autonomous_activity"]
     out += ["", "## Autonomous activity", "", f"- send_request requests: {a['send_request_requests']}",
-            f"- run_shell commands: {a['run_shell_commands']}", f"- blocked connections: {a['blocked_connections']}",
+            f"- run_shell commands: {a['run_shell_commands']}", f"- run_shell isolation: {_md(a['shell_isolation'])}",
+            f"- blocked connections: {a['blocked_connections']}",
             "", "## Audit log", "", f"- verify_log: {'ok' if d['audit']['verify_log_ok'] else 'FAILED'}",
             f"- events: {d['audit']['events']}", f"- head hash: {d['audit']['head_hash']}", "",
             "## Known limitations", ""] + [f"- {_md(x)}" for x in d["limitations"]]

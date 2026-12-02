@@ -81,6 +81,9 @@ class Scope:
         au = {"mode": au} if isinstance(au, str) else au
         if not isinstance(au, dict) or str(au.get("mode", "off")).lower() not in ("off", "full"):
             raise OpError("manifest autonomy must be 'off' or 'full' (or a mapping with mode)", "bad_manifest")
+        iso = au.get("isolation") or "off"
+        if str(iso).lower() not in ("off", "required"):
+            raise OpError("manifest autonomy.isolation must be 'required' (or omitted)", "bad_manifest")
         self.autonomy = {"mode": str(au.get("mode", "off")).lower(),
                          "max_shell_commands": int(au.get("max_shell_commands", 100)),
                          "shell_timeout_s": min(int(au.get("shell_timeout_s", 600)), 3600),
@@ -89,7 +92,9 @@ class Scope:
                          "tool_rate_max": max(1, int(au.get("tool_rate_max", 20))),
                          # opt-in extras of autonomous mode: named in the approval popup, inert until approved
                          "import_sessions": _flag(au.get("import_sessions", False)),
-                         "share_traces": _flag(au.get("share_traces", False))}
+                         "share_traces": _flag(au.get("share_traces", False)),
+                         # `required`: run_shell runs only in the sealed container runner (config runner.mode: docker)
+                         "isolation": str(iso).lower()}
         full = self.autonomy["mode"] == "full"
         self.model_requests = {"enabled": bool(mr.get("enabled", full)),
                                "max_requests": int(mr.get("max_requests", 200)), "methods": methods}

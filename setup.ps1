@@ -6,17 +6,22 @@
 #                 .data (written to config.yaml as data_root if absent), no pip cache.
 #   -Toolbelt     also install the pentest toolbelt (opt-in): pip tools into the venv; ffuf, nuclei, katana and
 #                 dalfox from their official GitHub releases into tools\, checksum verified; every URL printed.
-# Environment equivalents: AIRT_NO_INTEGRATE=1, AIRT_PORTABLE=1, AIRT_TOOLBELT=1.
+#   -Runner       also build the sealed runner image (opt-in, needs Docker Desktop): `docker build` of runner\Dockerfile as
+#                 airt-runner:1 (it pulls the python:3.12-slim base image). With -Toolbelt the image also gets the
+#                 Linux toolbelt binaries (checksum verified). Then set runner.mode: docker in config.yaml.
+# Environment equivalents: AIRT_NO_INTEGRATE=1, AIRT_PORTABLE=1, AIRT_TOOLBELT=1, AIRT_RUNNER=1.
 param(
     [switch]$NoIntegrate,
     [switch]$Portable,
-    [switch]$Toolbelt
+    [switch]$Toolbelt,
+    [switch]$Runner
 )
 $ErrorActionPreference = 'Stop'
 $kit = Split-Path -Parent $MyInvocation.MyCommand.Path
 if ($env:AIRT_NO_INTEGRATE -eq '1') { $NoIntegrate = $true }
 if ($env:AIRT_PORTABLE -eq '1') { $Portable = $true }
 if ($env:AIRT_TOOLBELT -eq '1') { $Toolbelt = $true }
+if ($env:AIRT_RUNNER -eq '1') { $Runner = $true }
 if ($Portable) {
     $env:PLAYWRIGHT_BROWSERS_PATH = Join-Path $kit '.browsers'
     $env:PIP_NO_CACHE_DIR = '1'
@@ -66,6 +71,15 @@ if ($Toolbelt) {
     Push-Location $kit
     try { & $py -m airt.toolbelt install } finally { Pop-Location }
     if ($LASTEXITCODE -ne 0) { Write-Warning 'Toolbelt install had failures; see above. AIRT itself is unaffected.' }
+}
+if ($Runner) {
+    Write-Output 'Building the sealed runner image (opt-in; needs Docker Desktop)'
+    Push-Location $kit
+    try {
+        if ($Toolbelt) { & $py -m airt.runner build --with-tools } else { & $py -m airt.runner build }
+    } finally { Pop-Location }
+    if ($LASTEXITCODE -ne 0) { Write-Warning 'Runner image build failed; see above. AIRT itself is unaffected (runner.mode stays host).' }
+    else { Write-Output 'Runner image built. Set runner.mode: docker in config.yaml, then run: .\airt.ps1 doctor' }
 }
 if ($NoIntegrate) {
     Write-Output 'Skipping integrate (-NoIntegrate). Run .\airt.ps1 integrate later to write .mcp.json and .claude\skills.'
