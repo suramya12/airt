@@ -162,6 +162,35 @@ def _coverage_html(d: dict) -> str:
     return "".join(out)
 
 
+def _retests_html(section, pngs: dict) -> str:
+    if not section:
+        return ""
+    intro = (f"<p>Retest of run {_e(section['original_run'])}: every analyst-confirmed finding of that run and its "
+             "retest state in this run.</p>" if section["mode"] == "retest" else "")
+    if not section["rows"]:
+        return "<h2>Retest results</h2>" + intro + "<p>No confirmed findings in the original run.</p>"
+    rows = []
+    for r in section["rows"]:
+        prop = _e(r["proposed_outcome"] or "")
+        if prop and r["reason"]:
+            prop += f" <span class='small'>({_e(r['reason'])})</span>"
+        notes = "".join(f"<div>{_e(lab)}: {_e(r[k])}</div>" for lab, k in (("Note", "note"), ("Analyst note", "decision_note"))
+                        if r[k])
+        figs = "".join(f"<div class='figure'><img alt='Retest evidence {_e(f['evidence_id'])}' src='data:image/png;base64,"
+                       f"{base64.b64encode(pngs[f['evidence_id']]).decode()}'><p class='cap'>{_e(f['evidence_id'])}</p></div>"
+                       for f in r["figures"] if f["evidence_id"] in pngs)
+        rows.append(
+            f"<tr><td>{_e(r['title'])}<br><span class='small'>{_e(r['finding_id'])}: {_e(r['affected'])}</span></td>"
+            f"<td>{_e(', '.join(r['original_evidence']) or 'none')}</td>"
+            f"<td>{_e(r['retest_run'] or '-')}<br><span class='small'>build {_e(r['build'] or 'not observed')}, "
+            f"{_e(r['date'] or '')}</span></td><td>{_e(r['state'])}</td><td>{prop}</td>"
+            f"<td><b>{_e(r['outcome_text'])}</b></td>"
+            f"<td>{notes}{_e(', '.join(r['retest_evidence']))}{figs}</td></tr>")
+    return ("<h2>Retest results</h2>" + intro + "<table class='plain'><tr><th>Finding</th><th>Original evidence</th>"
+            "<th>Retest run</th><th>State</th><th>Proposed (model)</th><th>Analyst outcome</th>"
+            "<th>Notes and retest evidence</th></tr>" + "".join(rows) + "</table>")
+
+
 def build_html(d: dict, ctx: dict, pngs: dict) -> str:
     h, final = d["header"], ctx["final"]
     mode = "FINAL" if final else "DRAFT"
@@ -212,6 +241,7 @@ def build_html(d: dict, ctx: dict, pngs: dict) -> str:
         b.append("".join(_finding_table(x, pngs, final) for x in ctx["details"]))
     else:
         b.append("<p>No findings to report.</p>")
+    b.append(_retests_html(ctx.get("retests"), pngs))
     b.append("<h2>Appendices</h2><h3>A. Unvalidated leads</h3>")
     b.append(("<table class='plain'><tr><th>ID</th><th>Title</th><th>Severity</th><th>Status</th><th>URL</th></tr>"
               + "".join(f"<tr><td>{_e(x['finding_id'])}</td><td>{_e(_marked_title(x))}</td><td>{_e(x['severity'])}</td>"
@@ -423,6 +453,38 @@ def _docx_table(doc, header, rows, widths=None):
     return t
 
 
+def _retests_docx(doc, section, pngs: dict) -> None:
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.image.image import Image
+    from docx.shared import Inches
+    if not section:
+        return
+    doc.add_heading("Retest results", 1)
+    if section["mode"] == "retest":
+        doc.add_paragraph(f"Retest of run {section['original_run']}: every analyst-confirmed finding of that run and "
+                          "its retest state in this run.")
+    if not section["rows"]:
+        doc.add_paragraph("No confirmed findings in the original run.")
+        return
+    _docx_table(doc, ("Finding", "Original evidence", "Retest run", "State", "Proposed (model)", "Analyst outcome",
+                      "Notes and retest evidence"),
+                [(f"{r['title']} ({r['finding_id']}: {r['affected']})", ", ".join(r["original_evidence"]) or "none",
+                  f"{r['retest_run'] or '-'} build {r['build'] or 'not observed'} {r['date'] or ''}".strip(),
+                  r["state"], (r["proposed_outcome"] or "") + (f" ({r['reason']})" if r["reason"] else ""),
+                  r["outcome_text"],
+                  " ".join(x for x in (r["note"], r["decision_note"], ", ".join(r["retest_evidence"])) if x))
+                 for r in section["rows"]])
+    for r in section["rows"]:
+        for f in r["figures"]:
+            raw = pngs.get(f["evidence_id"])
+            if not raw:
+                continue
+            native = Image.from_blob(raw).px_width / float(Image.from_blob(raw).horz_dpi or 96)
+            doc.add_paragraph().add_run().add_picture(io.BytesIO(raw), width=Inches(min(native, 6.0)))
+            cap = doc.add_paragraph(f"Retest evidence {f['evidence_id']}")
+            cap.alignment = WD_ALIGN_PARAGRAPH.CENTER
+
+
 def build_docx(d: dict, ctx: dict, pngs: dict, path) -> None:
     try:
         from docx import Document
@@ -499,6 +561,7 @@ def build_docx(d: dict, ctx: dict, pngs: dict, path) -> None:
         _docx_finding(doc, x, pngs, final)
     if not ctx["details"]:
         doc.add_paragraph("No findings to report.")
+    _retests_docx(doc, ctx.get("retests"), pngs)
     doc.add_heading("Appendices", 1)
     doc.add_heading("A. Unvalidated leads", 2)
     _docx_table(doc, ("ID", "Title", "Severity", "Status", "URL"),

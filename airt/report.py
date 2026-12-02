@@ -20,6 +20,7 @@ from .common import OpError, data_root, now_iso
 from .evidence import checked_bytes
 from .ops import _truthy, op
 from .report_doc import build_docx, build_html, build_pdf
+from .retest import remediation_status, report_section
 from .review import cvss_score, cvss_severity, latest_annotations
 from .scope import load_manifest
 from .store import Store, row_counts
@@ -194,6 +195,7 @@ def _finding_entry(store: Store, f: dict, out_dir: Path, warnings: set) -> dict:
             "validation_evidence": [refs[i] for i in v["validation_evidence"]],
             "screenshots": [s for s in v["screenshots"] if refs[s["evidence_id"]]["path"]],
             "integrity_warnings": bad, "retest": f.get("retest"), "retest_note": f.get("retest_note"),
+            "remediation_status": remediation_status(store, f["id"]),
             "instances": insts,
             "cvss_score": score, "cvss_version": version,
             "cvss_severity": cvss_severity(score) if score is not None and version == "3.1" else None,
@@ -279,7 +281,7 @@ def _tools(store: Store, run_id: str) -> list[str]:
 
 
 # ------------------------------------------------------------------ what the document shows
-def prepare(store: Store, d: dict, final: bool) -> tuple[dict, dict]:
+def prepare(store: Store, d: dict, final: bool, retest_of=None) -> tuple[dict, dict]:
     """(ctx, pngs): the reportable findings in order with figures numbered through the whole report."""
     ok_status = ("confirmed",) if final else ("validated", "confirmed")
     entries = d["findings"]
@@ -335,7 +337,34 @@ def prepare(store: Store, d: dict, final: bool) -> tuple[dict, dict]:
            "leads": [e for e in entries if e["review_status"] == "proposed"
                      or (final and e["review_status"] == "validated")],
            "rejected": [e for e in entries if e["review_status"] in REJECTED]}
+    ctx["retests"] = d["retests"] = report_section(store, d, final, pngs, retest_of)
     return ctx, pngs
+
+
+def _md_retests(section: dict) -> list[str]:
+    if section["mode"] == "retest":
+        out = ["## Retest results", "", f"Retest of run {_md(section['original_run'])}: every analyst-confirmed "
+               "finding of that run and its retest state in this run.", ""]
+    else:
+        out = ["## Retest results", ""]
+    if not section["rows"]:
+        return out + ["No confirmed findings in the original run.", ""]
+    for r in section["rows"]:
+        out.append(f"- **{_md(r['title'])}** ({r['finding_id']}, {_md(r['severity'])}) on {_md(r['affected'])}: "
+                   f"{_md(r['state'])}; analyst outcome: **{_md(r['outcome_text'])}**")
+        if r["retest_id"]:
+            out.append(f"  - Retest {r['retest_id']} in run {_md(r['retest_run'])}, build {_md(r['build'] or 'not observed')}, "
+                       f"{_md(r['date'])}")
+        out.append("  - Original evidence: " + (_md(", ".join(r["original_evidence"])) or "none"))
+        if r["proposed_outcome"]:
+            out.append("  - Proposed outcome (model, not decided): " + _md(r["proposed_outcome"])
+                       + (f" ({_md(r['reason'])})" if r["reason"] else ""))
+        if r["retest_evidence"]:
+            out.append("  - Retest evidence: " + _md(", ".join(r["retest_evidence"])))
+        for label, key in (("Note", "note"), ("Analyst note", "decision_note")):
+            if r[key]:
+                out.append(f"  - {label}: {_md(r[key])}")
+    return out + [""]
 
 
 # ------------------------------------------------------------------ Markdown
@@ -439,6 +468,8 @@ def render_md(d: dict, ctx: dict) -> str:
             out += [f"### {SEV_LABEL[sev]} ({len(by_sev[sev])})", ""]
             for fid in by_sev[sev]:
                 out += _md_finding(entries[fid], dups)
+    if ctx["retests"]:
+        out += _md_retests(ctx["retests"])
     if ctx["leads"]:
         out += ["## Unvalidated leads", ""]
         for e in ctx["leads"]:
@@ -503,7 +534,7 @@ def render_sarif(d: dict) -> dict:
 
 
 # ------------------------------------------------------------------ op
-@op(("run_id",), ("formats", "final"),
+@op(("run_id",), ("formats", "final", "retest_of"),
     "Write the engagement report to <data_root>/exports/<run_id>/: report.html (one self-contained file), "
     "report.pdf, report.docx, report.md, findings.json (schema airt.findings/1) and findings.sarif (SARIF "
     "2.1.0). formats is a comma list (default html,pdf,docx,json,sarif). final=false (default) makes a DRAFT "
@@ -512,7 +543,7 @@ def render_sarif(d: dict) -> dict:
     "remediation, references (see update_finding, capture_evidence_screenshot). Also coverage, scanner imports, "
     "autonomous activity, the audit log check and known limitations. The report is portable: screenshots are "
     "embedded and cited evidence is copied next to it.")
-def build_report(run_id, formats=DEFAULT_FORMATS, final=False):
+def build_report(run_id, formats=DEFAULT_FORMATS, final=False, retest_of=None):
     wanted = [x.strip().lower() for x in re.split(r"[,;\s]+", str(formats or "")) if x.strip()] or \
         DEFAULT_FORMATS.split(",")
     bad = [x for x in wanted if x not in FORMATS]
@@ -524,7 +555,7 @@ def build_report(run_id, formats=DEFAULT_FORMATS, final=False):
         out_dir = store.data_root / "exports" / run_id
         store.get_run(run_id)
         d = collect(store, run_id, out_dir)
-        ctx, pngs = prepare(store, d, final)
+        ctx, pngs = prepare(store, d, final, retest_of)
         if d["integrity_warnings"]:
             for name in FILE_NAMES.values():
                 _quarantine(store, out_dir / name)

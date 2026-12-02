@@ -73,6 +73,13 @@ CREATE TABLE IF NOT EXISTS surface(
 CREATE TABLE IF NOT EXISTS har_exchanges(
   run_id TEXT NOT NULL REFERENCES runs(run_id), digest TEXT NOT NULL, evidence_id TEXT NOT NULL REFERENCES evidence(id),
   PRIMARY KEY(run_id, digest));
+CREATE TABLE IF NOT EXISTS retests(
+  id TEXT PRIMARY KEY, finding_id TEXT NOT NULL REFERENCES findings(id), instance_id TEXT,
+  original_run_id TEXT NOT NULL, retest_run_id TEXT NOT NULL, build TEXT, status TEXT NOT NULL DEFAULT 'planned',
+  outcome TEXT, proposed_outcome TEXT, reason TEXT, evidence_ids TEXT NOT NULL DEFAULT '[]', note TEXT,
+  proposed_by TEXT, decided_by TEXT, decision_note TEXT, created TEXT NOT NULL, decided TEXT);
+CREATE INDEX IF NOT EXISTS retests_finding ON retests(finding_id);
+CREATE INDEX IF NOT EXISTS retests_runs ON retests(original_run_id, retest_run_id);
 CREATE TABLE IF NOT EXISTS frontier(
   run_id TEXT NOT NULL, url TEXT NOT NULL, depth INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'queued',
   reason TEXT, PRIMARY KEY(run_id, url));

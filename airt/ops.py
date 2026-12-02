@@ -858,7 +858,7 @@ def doctor():
 # They are optional so the core CLI still loads if an adapter module is absent.
 for _mod in ("airt.adapters.ops", "airt.browser.ops", "airt.intake", "airt.probe", "airt.shell", "airt.review",
              "airt.report", "airt.sessions", "airt.handoff", "airt.coverage", "airt.evidence_shot",
-             "airt.toolbelt"):
+             "airt.toolbelt", "airt.retest", "airt.compare"):
     try:
         __import__(_mod)
     except ImportError:

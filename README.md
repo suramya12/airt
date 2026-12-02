@@ -99,6 +99,9 @@ surface, writes its own payloads, runs shell tools, proves what it finds, and wr
   `build_report` rehash what they read or copy; a changed file raises `evidence_tampered`, and the
   report leaves that proof out and lists it under "Integrity warnings". `verify_evidence` checks
   every file for a run.
+- **Retests that keep history.** After a client fixes an issue, retest it in a new run with its own
+  approval. The report keeps the original evidence next to each retest outcome, and only you decide the
+  outcome. `compare_runs` shows what changed between two engagements for the same client.
 - **Browser traffic you already have.** `import_har` reads a HAR export (DevTools or another proxy).
 - **An offline reference.** `lookup_reference` answers `CWE-89`, `WSTG-INPV-05`, `T1190`, or a
   keyword, with links to the OWASP 2021 category and AIRT's vulnerability class. No network.
@@ -128,6 +131,9 @@ surface, writes its own payloads, runs shell tools, proves what it finds, and wr
 | `zap_passive_read` | Reads ZAP's passive alerts after its queue drains | None from AIRT | Fake ZAP server |
 | `zap_import_report`, `burp_import_issues`, `burp_import_items` | Reads a saved report or Burp "Save items" export | None | Fixtures |
 | `import_har` | Reads a HAR 1.2 file from browser DevTools or another proxy; keeps in-scope exchanges as evidence with secrets withheld | None | Unit tests |
+| `plan_retest`, `record_retest`, `retest_replay`, `list_retests` | Plans a retest of a finding in a new run, records what it shows, replays the original request there; proposes an outcome | Scope router, in the retest run (replay) | Live (demo app) |
+| `decide_retest` | The analyst's outcome of a retest, in a popup (not available to the model) | None | Fake popup provider |
+| `compare_runs` | Compares the endpoints and tested classes of two runs of one client; read-only | None | Live (demo app) |
 | `verify_evidence`, `get_evidence` | Rehashes evidence files and refuses (or flags in the report) any that changed | None | Live (demo app) |
 | `lookup_reference` | Looks up a CWE, OWASP WSTG test, or MITRE ATT&CK technique offline | None | Unit tests |
 | `burp_scan` | Starts a Burp Pro scan through its REST API | Burp to target directly | Fake Burp server |
@@ -325,6 +331,28 @@ signed in if needed (for example the account page after a login bypass, or an XS
 A **draft** (default) includes findings the model validated. `--final true` includes only the
 ones you confirmed with `review_finding`. Unvalidated leads and false positives go to the
 appendices. If any result came from recorded fixtures, the report opens with a warning box.
+
+## Retesting a fix
+
+The original report is never rewritten. A retest is a new run with its own approval:
+
+```
+.irt.ps1 start_engagement ...                         # a new run of an engagement that covers the same URLs
+.irt.ps1 authorize_active --run-id <RETEST_RUN>       # you run this, popup
+.irt.ps1 plan_retest --finding-id <F> --retest-run-id <RETEST_RUN>
+.irt.ps1 retest_replay --run-id <RETEST_RUN> --retest-id <RT> --expect-regex "<text of the vulnerable response>"
+.irt.ps1 decide_retest --retest-id <RT> --outcome fixed   # you run this, popup
+.irt.ps1 build_report --run-id <ORIGINAL_RUN>              # has a "Retest results" section
+.irt.ps1 build_report --run-id <RETEST_RUN> --retest-of <ORIGINAL_RUN>
+.irt.ps1 compare_runs --run-a <OLDER> --run-b <NEWER>
+```
+
+The model can plan, replay, and propose `reproduced`, `fixed`, or `inconclusive`. It cannot decide:
+`decide_retest` opens the same desktop popup as `review_finding` and is hidden from the model. A proposal
+becomes `inconclusive` when the finding is marked `needs_state` or `one_time`, when the replay hit a sign-in
+page or a 401/403, or when no evidence is cited. A `fixed` outcome adds a remediation status to the finding.
+It never closes the finding or touches its evidence or your confirmation. `compare_runs` refuses runs of
+different clients (manifest `client`, else the engagement name prefix) and copies no permission between runs.
 
 ## Pentest toolbelt (optional)
 

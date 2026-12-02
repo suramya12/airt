@@ -52,6 +52,10 @@ Output to the analyst:
 - Exports stay on this machine; sending them to clients, SOC, or remediation teams is the
   analyst's action.
 
+Retests: if findings were retested, `build_report` adds "Retest results" (original evidence, retest run, build,
+the model's proposed outcome, the analyst's outcome or "awaiting analyst decision"). For a retest run use
+`--retest-of <ORIGINAL_RUN>`. Follow the skill `airt-retest`; a draft shows proposals, `--final true` only decisions.
+
 Integrity warnings: if `build_report` returns `integrity_warnings` or `get_evidence` says
 `evidence_tampered`, the proof file changed after it was stored. The report omits it and lists the evidence ID
 under "Integrity warnings". Tell the analyst which IDs, do not describe those findings as proven by that

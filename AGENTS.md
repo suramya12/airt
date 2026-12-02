@@ -138,6 +138,10 @@ Intruder, ZAP report export, a page that needs human-like interaction). AIRT doe
   listed by `coverage_status` as incomplete.
 - `update_finding` also takes `retest` (`repeatable`, `needs_state`, `one_time`) and `retest_note`: say whether a later
   retest can replay the proof or needs fresh state.
+- Retest a fix in a new run (skill `airt-retest`): `plan_retest`, then `retest_replay` or `record_retest`. You only
+  propose an outcome. The analyst decides with `decide_retest` in their own terminal (a popup; you do not have the
+  tool). Never call a finding fixed or closed before `list_retests` shows a decided outcome; a `fixed` outcome never
+  changes the original finding. `compare_runs` compares two runs of the same client and is read-only.
 - Only the analyst's `review_finding` (an approval popup) confirms a finding. Never describe a
   finding as confirmed before `list_findings` shows it so. Tool findings are leads: run
   `recheck_scanner_findings` and say which look like false positives.
