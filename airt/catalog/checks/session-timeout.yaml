@@ -1,0 +1,14 @@
+id: session-timeout
+version: 1
+kind: live
+exposure: passive
+match:
+  titles: ["Test Session Timeout"]
+  aliases: []
+taxonomy: {edition: "OWASP Top 10:2021", codes: [A07]}
+prerequisites: [manifest.policies.session_timeout_idle_s, manifest.policies.own_page, {account_role: user}]
+journey: sign_in
+policy_key: session_timeout_idle_s
+expected: "session expires after the policy idle interval with no requests"
+verdict_rule: "pass if own page lands on login after idle; fail if session still valid; inconclusive otherwise"
+evidence_fields: [route, build, account_alias, idle_s, final_url, status, screenshot]

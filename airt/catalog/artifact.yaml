@@ -1,0 +1,7 @@
+needs: "analyst-supplied source, design, or operational evidence"
+titles:
+  - "Security Logging and Monitoring Failures"
+  - "Software and Data Integrity Failure"
+  - "Known Vulnerabilities / Security Patches"
+  - "Test Role Definitions"
+  - "Test Account Provisioning Process"

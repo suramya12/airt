@@ -1,0 +1,14 @@
+id: cookie-secure
+version: 1
+kind: live
+exposure: passive
+match:
+  titles: ["Testing for Cookie without Secure Flag"]
+  aliases: []
+taxonomy: {edition: "OWASP Top 10:2021", codes: [A02, A05]}
+prerequisites: [manifest.policies.session_cookie, {account_role: user}]
+journey: sign_in
+policy_key: session_cookie
+expected: "designated session cookie has the Secure attribute"
+verdict_rule: "pass if secure==true; fail if false; inconclusive if cookie not observed"
+evidence_fields: [route, build, account_alias, cookie_name, attributes]

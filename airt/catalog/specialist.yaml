@@ -1,0 +1,12 @@
+needs: "specialist review (exploit validation or adversarial probing is out of scope for AIRT automation)"
+titles:
+  - "Testing for SQL Injection"
+  - "Testing for NoSQL injection"
+  - "Testing for Command Injection"
+  - "Testing for XSS Injection"
+  - "Testing for Code Injection"
+  - "Testing for Local File Inclusion"
+  - "Testing for Remote File Inclusion"
+  - "Testing for HTTP Splitting/Smuggling"
+  - "Test for Log4Shell"
+  - "Test SSRF"

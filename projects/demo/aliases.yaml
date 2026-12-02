@@ -1,0 +1,5 @@
+# Project-specific title aliases: check_id -> list of exact titles (normalized) that should run that check.
+# Example:
+#   aliases:
+#     cookie-httponly: ["Session cookie HttpOnly flag"]
+aliases: {}

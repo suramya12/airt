@@ -1,0 +1,14 @@
+id: cache-control
+version: 1
+kind: live
+exposure: passive
+match:
+  titles: ["Testing for Improper Cache Control Header"]
+  aliases: []
+taxonomy: {edition: "OWASP Top 10:2021", codes: [A05]}
+prerequisites: [manifest.policies.cache, {account_role: user}]
+journey: sign_in
+policy_key: cache
+expected: "designated authenticated page is served with Cache-Control: no-store"
+verdict_rule: "pass if no-store present; fail otherwise; inconclusive if page not reached while signed in"
+evidence_fields: [route, build, account_alias, cache_control, pragma, expires]

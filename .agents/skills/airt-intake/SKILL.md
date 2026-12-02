@@ -1,0 +1,46 @@
+---
+name: airt-intake
+description: Run a conversational intake and write an approved engagement manifest before a review. Use when the analyst names a new target to assess, says "set up a scope", "add an engagement", "intake", or gives a URL with no manifest yet. Supports open (no-credentials) and credentialed targets.
+---
+
+# Intake a new engagement
+
+Trigger: the analyst wants to assess a target that has no manifest yet, or asks to set up /
+add a scope. A URL alone is not authorization — you must collect an authorization reference.
+
+Ask once, in one message, only for what is missing:
+- **Authorization reference** (required): ticket, signed scope, or written permission. A URL
+  alone never creates scope. Record it verbatim; do not paraphrase.
+- **Target origins**: one or more `https://host[:port]` the analyst is authorized to test.
+- **Environment**: e.g. staging, production-with-authorization, local.
+- **Credentials**: the profile name, or **none** for an open/unauthenticated target. For
+  "none", accounts stay empty and sign-in checks are later marked not applicable.
+- **Active testing**: `approve` (default — one popup authorizes active scans/attacks per run)
+  or `auto` (routine automated scans run without a popup; still scope- and window-bound).
+- Optional: allowed paths, denied paths, assessment window, allowed journeys, identity
+  providers, request/time budgets.
+
+Never ask for a password, token, or MFA code in chat. Credential **values** live in a
+profile file under `projects/<project>/credentials/`, not in the manifest and not in chat.
+
+Commands:
+- List existing approved scopes: `.\airt.ps1 list_scopes`
+- Show one scope (no secrets): `.\airt.ps1 describe_scope --scope-id <scope>`
+- Write the manifest:
+  `.\airt.ps1 create_manifest --project <project> --scope-id <scope> --origins "<https://host:port>" --authorization-ref "<ref>" --environment <env> [--accounts '{"user-a":{"role":"user"}}'] [--active-testing approve] [--path-allow "/,/app"] [--window-start <iso>] [--window-end <iso>]`
+  - Open target: pass no `--accounts` (or `--accounts none`).
+  - On POSIX use `./airt.sh` with the same flags.
+
+Output to the analyst (from the JSON only): project, scope ID, manifest path, origins,
+environment, open-target or accounts, active-testing mode, and the `next_action` line to
+start the engagement. Then offer to continue with the `airt-start-engagement` skill using the
+printed credential profile (`none` for open targets).
+
+Recovery:
+- `authorization_ref is required`: you have a URL but no permission reference. Stop and ask
+  for it; do not invent one.
+- `manifest already exists`: show it with `describe_scope`; only pass `--overwrite` if the
+  analyst explicitly wants to replace it.
+- Validation error on load: the manifest was not saved (written atomically, then validated).
+  Report the field the error names and re-collect it.
+- Never widen scope on your own: new origins or paths mean a new authorization reference.

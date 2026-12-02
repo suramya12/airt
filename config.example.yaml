@@ -1,0 +1,11 @@
+# AIRT workstation settings. Copy to config.yaml (same folder) to use; config.yaml is never
+# shipped in a release. Environment variables override these values.
+
+# Where engagement data lives (database, evidence, browser profiles, exports, logs).
+# Default: Windows %LOCALAPPDATA%\AIRT, macOS ~/Library/Application Support/AIRT,
+# Linux ${XDG_DATA_HOME:-~/.local/share}/airt.            Env: AIRT_DATA_ROOT
+# data_root: "D:/AIRT data"
+
+# Folder holding project definitions (engagement manifests, journeys, aliases,
+# credential profiles). Default: <kit>/projects.          Env: AIRT_PROJECTS_DIR
+# projects_dir: "C:/Security/airt-projects"

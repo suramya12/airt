@@ -1,0 +1,5 @@
+{"issues": [
+  {"tool_ref": "burp-5247137", "title": "Strict transport security not enforced", "severity": "Low", "cwe": "319", "url": "http://127.0.0.1:8000/", "confidence": "Certain"},
+  {"tool_ref": "burp-5243392", "title": "TLS cookie without secure flag set", "severity": "Medium", "cwe": "614", "url": "http://127.0.0.1:8000/account", "confidence": "Firm"},
+  {"tool_ref": "burp-2097920", "title": "Cross-site scripting (reflected)", "severity": "High", "cwe": "79", "url": "http://127.0.0.1:8000/search", "confidence": "Certain"}
+]}

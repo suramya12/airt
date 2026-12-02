@@ -1,0 +1,58 @@
+"""Model-facing bridge: the op registry as tool specs, plus a safe invoke.
+
+Used by the MCP server (any MCP client: Claude Code, Codex, Claude Desktop, ...) and the API chat
+client. Exposes exactly the ops a model may call: human-only ops (approval popups, trust status)
+are never offered, so a model can request an approval but never grant one.
+"""
+from __future__ import annotations
+
+import contextlib
+import json
+import sys
+
+from . import ops, redact
+from .common import OpError
+
+_OBJECT_KEYS = {"column_map"}           # JSON objects
+_BOOL_KEYS = {"headed", "decline", "overwrite", "tls_verify"}
+
+
+def _prop(key: str) -> dict:
+    if key in _OBJECT_KEYS:
+        return {"type": "object", "description": key.replace("_", " ")}
+    if key in _BOOL_KEYS:
+        return {"type": "boolean", "description": key.replace("_", " ")}
+    return {"type": "string", "description": key.replace("_", " ")}
+
+
+def tool_specs() -> list[dict]:
+    """[{name, description, input_schema}] for every model-callable op, sorted (stable for caching)."""
+    specs = []
+    for name in ops.model_callable_ops():
+        o = ops.OPS[name]
+        doc = o.doc or name
+        if o.exposure == "active":
+            doc += (" [ACTIVE: sends attack or state-changing traffic; blocked until the analyst approves "
+                    "`authorize_active --run-id <RUN>` in the popup, or the manifest sets active_testing: auto]")
+        keys = list(o.required) + list(o.optional)
+        specs.append({"name": name, "description": doc, "input_schema": {
+            "type": "object", "properties": {k: _prop(k) for k in keys},
+            "required": list(o.required), "additionalProperties": False}})
+    return specs
+
+
+def invoke(name: str, args: dict | None) -> tuple[bool, dict]:
+    """Run one model-callable op. Returns (ok, payload). Never raises, never writes to stdout."""
+    if name not in ops.model_callable_ops():
+        return False, {"error": f"'{name}' is not available to the model", "code": "not_model_callable"}
+    try:
+        with contextlib.redirect_stdout(sys.stderr):      # stdout may be a protocol channel
+            return True, ops.call(name, dict(args or {}))
+    except OpError as e:
+        return False, {"error": redact.scrub(str(e)), "code": e.code}
+    except Exception as e:  # never leak a traceback with possible secrets
+        return False, {"error": redact.scrub(f"{type(e).__name__}: {e}"), "code": "internal_error"}
+
+
+def dumps(payload: dict) -> str:
+    return json.dumps(payload, ensure_ascii=False, default=str)

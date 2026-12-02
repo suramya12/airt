@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "airt"
+version = "0.2.0"
+description = "Chat-operated web security assessment harness: typed ops, scope enforcement, human-approved active testing"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = ["playwright==1.49.1", "PyYAML==6.0.2", "openpyxl==3.1.5", "cryptography"]  # cryptography: demo app TLS cert
+
+[project.optional-dependencies]
+api = ["anthropic==2.16.0"]
+
+[project.scripts]
+airt = "airt.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["airt*"]
+
+[tool.setuptools.package-data]
+airt = ["catalog/*.yaml", "catalog/checks/*.yaml", "catalog/taxonomy/*.yaml"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "--basetemp=.pytest_tmp"
+markers = ["live: end-to-end tests that start the demo app and a real Chromium"]

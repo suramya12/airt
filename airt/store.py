@@ -1,0 +1,213 @@
+"""SQLite store (WAL, foreign keys). Every state change and its event share one transaction."""
+from __future__ import annotations
+
+import json
+import sqlite3
+from contextlib import contextmanager
+from pathlib import Path
+
+from . import auditlog
+from .common import OpError, data_root as default_data_root, now_iso
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS engagements(
+  id TEXT PRIMARY KEY, scope_id TEXT, project TEXT, target_url TEXT, account_alias TEXT,
+  credential_profile TEXT, manifest_path TEXT, manifest_digest TEXT, environment TEXT, created_at TEXT);
+CREATE TABLE IF NOT EXISTS inputs(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, engagement_id TEXT NOT NULL REFERENCES engagements(id),
+  name TEXT, path TEXT, sha256 TEXT, rows_total INTEGER, column_map_json TEXT, imported_at TEXT,
+  UNIQUE(engagement_id, sha256));
+CREATE TABLE IF NOT EXISTS runs(
+  run_id TEXT PRIMARY KEY, engagement_id TEXT NOT NULL REFERENCES engagements(id),
+  input_id INTEGER REFERENCES inputs(id), manifest_digest TEXT, build TEXT, status TEXT NOT NULL,
+  requests_used INTEGER NOT NULL DEFAULT 0, created_at TEXT, updated_at TEXT);
+CREATE TABLE IF NOT EXISTS rows(
+  run_id TEXT NOT NULL REFERENCES runs(run_id), row_id TEXT NOT NULL, source_index INTEGER,
+  title TEXT, route TEXT, check_id TEXT, check_version INTEGER,
+  state TEXT NOT NULL, verdict TEXT NOT NULL, reason TEXT, needs TEXT,
+  prior_status TEXT, prior_observation TEXT, evidence_ids TEXT NOT NULL DEFAULT '[]',
+  fields_json TEXT, taxonomy_json TEXT, severity TEXT, cwe TEXT, reviewer TEXT, notes TEXT,
+  tool TEXT, finished_at TEXT, resume_after TEXT, attempts_n INTEGER NOT NULL DEFAULT 0, updated_at TEXT,
+  PRIMARY KEY(run_id, row_id));
+CREATE TABLE IF NOT EXISTS attempts(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL, row_id TEXT NOT NULL, n INTEGER,
+  started_at TEXT, ended_at TEXT, outcome TEXT,
+  FOREIGN KEY(run_id, row_id) REFERENCES rows(run_id, row_id));
+CREATE TABLE IF NOT EXISTS evidence(
+  id TEXT PRIMARY KEY, sha256 TEXT, path TEXT, kind TEXT, adapter TEXT, run_id TEXT, row_id TEXT, ts_utc TEXT);
+CREATE TABLE IF NOT EXISTS decisions(
+  id TEXT PRIMARY KEY, run_id TEXT, row_id TEXT, kind TEXT, status TEXT, payload_json TEXT,
+  created_at TEXT, decided_at TEXT, check_id TEXT, action TEXT, account_alias TEXT, environment TEXT,
+  manifest_digest TEXT, reason TEXT, effect_if_declined TEXT, expires_at TEXT, nonce TEXT,
+  approved_digest TEXT, approved_via TEXT, approver_os_user TEXT);
+CREATE TABLE IF NOT EXISTS authorizations(
+  id TEXT PRIMARY KEY, run_id TEXT, exposure_class TEXT, status TEXT, created_at TEXT, decided_at TEXT,
+  scope_digest TEXT, origins TEXT, account TEXT, environment TEXT, action_text TEXT, reason TEXT,
+  effect_if_declined TEXT, expires_at TEXT, nonce TEXT, approved_digest TEXT, approved_via TEXT,
+  approver_os_user TEXT);
+CREATE TABLE IF NOT EXISTS findings(
+  id TEXT PRIMARY KEY, run_id TEXT, source TEXT, adapter TEXT, live_or_fixture TEXT, tool_ref TEXT,
+  title TEXT, severity TEXT, cwe TEXT, url TEXT, evidence_id TEXT, row_id TEXT, confidence TEXT,
+  created_at TEXT);
+CREATE TABLE IF NOT EXISTS events(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ts_utc TEXT NOT NULL, run_id TEXT, type TEXT NOT NULL,
+  payload_json TEXT NOT NULL, prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS workers(
+  run_id TEXT PRIMARY KEY, pid INTEGER, heartbeat REAL, started_at TEXT);
+CREATE TRIGGER IF NOT EXISTS events_no_update BEFORE UPDATE ON events
+  BEGIN SELECT RAISE(ABORT, 'events are append-only'); END;
+CREATE TRIGGER IF NOT EXISTS events_no_delete BEFORE DELETE ON events
+  BEGIN SELECT RAISE(ABORT, 'events are append-only'); END;
+"""
+
+# Columns added to `decisions` after the first schema; applied to databases created earlier.
+DECISION_COLS = ("check_id", "action", "account_alias", "environment", "manifest_digest", "reason",
+                 "effect_if_declined", "expires_at", "nonce", "approved_digest", "approved_via",
+                 "approver_os_user")
+
+ROW_COLS = {"state", "verdict", "reason", "needs", "evidence_ids", "reviewer", "notes", "tool",
+            "finished_at", "resume_after", "attempts_n"}
+
+
+def connect(data_root: Path) -> sqlite3.Connection:
+    conn = sqlite3.connect(str(Path(data_root) / "airt.db"), timeout=30, isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout=30000")
+    conn.execute("PRAGMA foreign_keys=ON")
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA synchronous=NORMAL")
+    return conn
+
+
+class Store:
+    def __init__(self, data_root=None):
+        self.data_root = Path(data_root) if data_root else default_data_root()
+        self.data_root.mkdir(parents=True, exist_ok=True)
+        self.conn = connect(self.data_root)
+        self.conn.executescript(SCHEMA)
+        self._migrate()
+        self._depth = 0
+
+    def _migrate(self):
+        have = {r[1] for r in self.conn.execute("PRAGMA table_info(decisions)")}
+        for col in DECISION_COLS:
+            if col not in have:
+                try:
+                    self.conn.execute(f"ALTER TABLE decisions ADD COLUMN {col} TEXT")
+                except sqlite3.OperationalError:  # another process added it first
+                    pass
+
+    def close(self):
+        self.conn.close()
+
+    @contextmanager
+    def tx(self):
+        outer = self._depth == 0
+        if outer:
+            self.conn.execute("BEGIN IMMEDIATE")
+        self._depth += 1
+        try:
+            yield self.conn
+        except BaseException:
+            self._depth -= 1
+            if outer:
+                self.conn.execute("ROLLBACK")
+            raise
+        else:
+            self._depth -= 1
+            if outer:
+                self.conn.execute("COMMIT")
+
+    def emit(self, run_id, type_: str, payload: dict | None = None) -> int:
+        with self.tx():
+            return auditlog.append(self.conn, run_id, type_, payload)
+
+    def insert(self, table: str, cols: dict, replace: bool = False) -> int:
+        names = ",".join(cols)
+        marks = ",".join("?" for _ in cols)
+        verb = "INSERT OR REPLACE" if replace else "INSERT"
+        return self.conn.execute(f"{verb} INTO {table}({names}) VALUES ({marks})", list(cols.values())).lastrowid
+
+    # ---- reads
+    def get_run(self, run_id: str) -> sqlite3.Row:
+        r = self.conn.execute("SELECT * FROM runs WHERE run_id=?", (run_id,)).fetchone()
+        if not r:
+            raise OpError(f"unknown run '{run_id}'", "run_not_found")
+        return r
+
+    def get_engagement(self, engagement_id: str) -> sqlite3.Row:
+        return self.conn.execute("SELECT * FROM engagements WHERE id=?", (engagement_id,)).fetchone()
+
+    def get_row(self, run_id: str, row_id: str) -> dict:
+        r = self.conn.execute("SELECT * FROM rows WHERE run_id=? AND row_id=?", (run_id, row_id)).fetchone()
+        if not r:
+            raise OpError(f"run {run_id} has no row {row_id}", "row_not_found")
+        return row_dict(r)
+
+    def list_rows(self, run_id: str) -> list[dict]:
+        return [row_dict(r) for r in self.conn.execute(
+            "SELECT * FROM rows WHERE run_id=? ORDER BY source_index", (run_id,))]
+
+    def run_status(self, run_id: str) -> str:
+        return self.get_run(run_id)["status"]
+
+    # ---- state changes (each includes its event)
+    def set_run_status(self, run_id: str, status: str, reason: str | None = None, payload: dict | None = None):
+        with self.tx():
+            self.conn.execute("UPDATE runs SET status=?, updated_at=? WHERE run_id=?", (status, now_iso(), run_id))
+            auditlog.append(self.conn, run_id, "run.status", {"status": status, "reason": reason, **(payload or {})})
+
+    def update_row(self, run_id: str, row_id: str, event_type: str, payload: dict, **cols):
+        bad = set(cols) - ROW_COLS
+        if bad:
+            raise ValueError(f"unknown row columns {bad}")
+        if "evidence_ids" in cols and not isinstance(cols["evidence_ids"], str):
+            cols["evidence_ids"] = json.dumps(cols["evidence_ids"])
+        sets = ",".join(f"{k}=?" for k in cols) + (",updated_at=?" if cols else "updated_at=?")
+        with self.tx():
+            self.conn.execute(f"UPDATE rows SET {sets} WHERE run_id=? AND row_id=?",
+                              [*cols.values(), now_iso(), run_id, row_id])
+            auditlog.append(self.conn, run_id, event_type, {"row": row_id, **payload})
+
+    def start_attempt(self, run_id: str, row_id: str) -> int:
+        with self.tx():
+            n = self.conn.execute("SELECT attempts_n FROM rows WHERE run_id=? AND row_id=?",
+                                  (run_id, row_id)).fetchone()[0] + 1
+            ts = now_iso()
+            self.conn.execute("INSERT INTO attempts(run_id,row_id,n,started_at,outcome) VALUES (?,?,?,?,'running')",
+                              (run_id, row_id, n, ts))
+            self.update_row(run_id, row_id, "row.started", {"attempt": n},
+                            state="running", attempts_n=n, resume_after=None)
+            return n
+
+    def settle_row(self, run_id: str, row_id: str, *, state: str, event_type: str, payload: dict,
+                   outcome: str | None = None, evidence_records=(), **cols):
+        """Evidence rows + row update + attempt end + event, one transaction."""
+        with self.tx():
+            existing = json.loads(self.conn.execute(
+                "SELECT evidence_ids FROM rows WHERE run_id=? AND row_id=?", (run_id, row_id)).fetchone()[0])
+            for rec in evidence_records:
+                self.conn.execute(
+                    "INSERT OR IGNORE INTO evidence(id,sha256,path,kind,adapter,run_id,row_id,ts_utc) VALUES (?,?,?,?,?,?,?,?)",
+                    (rec["id"], rec["sha256"], rec["path"], rec["kind"], rec["adapter"], rec["run_id"],
+                     rec["row_id"], rec["ts_utc"]))
+                if rec["id"] not in existing:
+                    existing.append(rec["id"])
+            if outcome:
+                self.conn.execute(
+                    "UPDATE attempts SET ended_at=?, outcome=? WHERE run_id=? AND row_id=? AND outcome='running'",
+                    (now_iso(), outcome, run_id, row_id))
+            if evidence_records:
+                cols["evidence_ids"] = existing
+            self.update_row(run_id, row_id, event_type, payload, state=state, **cols)
+
+    def add_requests_used(self, run_id: str, used: int):
+        self.conn.execute("UPDATE runs SET requests_used=? WHERE run_id=?", (used, run_id))
+
+
+def row_dict(r: sqlite3.Row) -> dict:
+    d = dict(r)
+    d["evidence_ids"] = json.loads(d["evidence_ids"] or "[]")
+    d["fields"] = json.loads(d.pop("fields_json") or "{}")
+    d["taxonomy"] = json.loads(d.pop("taxonomy_json") or "{}")
+    return d

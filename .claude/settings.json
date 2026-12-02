@@ -1,0 +1,6 @@
+{
+  "enabledMcpjsonServers": ["airt"],
+  "permissions": {
+    "allow": ["mcp__airt"]
+  }
+}

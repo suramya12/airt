@@ -1,0 +1,18 @@
+# Map tool findings to checklist checks. by_tool_ref wins over by_cwe.
+# ZAP keys are plugin ids (strings). Burp keys are "burp-<issue type id>". Unmapped findings
+# stay visible as candidate findings for analyst triage; nothing here is required.
+by_tool_ref:
+  # --- OWASP ZAP plugin ids
+  "10035": hsts                 # Strict-Transport-Security Header Not Set
+  "10010": cookie-httponly      # Cookie No HttpOnly Flag
+  "10011": cookie-secure        # Cookie Without Secure Flag
+  "10015": cache-control        # Incomplete or No Cache-control Header
+  # --- Burp issue type ids
+  "burp-5247137": hsts          # Strict transport security not enforced
+  "burp-5243392": cookie-secure # TLS cookie without secure flag set
+  "burp-5243648": cookie-httponly  # Cookie without HttpOnly flag set
+by_cwe:
+  "319": hsts                   # Cleartext transmission
+  "614": cookie-secure          # Sensitive cookie without Secure
+  "1004": cookie-httponly       # Sensitive cookie without HttpOnly
+  "525": cache-control          # Web browser cache contains sensitive info

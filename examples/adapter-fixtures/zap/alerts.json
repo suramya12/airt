@@ -1,0 +1,7 @@
+{
+  "alerts": [
+    {"pluginId": "10035", "alert": "Strict-Transport-Security Header Not Set", "riskdesc": "Medium (High)", "cweid": "319", "confidence": "High", "url": "https://localhost:8443/"},
+    {"pluginId": "10011", "alert": "Cookie Without Secure Flag", "riskdesc": "Low (Medium)", "cweid": "614", "confidence": "Medium", "url": "https://localhost:8443/account"},
+    {"pluginId": "10096", "alert": "Timestamp Disclosure", "riskdesc": "Informational (Low)", "cweid": "200", "confidence": "Low", "url": "https://localhost:8443/"}
+  ]
+}

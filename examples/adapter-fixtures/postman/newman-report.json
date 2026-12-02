@@ -1,0 +1,7 @@
+{"run": {"executions": [
+  {"item": {"name": "Get profile"}, "request": {"method": "GET", "url": {"raw": "http://127.0.0.1:8000/api/profile"}},
+   "assertions": [{"assertion": "Status code is 200"},
+                  {"assertion": "Response has no stack trace", "error": {"name": "AssertionError", "message": "expected body not to include Traceback"}}]},
+  {"item": {"name": "Get admin"}, "request": {"method": "GET", "url": {"raw": "http://127.0.0.1:8000/api/admin"}},
+   "assertions": [{"assertion": "Unauthenticated request is rejected", "error": {"name": "AssertionError", "message": "expected 200 to equal 401"}}]}
+]}}

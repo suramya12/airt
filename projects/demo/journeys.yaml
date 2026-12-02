@@ -1,0 +1,13 @@
+journeys:
+  sign_in:
+    - goto: /login
+    - fill: {selector: "#username", secret: username}
+    - fill: {selector: "#password", secret: password}
+    - click: "#submit"
+    - wait_url: "**/account"
+  open_account:
+    - goto: /account
+    - expect_text: "Your account"
+  sign_out:
+    - goto: /logout
+    - wait_url: "**/login"

@@ -1,0 +1,157 @@
+"""Engagement manifest: load, validate, and gate URLs, time window, and request budget."""
+from __future__ import annotations
+
+import posixpath
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+import yaml
+
+from .common import OpError, sha256_bytes
+
+REQUIRED = ["engagement_id", "authorization_ref", "environment", "origins", "path_allow",
+            "accounts", "journeys_allowed", "policies"]
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def origin_of(url: str) -> str | None:
+    """Normalized scheme://host:port, or None if the URL is not an http(s) URL."""
+    try:
+        p = urlsplit(url)
+        if p.scheme not in _DEFAULT_PORTS or not p.hostname:
+            return None
+        port = p.port or _DEFAULT_PORTS[p.scheme]
+    except ValueError:
+        return None
+    return f"{p.scheme}://{p.hostname.lower()}:{port}"
+
+
+def _ts(v) -> datetime:
+    if isinstance(v, datetime):
+        dt = v
+    else:
+        dt = datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+class Scope:
+    def __init__(self, data: dict, digest: str, path: Path):
+        if not isinstance(data, dict):
+            raise OpError("manifest must be a YAML mapping", "bad_manifest")
+        missing = [k for k in REQUIRED if k not in data]
+        if missing:
+            raise OpError(f"manifest {path.name} is missing required keys: {', '.join(missing)}", "bad_manifest")
+        self.data, self.digest, self.path = data, digest, Path(path)
+        self.engagement_id = str(data["engagement_id"])
+        self.environment = str(data["environment"])
+        self.authorization_ref = str(data["authorization_ref"])
+        self.origins = self._origins(data["origins"], "origins")
+        self.idps = self._origins(data.get("identity_providers") or [], "identity_providers")
+        self.path_allow = [str(x) for x in data["path_allow"]]
+        self.path_deny = [str(x) for x in data.get("path_deny") or []]
+        if not self.origins or not self.path_allow:
+            raise OpError("manifest needs at least one origin and one path_allow entry", "bad_manifest")
+        self.accounts = data["accounts"] or {}
+        self.journeys_allowed = list(data["journeys_allowed"] or [])
+        self.policies = data["policies"] or {}
+        self.tls_verify = bool((data.get("tls") or {}).get("verify", True))
+        at = str(data.get("active_testing", "approve")).lower()
+        if at not in ("approve", "auto"):
+            raise OpError("manifest active_testing must be 'approve' or 'auto'", "bad_manifest")
+        self.active_testing = at
+        self.budgets = data.get("budgets") or {}
+        w = data.get("window") or {}
+        try:
+            self.window = (_ts(w["start"]), _ts(w["end"])) if w else None
+        except (KeyError, ValueError) as e:
+            raise OpError(f"manifest window is invalid: {e}", "bad_manifest")
+        self.requests_used = 0
+        self._t0: float | None = None
+
+    @staticmethod
+    def _origins(values, key) -> list[str]:
+        out = []
+        for v in values:
+            o = origin_of(str(v))
+            if not o:
+                raise OpError(f"manifest {key} entry '{v}' is not an http(s) origin", "bad_manifest")
+            out.append(o)
+        return out
+
+    @property
+    def primary_origin(self) -> str:
+        o = self.origins[0]
+        scheme, rest = o.split("://", 1)
+        host, port = rest.rsplit(":", 1)
+        return f"{scheme}://{host}" if int(port) == _DEFAULT_PORTS[scheme] else o
+
+    def has_origin(self, url: str) -> bool:
+        return origin_of(url) in self.origins
+
+    def check_url(self, url: str) -> tuple[bool, str]:
+        if url == "about:blank" or url.startswith("data:"):
+            return True, "inert URL"
+        try:
+            p = urlsplit(url)
+        except ValueError:
+            return False, "unparseable URL"
+        if p.username or p.password:
+            return False, "credentials in URL"
+        origin = origin_of(url)
+        if origin is None:
+            return False, f"scheme '{p.scheme}' not allowed"
+        if origin in self.idps:
+            return True, "identity provider origin"
+        if origin not in self.origins:
+            return False, f"origin {origin} not in approved scope"
+        path = posixpath.normpath(unquote(p.path or "/"))
+        if path.startswith("//"):
+            path = "/" + path.lstrip("/")
+        if not path.startswith("/"):
+            path = "/" + path
+        for d in self.path_deny:
+            if path.startswith(d):
+                return False, f"path {path} is denied by manifest"
+        if not any(path.startswith(a) for a in self.path_allow):
+            return False, f"path {path} is not in path_allow"
+        return True, "in scope"
+
+    def check_window(self, now: datetime | None = None) -> tuple[bool, str]:
+        if self.window:
+            now = now or datetime.now(timezone.utc)
+            if now < self.window[0]:
+                return False, "engagement window has not started"
+            if now > self.window[1]:
+                return False, "engagement window has ended"
+        mm = self.budgets.get("max_minutes")
+        if mm and self._t0 is not None and (time.monotonic() - self._t0) / 60 > float(mm):
+            return False, "max_minutes budget exhausted"
+        return True, "within window"
+
+    def gate(self, url: str) -> tuple[bool, str]:
+        """URL rules + window + request budget. Counts the request when allowed."""
+        ok, reason = self.check_url(url)
+        if not ok or url == "about:blank" or url.startswith("data:"):
+            return ok, reason
+        ok, reason = self.check_window()
+        if not ok:
+            return False, reason
+        mr = self.budgets.get("max_requests")
+        if mr is not None and self.requests_used >= int(mr):
+            return False, "max_requests budget exhausted"
+        if self._t0 is None:
+            self._t0 = time.monotonic()
+        self.requests_used += 1
+        return True, "in scope"
+
+
+def load_manifest(path) -> Scope:
+    p = Path(path)
+    try:
+        raw = p.read_bytes()
+        data = yaml.safe_load(raw)
+    except (OSError, yaml.YAMLError) as e:
+        raise OpError(f"cannot read manifest {p}: {e}", "bad_manifest")
+    return Scope(data, sha256_bytes(raw), p)

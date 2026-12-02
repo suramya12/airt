@@ -1,0 +1,14 @@
+id: hsts
+version: 1
+kind: live
+exposure: passive
+match:
+  titles: ["Testing for Missing HSTS header"]
+  aliases: []
+taxonomy: {edition: "OWASP Top 10:2021", codes: [A02, A05]}
+prerequisites: [manifest.policies.hsts]
+journey: null
+policy_key: hsts
+expected: "designated HTTPS route sends Strict-Transport-Security with max-age at or above the policy minimum"
+verdict_rule: "pass if max-age>=min (and includeSubDomains if required); fail if absent or weak; inconclusive if route not HTTPS or not fetched"
+evidence_fields: [route, build, account_alias, status, strict_transport_security]

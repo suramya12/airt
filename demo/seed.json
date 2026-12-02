@@ -1,0 +1,6 @@
+{
+  "users": {
+    "user-a": {"username": "user-a", "password": "Demo-A!7rKq-synthetic", "role": "user", "data": "Order A-1001"},
+    "user-b": {"username": "user-b", "password": "Demo-B!x93Lw-synthetic", "role": "user", "data": "Order B-2002"}
+  }
+}

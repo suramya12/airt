@@ -1,0 +1,78 @@
+# AIRT build status
+
+Updated 2026-12-02. v0.2.0. Resume work from "Next" below.
+
+Tested on: Windows 11 Home (build 26300), Python 3.12.10, Playwright 1.49.1 (Chromium 1148),
+Codex CLI 0.172.0. macOS and Linux: launchers and setup.sh written, **untested**.
+
+## What AIRT is now
+
+A checklist-driven web-assessment engine the analyst drives from chat. Ops are a typed
+registry (no shell, no model-authored HTTP, no payload generation). Each op/check is tagged
+**passive** (runs autonomously against the authorized target) or **active** (attack / state
+change; gated by one run-level authorization, or a manifest `active_testing: auto`). Offensive
+traffic comes only from vetted tools (ZAP, Burp, Postman/newman) inside approved scope.
+
+## Verification
+
+Legend: **live** = run against the real thing on this machine; **fixture** = run against
+recorded responses (no tool, no network); **awaiting** = not yet verified end to end.
+
+| Capability | Status | Evidence |
+|---|---|---|
+| Full test suite | see `pytest -q` (one test skips unless a private checklist is supplied) | tests/ |
+| **MCP server** (`airt mcp`): initialize, tools/list, tools/call; human-only ops hidden | live (stdio subprocess) | tests/test_bridge_mcp_chat.py |
+| **API chat** (`airt chat`): tool loop, all results in one message, refusal/fallback params | fake API client (no spend) | tests/test_bridge_mcp_chat.py |
+| Claude Code wiring: CLAUDE.md imports AGENTS.md, skills mirrored, `.mcp.json` written by `integrate` | file checks | tests/test_bridge_mcp_chat.py |
+| Claude Code / Codex actually connecting to `airt mcp` | **awaiting** | no `claude` CLI on the build machine; Codex MCP registration is printed, not run |
+| Live Anthropic API session through `airt chat` | **awaiting** | needs an API key; not run to avoid spend |
+| CSV/JSON/XLSX import, 109-row PT checklist, duplicates kept with distinct IDs | live (CSV private file) / fixture | tests/test_importer.py |
+| Category alone never selects a check | fixture | tests/test_mapping.py |
+| Cookie HttpOnly/Secure, HSTS, cache-control, logout, session timeout on demo | live (demo app) | tests/test_live_e2e.py (b1: 4 pass, 2 fail) |
+| Set-Cookie metadata only (no value) in evidence; no secret in any data byte | live (demo app) | tests/test_live_e2e.py |
+| Out-of-scope redirect (single + multi-hop) blocked and logged | live (demo app) | tests/test_redirect_and_lock.py |
+| Stop cancels a waiting row; `run_worker` idempotent | live | tests/test_live_e2e.py, test_redirect_and_lock.py |
+| Hash-chained audit log detects tampering | fixture | tests/test_auditlog.py |
+| CSV export keeps source columns, formula-guarded | fixture | tests/test_ops_export.py |
+| **Popup approval** (per-row decision): approve/decline/expire/stale, no forged provider | live (headless FakeProvider) | tests/test_decisions.py (14) |
+| **Run-level active-testing authorization**: approve/decline/revoke/digest/expiry/stale | live (headless FakeProvider) | tests/test_authz.py (12) |
+| Active op blocked until authorized; `active_testing: auto` bypasses the popup | fixture | tests/test_adapters_zap.py, test_authz.py |
+| **ZAP** spider / passive read / active scan / report import; findings scoped + row-mapped | fixture | tests/test_adapters_zap.py (3) |
+| **Burp** issue import + scan; HSTS/TLS-cookie mapped, offsite dropped | fixture | tests/test_adapters_burp.py (6 w/ postman) |
+| **Postman/newman** run; failed assertions recorded (unmapped, no CWE) | fixture | tests/test_adapters_postman.py |
+| **Browser** navigate / crawl / extract (passive) + interact (active) | live (demo app) | tests/test_browser.py (4) |
+| Crawl refuses offsite + state-changing links; URLs stored without query/fragment | live (demo app) | tests/test_browser.py |
+| **Intake**: create_manifest (open + credentialed), list_scopes, describe_scope | live (no network) | tests/test_intake.py (6) |
+| **Open target** (no credentials): sign-in checks → not_applicable, passive checks run | live (no network) | tests/test_intake.py |
+| Release zip from allowlist + leak scan; extract into a spaced path, setup, doctor green | live | `scripts/build_release.py` |
+| Codex discovers skills/AGENTS.md; runs dry_run + start_engagement from first message | live | codex exec log; run RUN-20261201-193942 |
+| Codex drives worker/row/evidence end to end | **awaiting** | Codex usage limit hit after start; same commands passed by hand |
+| Detached worker inside Codex `workspace-write` sandbox | **awaiting** | detached worker tested outside Codex only |
+
+## Honest limitations
+
+- **Adapters are fixture-tested only.** No live ZAP daemon, Burp REST, or newman run has been
+  exercised. The live code paths (`_live_scan`, REST polling) are sketched, not verified. The
+  analyst runs the first live scans.
+- **Approval is a desktop popup, not a cryptographic identity.** AIRT and the model run as the
+  same OS user, so a model with write access to the data folder could write an approval record
+  directly (fails the spec's "runtime identity alone cannot authorize" bar). Accepted for a
+  local single-user tool; every approval is logged and `verify_log` detects mid-log edits. See
+  docs/TRUST-BOUNDARY.md.
+- **example.com is not a sanctioned scan target.** It is IANA-reserved. All autonomous work
+  here used the local demo app and fixtures. Live testing against a real authorized target is
+  the analyst's to run.
+- Redirect gate probes later hops with an extra GET; add a network-level block as a second
+  layer.
+- Many PT checklist titles are still unmapped and route to triage/specialist/artifact.
+
+## Next (in order)
+
+1. Live adapter runs: one real ZAP passive+active, one Burp scan, one newman collection, each
+   against the demo or an authorized target; confirm findings map and scope-drop as in fixtures.
+2. Re-run the Codex test end to end after the usage limit resets (worker, "what is waiting on
+   me?", evidence for a row, pause/resume, authorize active testing).
+3. Exports beyond CSV (findings.json, events.jsonl, HTML report) and a `compare` op across runs — not built; skills do not reference them.
+4. Triage catalog for remaining checklist titles; specialist result import.
+5. Stronger approval path (org channel or OS key signature) for non-demo use; manifest signing.
+6. Verify `airt mcp` inside Claude Code and Codex, and one live `airt chat` session.

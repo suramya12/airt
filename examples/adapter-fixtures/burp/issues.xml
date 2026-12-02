@@ -1,0 +1,42 @@
+<?xml version="1.0"?>
+<issues burpVersion="2024.1" exportTime="Mon Jan 01 00:00:00 UTC 2024">
+  <issue>
+    <serialNumber>1001</serialNumber>
+    <type>5247137</type>
+    <name>Strict transport security not enforced</name>
+    <host ip="127.0.0.1">http://127.0.0.1:8000</host>
+    <path>/</path>
+    <severity>Low</severity>
+    <confidence>Certain</confidence>
+    <vulnerabilityClassifications><![CDATA[<ul><li><a href="https://cwe.mitre.org/data/definitions/319.html">CWE-319: Cleartext Transmission of Sensitive Information</a></li></ul>]]></vulnerabilityClassifications>
+  </issue>
+  <issue>
+    <serialNumber>1002</serialNumber>
+    <type>5243392</type>
+    <name>TLS cookie without secure flag set</name>
+    <host ip="127.0.0.1">http://127.0.0.1:8000</host>
+    <path>/account</path>
+    <severity>Medium</severity>
+    <confidence>Firm</confidence>
+    <vulnerabilityClassifications><![CDATA[<ul><li><a href="https://cwe.mitre.org/data/definitions/614.html">CWE-614: Sensitive Cookie in HTTPS Session Without Secure Attribute</a></li></ul>]]></vulnerabilityClassifications>
+  </issue>
+  <issue>
+    <serialNumber>1003</serialNumber>
+    <type>16777472</type>
+    <name>Some unmapped informational issue</name>
+    <host ip="127.0.0.1">http://127.0.0.1:8000</host>
+    <path>/about</path>
+    <severity>Information</severity>
+    <confidence>Tentative</confidence>
+  </issue>
+  <issue>
+    <serialNumber>1004</serialNumber>
+    <type>2097920</type>
+    <name>Cross-site scripting (reflected)</name>
+    <host ip="203.0.113.9">https://evil.example</host>
+    <path>/x</path>
+    <severity>High</severity>
+    <confidence>Certain</confidence>
+    <vulnerabilityClassifications><![CDATA[<ul><li><a href="https://cwe.mitre.org/data/definitions/79.html">CWE-79</a></li></ul>]]></vulnerabilityClassifications>
+  </issue>
+</issues>

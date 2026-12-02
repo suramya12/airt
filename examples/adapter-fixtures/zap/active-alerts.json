@@ -1,0 +1,6 @@
+{
+  "alerts": [
+    {"pluginId": "40012", "alert": "Cross Site Scripting (Reflected)", "riskdesc": "High (Medium)", "cweid": "79", "confidence": "Medium", "url": "https://localhost:8443/search"},
+    {"pluginId": "10035", "alert": "Strict-Transport-Security Header Not Set", "riskdesc": "Medium (High)", "cweid": "319", "confidence": "High", "url": "https://localhost:8443/"}
+  ]
+}

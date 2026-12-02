@@ -1,0 +1,23 @@
+# Approved engagement manifest for the local demo app (synthetic data, self-signed TLS).
+engagement_id: demo-local
+authorization_ref: DEMO-0001 (self-owned demo application)
+environment: local-demo
+build_source: header
+origins: ["https://localhost:8443"]
+path_allow: ["/"]
+path_deny: ["/admin"]
+identity_providers: []
+accounts:
+  user-a: {role: user}
+window: {start: "2026-01-01T00:00:00Z", end: "2035-12-31T23:59:59Z"}
+budgets: {max_requests: 500, max_concurrency: 1, max_minutes: 30}
+journeys_allowed: [sign_in, open_account, sign_out]
+policies:
+  session_cookie: sid
+  build_header: X-App-Build
+  hsts: {route: /, min_max_age: 15552000, require_include_subdomains: true}
+  cache: {route: /account, expect_no_store: true}
+  session_timeout_idle_s: 25
+  own_page: /account
+  login_page: /login
+tls: {verify: false}

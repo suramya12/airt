@@ -1,0 +1,18 @@
+id: logout
+version: 1
+kind: live
+exposure: active
+match:
+  titles: ["Testing for logout functionality"]
+  aliases: []
+taxonomy: {edition: "OWASP Top 10:2021", codes: [A07]}
+prerequisites: [manifest.policies.own_page, manifest.policies.login_page, {account_role: user}]
+journey: sign_in
+policy_key: own_page
+expected: "after sign-out, the own page is no longer reachable with the same browser state"
+verdict_rule: "pass if revisit lands on login or 401/403 without own data; fail if own page is served; inconclusive otherwise"
+evidence_fields: [route, build, account_alias, final_url, status, login_form_present, screenshot]
+decision:
+  action: "Sign out test account {account_alias} in {environment}, ending its active sessions"
+  reason: "The logout check must end the session to prove the server invalidates it"
+  effect_if_declined: "Row stays not assessed with reason 'decision declined'; other rows continue"

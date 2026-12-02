@@ -1,0 +1,137 @@
+"""Conversational intake: create and inspect engagement manifests.
+
+The model runs a structured intake in chat (target, authorization reference, environment,
+credentials or none, window, tools, active-testing mode) and calls create_manifest to write an
+approved-scope file. A URL alone never creates scope: an authorization_ref is required and
+recorded verbatim. Open targets simply have no accounts.
+"""
+from __future__ import annotations
+
+import json
+
+import yaml
+
+from .common import OpError, projects_dir
+from .ops import op
+from .scope import load_manifest
+
+WIDE_WINDOW = {"start": "2026-01-01T00:00:00Z", "end": "2035-12-31T23:59:59Z"}
+DEFAULT_BUDGETS = {"max_requests": 2000, "max_concurrency": 2, "max_minutes": 480}
+
+
+def _as_list(v, default=None):
+    if v in (None, "", "none"):
+        return list(default or [])
+    if isinstance(v, list):
+        return v
+    s = str(v).strip()
+    if s.startswith("["):
+        return json.loads(s)
+    return [x.strip() for x in s.split(",") if x.strip()]
+
+
+def _as_dict(v, default=None):
+    if v in (None, "", "none"):
+        return dict(default or {})
+    if isinstance(v, dict):
+        return v
+    return json.loads(str(v))
+
+
+@op(("project", "scope_id", "origins", "authorization_ref", "environment"),
+    ("path_allow", "path_deny", "identity_providers", "accounts", "credential_profile",
+     "window_start", "window_end", "budgets", "journeys_allowed", "policies", "tls_verify",
+     "active_testing", "build_source", "overwrite"),
+    "Write an approved engagement manifest from intake fields. authorization_ref is required.")
+def create_manifest(project, scope_id, origins, authorization_ref, environment,
+                    path_allow=None, path_deny=None, identity_providers=None, accounts=None,
+                    credential_profile=None, window_start=None, window_end=None, budgets=None,
+                    journeys_allowed=None, policies=None, tls_verify=True, active_testing="approve",
+                    build_source="header", overwrite=False):
+    origins = _as_list(origins)
+    if not origins:
+        raise OpError("origins is required (one or more https://host[:port])", "bad_input")
+    if not str(authorization_ref).strip():
+        raise OpError("authorization_ref is required; a URL alone does not authorize testing", "bad_input")
+    at = str(active_testing).lower()
+    if at not in ("approve", "auto"):
+        raise OpError("active_testing must be 'approve' or 'auto'", "bad_input")
+    accounts_d = _as_dict(accounts)
+    window = {"start": window_start or WIDE_WINDOW["start"], "end": window_end or WIDE_WINDOW["end"]}
+    manifest = {
+        "engagement_id": scope_id,
+        "authorization_ref": str(authorization_ref),
+        "environment": str(environment),
+        "build_source": build_source,
+        "origins": origins,
+        "path_allow": _as_list(path_allow, ["/"]),
+        "path_deny": _as_list(path_deny, []),
+        "identity_providers": _as_list(identity_providers, []),
+        "accounts": accounts_d,
+        "window": window,
+        "budgets": _as_dict(budgets, DEFAULT_BUDGETS),
+        "journeys_allowed": _as_list(journeys_allowed, []),
+        "policies": _as_dict(policies, {}),
+        "tls": {"verify": _truthy(tls_verify)},
+        "active_testing": at,
+    }
+    dest = projects_dir() / project / "engagements" / f"{scope_id}.yaml"
+    if dest.exists() and not _truthy(overwrite):
+        raise OpError(f"manifest already exists: {dest} (pass overwrite to replace)", "exists")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_suffix(".yaml.tmp")
+    header = (f"# Engagement manifest written by AIRT intake. Authorization: {authorization_ref}\n"
+              f"# Only test systems you are explicitly authorized to test.\n")
+    tmp.write_text(header + yaml.safe_dump(manifest, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    try:
+        load_manifest(tmp)                              # validate by loading
+    except OpError:
+        tmp.unlink(missing_ok=True)
+        raise
+    tmp.replace(dest)
+    open_target = not accounts_d
+    cred = credential_profile or ("none" if open_target else scope_id)
+    return {
+        "project": project, "scope_id": scope_id, "path": str(dest), "origins": origins,
+        "environment": environment, "open_target": open_target, "active_testing": at,
+        "accounts": sorted(accounts_d.keys()), "validated": True,
+        "next_action": (f"start_engagement --target-url {origins[0]} --scope-id {scope_id} "
+                        f"--credential-profile {cred} --checklist-path <checklist>"),
+        "note": ("Open target: no credentials; sign-in checks will be marked not applicable." if open_target
+                 else "Add a credential profile under projects/%s/credentials/ for the accounts." % project),
+    }
+
+
+@op((), (), "List the approved engagement manifests available to start from.")
+def list_scopes():
+    out = []
+    for mf in sorted(projects_dir().glob("*/engagements/*.yaml")):
+        try:
+            s = load_manifest(mf)
+        except OpError:
+            continue
+        out.append({"project": mf.parent.parent.name, "scope_id": mf.stem, "origins": s.origins,
+                    "environment": s.environment, "authorization_ref": s.authorization_ref,
+                    "accounts": sorted(s.accounts.keys()), "active_testing": s.active_testing,
+                    "open_target": not s.accounts})
+    return {"count": len(out), "scopes": out}
+
+
+@op(("scope_id",), ("project",), "Show an engagement manifest (no secrets): scope, accounts, policies, window.")
+def describe_scope(scope_id, project=None):
+    pattern = f"{project}/engagements/{scope_id}.yaml" if project else f"*/engagements/{scope_id}.yaml"
+    hits = sorted(projects_dir().glob(pattern))
+    if not hits:
+        raise OpError(f"no manifest for scope '{scope_id}'", "scope_not_found")
+    s = load_manifest(hits[0])
+    return {"scope_id": scope_id, "project": hits[0].parent.parent.name, "origins": s.origins,
+            "path_allow": s.path_allow, "path_deny": s.path_deny, "identity_providers": s.idps,
+            "environment": s.environment, "authorization_ref": s.authorization_ref,
+            "accounts": {a: (v or {}).get("role", "user") for a, v in s.accounts.items()},
+            "open_target": not s.accounts, "window": [s.window[0].isoformat(), s.window[1].isoformat()] if s.window else None,
+            "journeys_allowed": s.journeys_allowed, "active_testing": s.active_testing,
+            "tls_verify": s.tls_verify, "policies": s.policies, "budgets": s.budgets}
+
+
+def _truthy(v) -> bool:
+    return v if isinstance(v, bool) else str(v).strip().lower() in ("1", "true", "yes")
