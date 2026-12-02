@@ -1,6 +1,6 @@
 # AIRT build status
 
-Updated 2026-12-02. v0.2.0. Resume work from "Next" below.
+Updated 2026-12-02. v0.3.0. Resume work from "Next" below.
 
 Tested on: Windows 11 Home (build 26300), Python 3.12.10, Playwright 1.49.1 (Chromium 1148),
 Codex CLI 0.172.0. macOS and Linux: launchers and setup.sh written, **untested**.
@@ -8,10 +8,11 @@ Codex CLI 0.172.0. macOS and Linux: launchers and setup.sh written, **untested**
 ## What AIRT is now
 
 A checklist-driven web-assessment engine the analyst drives from chat. Ops are a typed
-registry (no shell, no model-authored HTTP, no payload generation). Each op/check is tagged
-**passive** (runs autonomously against the authorized target) or **active** (attack / state
-change; gated by one run-level authorization, or a manifest `active_testing: auto`). Offensive
-traffic comes only from vetted tools (ZAP, Burp, Postman/newman) inside approved scope.
+registry (no shell). Each op/check is tagged **passive** (runs autonomously against the
+authorized target) or **active** (attack / state change; gated by one run-level authorization,
+or a manifest `active_testing: auto`). Offensive traffic comes from vetted tools (ZAP, Burp,
+Postman/newman) inside approved scope, plus, only when a manifest opts in to `model_requests`,
+requests the model writes itself through `send_request` after the run's popup approval.
 
 ## Verification
 
@@ -37,6 +38,7 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 | **Popup approval** (per-row decision): approve/decline/expire/stale, no forged provider | live (headless FakeProvider) | tests/test_decisions.py (14) |
 | **Run-level active-testing authorization**: approve/decline/revoke/digest/expiry/stale | live (headless FakeProvider) | tests/test_authz.py (12) |
 | Active op blocked until authorized; `active_testing: auto` bypasses the popup | fixture | tests/test_adapters_zap.py, test_authz.py |
+| **Model-written requests** (`send_request`): off by default; popup required even under `auto`; scope, redirect, method, header, budget, pause limits; evidence + log | live (demo app) | tests/test_send_request.py (4) |
 | **ZAP** spider / passive read / active scan / report import; findings scoped + row-mapped | fixture | tests/test_adapters_zap.py (3) |
 | **Burp** issue import + scan; HSTS/TLS-cookie mapped, offsite dropped | fixture | tests/test_adapters_burp.py (6 w/ postman) |
 | **Postman/newman** run; failed assertions recorded (unmapped, no CWE) | fixture | tests/test_adapters_postman.py |
@@ -65,6 +67,8 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 - Redirect gate probes later hops with an extra GET; add a network-level block as a second
   layer.
 - Many PT checklist titles are still unmapped and route to triage/specialist/artifact.
+- `send_request` goes out without the account's session (unauthenticated only) and sets no
+  verdict; the model reports what the response shows.
 
 ## Next (in order)
 
@@ -76,3 +80,4 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 4. Triage catalog for remaining checklist titles; specialist result import.
 5. Stronger approval path (org channel or OS key signature) for non-demo use; manifest signing.
 6. Verify `airt mcp` inside Claude Code and Codex, and one live `airt chat` session.
+7. Signed-in `send_request`: attach the account's session host-side (model never sees it).

@@ -77,6 +77,19 @@ def popup_proposal(a: dict) -> dict:
             "reason": a["reason"], "expires_at": a["expires_at"], "effect_if_declined": a["effect_if_declined"]}
 
 
+def _model_requests_text(scope) -> str:
+    mr = getattr(scope, "model_requests", None) or {}
+    if not mr.get("enabled"):
+        return ""
+    return (f". ALSO lets the AI model write and send its own requests and payloads (up to "
+            f"{mr['max_requests']}, methods {', '.join(mr['methods'])}) to in-scope URLs without asking again")
+
+
+def needs_popup(scope) -> bool:
+    """`auto` pre-authorizes vetted scanners only. Model-written requests always need the popup."""
+    return scope.active_testing != "auto" or bool((getattr(scope, "model_requests", None) or {}).get("enabled"))
+
+
 # ------------------------------------------------------------------ state changes (each with its event)
 def create_authorization(store: Store, run, scope, exposure_class: str = "active",
                          now: datetime | None = None) -> dict:
@@ -93,7 +106,7 @@ def create_authorization(store: Store, run, scope, exposure_class: str = "active
         "status": "pending", "created_at": iso(now), "scope_digest": run["manifest_digest"],
         "origins": origins, "account": account, "environment": scope.environment,
         "action_text": (f"Run active security tests ({exposure_class} scans, API collection runs, "
-                        f"payload checks) against {origins} as {account}"),
+                        f"payload checks) against {origins} as {account}" + _model_requests_text(scope)),
         "reason": "Active testing sends crafted traffic to the target; it needs the analyst's go-ahead once per run.",
         "effect_if_declined": "All active rows become not assessed ('active testing declined'); passive results still delivered.",
         "expires_at": iso(expires), "nonce": secrets.token_hex(16),

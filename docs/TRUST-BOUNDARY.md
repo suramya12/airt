@@ -5,7 +5,7 @@
 | Actor | Can | Cannot |
 |---|---|---|
 | Analyst (human at the workstation) | approve or decline proposals in the AIRT popup, complete sign-in/MFA in the visible browser, maintain manifests | - |
-| Chat model (Codex CLI session or API host) | call AIRT operations (passive ones autonomously), read sanitized rows and evidence, explain results, ask AIRT to show a popup, write a manifest from a stated authorization reference | click the popup; see secrets, cookie values, or MFA codes; reach the target except through AIRT checks; author payloads, run arbitrary HTTP or shell, or send active traffic without an authorization |
+| Chat model (Codex CLI session or API host) | call AIRT operations (passive ones autonomously), read sanitized rows and evidence, explain results, ask AIRT to show a popup, write a manifest from a stated authorization reference | click the popup; see secrets, cookie values, or MFA codes; reach the target except through AIRT ops; run shell; send active traffic without an authorization; author payloads unless the manifest opts in (`model_requests`), and then only through `send_request` inside its limits |
 | AIRT worker | run registered checks inside the manifest's origins, paths, window, and budgets | run anything not in the catalog; follow redirects out of scope; run an active check without a current authorization |
 | Vetted tools (ZAP, Burp, Postman/newman) | send scanner/attack traffic, but only within approved scope and only after an active-testing authorization | run outside the manifest origins; be driven with model-authored payloads |
 | Imported content (checklists, pages, tool reports, research results) | supply data | grant approval, authorize active testing, or change scope |
@@ -31,6 +31,17 @@ Two gates, both fail-closed, both using the same digest-bound, expiring, logged 
 - **Per-row decision** (`decide --decision-id D-..`) is a single-use approval for one
   consequential checklist row (e.g. logout). It shows the exact action, account, environment,
   reason, expiry, and the effect of declining, and runs that row once.
+
+**Model-written requests (opt-in).** With `model_requests: {enabled: true}` in the manifest,
+the run-level popup also says the model may write and send its own requests, with the budget and
+methods. That popup is required even under `active_testing: auto`, because `auto` covers vetted
+scanners only. After approval the model sends autonomously through `send_request`, and the code
+enforces each call: URL scope and window, no redirect following, method allowlist (DELETE only
+if listed), a per-run request budget, no Cookie/Authorization/Host/hop-by-hop headers, size
+caps, refusal of registered secrets, and nothing while the run is paused or stopped. Each
+request and response is stored as evidence and in the hash-chained log. The risk you accept:
+text on the target or in a checklist can steer what the model sends inside those limits.
+Requests go out without a session, so signed-in surfaces are not reachable this way.
 
 The model can trigger either popup but cannot click it. **Only approve a popup you expected,
 after reading it.**

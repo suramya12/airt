@@ -32,7 +32,24 @@ evidence shows.
   are resolved by AIRT on the host from the credential profile. MFA is handed to the analyst
   in the visible browser.
 - Rows needing exploit validation or adversarial probing (for example SQL injection) go to
-  specialist review. Do not attempt them. AIRT can link an independently supplied result.
+  specialist review, unless the manifest enables model-written requests (below). AIRT can link an
+  independently supplied result.
+
+## Model-written requests (opt-in)
+
+- If the manifest has `model_requests: {enabled: true}`, you may write your own HTTP requests and
+  payloads and send them with `send_request` (method, url, headers object, body, row_id, purpose).
+  It needs the same run approval (`authorize_active`) and the popup names this capability; under
+  `active_testing: auto` it still needs that approval. After approval, send without asking again.
+- AIRT enforces the limits: in-scope URLs only, redirects reported but not followed, the method
+  allowlist, a request budget, no Cookie/Authorization/Host headers, size caps, and nothing while
+  the run is paused. A refusal (`out_of_scope`, `method_blocked`, `header_blocked`,
+  `budget_exhausted`) is final: do not retry around it.
+- Requests go out without the account's session; test unauthenticated surfaces or say what a
+  signed-in test would need. Keep payloads proportionate: prove the issue with a minimal,
+  non-destructive request (no data deletion, no denial of service, no mass enumeration).
+- `send_request` returns evidence but sets no verdict. Report what the response shows, cite the
+  evidence ID, and say what it does not establish.
 
 ## Autonomy: passive vs active
 

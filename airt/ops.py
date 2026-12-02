@@ -499,7 +499,7 @@ def authorize_active_with_provider(provider, run_id, decline=False) -> dict:
         run = store.get_run(run_id)
         eng = store.get_engagement(run["engagement_id"])
         scope = load_manifest(eng["manifest_path"])
-        if scope.active_testing == "auto":
+        if not authz.needs_popup(scope):
             return {"run_id": run_id, "status": "auto",
                     "note": "manifest sets active_testing: auto; active ops run without a popup"}
         a = authz.ensure_proposal(store, run, scope, "active")
@@ -547,11 +547,15 @@ def authz_status(run_id):
         run = store.get_run(run_id)
         eng = store.get_engagement(run["engagement_id"])
         scope = load_manifest(eng["manifest_path"])
-        if scope.active_testing == "auto":
-            return {"run_id": run_id, "active_testing": "auto", "authorized": True,
+        mr = scope.model_requests["enabled"]
+        if not authz.needs_popup(scope):
+            return {"run_id": run_id, "active_testing": "auto", "authorized": True, "model_requests": False,
                     "note": "manifest pre-authorizes active testing"}
         ok, reason, a = authz.is_authorized(store, run, "active")
-        out = {"run_id": run_id, "active_testing": "approve", "authorized": ok, "reason": reason}
+        out = {"run_id": run_id, "active_testing": scope.active_testing, "authorized": ok, "reason": reason,
+               "model_requests": mr}
+        if scope.active_testing == "auto":
+            out["note"] = "vetted scanners run under auto; model-written requests (send_request) need this approval"
         if a:
             out["authorization"] = authz.public_view(a)
         if not ok:
@@ -699,7 +703,7 @@ def doctor():
 
 # Adapter and browser operations live in their own modules and self-register via @op on import.
 # They are optional so the core CLI still loads if an adapter module is absent.
-for _mod in ("airt.adapters.ops", "airt.browser.ops", "airt.intake"):
+for _mod in ("airt.adapters.ops", "airt.browser.ops", "airt.intake", "airt.probe"):
     try:
         __import__(_mod)
     except ImportError:

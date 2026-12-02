@@ -14,6 +14,8 @@ from .common import OpError, sha256_bytes
 REQUIRED = ["engagement_id", "authorization_ref", "environment", "origins", "path_allow",
             "accounts", "journeys_allowed", "policies"]
 _DEFAULT_PORTS = {"http": 80, "https": 443}
+ALL_METHODS = {"GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"}
+MODEL_REQUEST_METHODS = ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH"]   # DELETE only if listed
 
 
 def origin_of(url: str) -> str | None:
@@ -61,6 +63,16 @@ class Scope:
         if at not in ("approve", "auto"):
             raise OpError("manifest active_testing must be 'approve' or 'auto'", "bad_manifest")
         self.active_testing = at
+        mr = data.get("model_requests") or {}
+        if isinstance(mr, bool):
+            mr = {"enabled": mr}
+        if not isinstance(mr, dict):
+            raise OpError("manifest model_requests must be a mapping (enabled, max_requests, methods)", "bad_manifest")
+        methods = [str(m).upper() for m in (mr.get("methods") or MODEL_REQUEST_METHODS)]
+        if not set(methods) <= ALL_METHODS:
+            raise OpError(f"manifest model_requests.methods must be from {sorted(ALL_METHODS)}", "bad_manifest")
+        self.model_requests = {"enabled": bool(mr.get("enabled", False)),
+                               "max_requests": int(mr.get("max_requests", 200)), "methods": methods}
         self.budgets = data.get("budgets") or {}
         w = data.get("window") or {}
         try:

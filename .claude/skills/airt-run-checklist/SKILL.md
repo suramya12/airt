@@ -16,6 +16,11 @@ Commands:
 - Progress: `.\airt.ps1 status --run-id <RUN>`
 - Pause / resume / stop: `.\airt.ps1 pause --run-id <RUN>` (also `resume`, `stop`)
 
+- Own payloads (only if `authz_status` shows `model_requests: true` and authorized):
+  `.\airt.ps1 send_request --run-id <RUN> --method GET --url <in-scope URL> --row-id <R0NN> --purpose "<what you test>"`
+  (add `--headers "{\"X-Name\":\"v\"}"` and `--body ...` as needed). Work the rows routed to
+  specialist review one at a time, minimal and non-destructive, and cite each evidence ID.
+
 Outputs: report rows accounted for vs rows tested, counts by state and verdict, the worker
 state, and anything waiting (then use `airt-decisions`). Closing chat does not stop the
 worker; say so when the analyst leaves.

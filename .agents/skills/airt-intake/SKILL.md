@@ -17,6 +17,9 @@ Ask once, in one message, only for what is missing:
   "none", accounts stay empty and sign-in checks are later marked not applicable.
 - **Active testing**: `approve` (default — one popup authorizes active scans/attacks per run)
   or `auto` (routine automated scans run without a popup; still scope- and window-bound).
+- **Model-written requests**: `off` (default) or `on` (`--model-requests on`). On lets you write
+  and send your own payloads with `send_request` after the run's one popup approval, even under
+  `auto`. Explain that before the analyst chooses, and never pick `on` for them.
 - Optional: allowed paths, denied paths, assessment window, allowed journeys, identity
   providers, request/time budgets.
 

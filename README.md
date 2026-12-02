@@ -21,6 +21,11 @@ the checklist and evidence current. It stops and asks you before anything sends 
 - **Active work waits for you.** ZAP active scans, Burp scans, Postman runs, and state-changing
   browser steps stay blocked until you approve one desktop popup for the run. The model can open
   that popup but can't click it.
+- **Its own payloads, if you opt in.** Turn on `model_requests` for an engagement and the model
+  can write its own requests (an injection probe, a tampered parameter) and send them with
+  `send_request`. The same one popup approves it, and it names this power and its budget. After
+  that the model runs on its own. AIRT still enforces scope, the method list, the budget, and
+  pause on every request, and it never follows redirects or lets the model set cookies.
 - **Your checklist, kept current.** Import CSV, JSON, or XLSX. AIRT maps rows to checks, records
   evidence and a verdict per row, and exports the filled checklist.
 - **A tamper-evident trail.** AIRT writes every action to a hash-chained log. Secrets and cookie
@@ -108,13 +113,15 @@ this machine.
    examples/checklist-synthetic.csv. Run the supported checks and bring me anything that needs
    my decision."*
 2. **Set up a real target.** Say *"I want to assess https://your-app.example"*. The `airt-intake`
-   skill asks for the authorization reference, origins, environment, credentials or `none`, and
-   active-testing mode (`approve` or `auto`). The model then calls `create_manifest`.
+   skill asks for the authorization reference, origins, environment, credentials or `none`,
+   active-testing mode (`approve` or `auto`), and whether the model may write its own requests
+   (`model_requests`, off by default). The model then calls `create_manifest`.
 3. **Start the run.** Give the checklist file. AIRT imports it, maps rows to checks, and runs the
    passive work. On an open target, AIRT marks sign-in checks not applicable.
 4. **Approve active testing once.** Before the first scan that sends attack traffic, the model
    asks you to run `.\airt.ps1 authorize_active --run-id <RUN>`. Read the popup and approve or
-   decline. Setting `active_testing: auto` in the manifest pre-approves routine scans.
+   decline. Setting `active_testing: auto` in the manifest pre-approves routine scans. It
+   doesn't cover model-written requests, which always need this popup.
 5. **Review.** Ask *"What is waiting on me?"*, *"Show me the evidence for row 4"*, *"List
    findings"*, *"Export the checklist"*, *"Pause"*, or *"Resume"*. Closing the chat doesn't stop
    the run. Give the run ID to pick it back up.
@@ -150,7 +157,7 @@ tests/             pytest suite (runs offline against the demo app and fixtures)
 
 The test suite runs offline against the demo app and recorded tool data:
 `.\.venv\Scripts\python.exe -m pytest -q`. On Windows, if you cloned into a deep folder, add
-`--basetemp=C:\t\airt` so evidence paths stay under the 260-character limit. [docs/STATUS.md](docs/STATUS.md) lists what we've
+`--basetemp=C:\airt-t` so evidence paths stay under the 260-character limit. [docs/STATUS.md](docs/STATUS.md) lists what we've
 tested live, what we've tested only against recorded data, and what still needs verification.
 
 - The ZAP, Burp, and newman adapters pass against recorded data. Nobody has run them against
@@ -160,6 +167,9 @@ tested live, what we've tested only against recorded data, and what still needs 
   describes the model and how to harden it.
 - The catalog covers common header, cookie, cache, and session checks. AIRT routes other
   checklist rows to triage, specialist review, or analyst-supplied evidence.
+- `send_request` goes out without a signed-in session, so it reaches only what an anonymous
+  visitor can. It records evidence but sets no verdict. If you turn it on, the target's own
+  text can influence what the model sends, inside the limits above.
 - AIRT runs on Windows 11 today. The macOS and Linux launchers exist but haven't been tested yet.
 
 Design notes: [docs/DESIGN-v2.md](docs/DESIGN-v2.md).
@@ -167,8 +177,8 @@ Design notes: [docs/DESIGN-v2.md](docs/DESIGN-v2.md).
 ## Contributing
 
 Issues and pull requests are welcome. Keep the guardrails intact. Every new operation needs an
-exposure tag (`passive` or `active`). The model must not get raw shell, arbitrary HTTP, or
-payload generation. Add a test that runs offline.
+exposure tag (`passive` or `active`). The model must not get a raw shell. Model-written HTTP goes
+only through `send_request` and its limits. Add a test that runs offline.
 
 ## License
 
