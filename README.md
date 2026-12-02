@@ -241,6 +241,23 @@ counts as approval.
   `annotate_row`.
 - `build_report` and `export_csv` include all of it.
 
+## The report
+
+When the engagement is finished, the model builds the report on its own (or ask *"Give me the
+report"*). It runs `build_report` and hands you the paths in `exports/<RUN>/`:
+
+| File | For |
+|---|---|
+| `report.html` | Open this one. A single self-contained file: scope and authorization, coverage, findings by severity with CWE, OWASP, CVSS, reproduction steps, evidence, and validation replays, false positives in their own section, autonomous activity, and the audit-log hash |
+| `report.md` | The same content, for editing into your own template |
+| `findings.json` | Machine-readable findings (schema `airt.findings/1`) |
+| `findings.sarif` | SARIF 2.1.0 for GitHub code scanning, DefectDojo, and similar tools |
+| `checklist.csv` | Your checklist with AIRT's verdicts, the model's proposed verdicts, and linked finding IDs |
+
+If any result came from recorded fixtures, the report opens with a warning box. Findings the
+model validated show as *validated*; only your `review_finding` makes them *confirmed*. The
+files stay on your machine.
+
 ## Burp Community and computer control
 
 Set the proxy in `config.yaml`:

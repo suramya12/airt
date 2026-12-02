@@ -126,6 +126,8 @@ Intruder, ZAP report export, a page that needs human-like interaction). AIRT doe
 - First reply after `start_engagement`: engagement, target, account alias, checklist file and
   digest, run ID, rows total, rows with an executable check, rows needing other evidence or
   specialist work, unmapped rows, and the next action. Use the numbers from the JSON only.
+- When the engagement is finished, or the analyst asks for a report, follow `airt-report`: it ends
+  with `build_report` and gives the analyst the report paths (open `report.html` first).
 - Always distinguish "rows accounted for" from "rows tested", and state from verdict.
 - When explaining a verdict, cite the evidence ID, route, account alias, and build, and say
   what the observation establishes and what it does not.
