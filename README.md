@@ -150,7 +150,7 @@ tests/             pytest suite (runs offline against the demo app and fixtures)
 
 The test suite runs offline against the demo app and recorded tool data:
 `.\.venv\Scripts\python.exe -m pytest -q`. On Windows, if you cloned into a deep folder, add
-`--basetemp=C:	irt` so evidence paths stay under the 260-character limit. [docs/STATUS.md](docs/STATUS.md) lists what we've
+`--basetemp=C:\t\airt` so evidence paths stay under the 260-character limit. [docs/STATUS.md](docs/STATUS.md) lists what we've
 tested live, what we've tested only against recorded data, and what still needs verification.
 
 - The ZAP, Burp, and newman adapters pass against recorded data. Nobody has run them against
