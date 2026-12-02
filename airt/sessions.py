@@ -153,6 +153,21 @@ def session_clear(run_id, session=None):
         store.close()
 
 
+@op(("run_id", "name"), (), "Delete one session jar by its full name (for example captured:<name>, from session_list).")
+def session_drop(run_id, name):
+    store = Store(data_root())
+    try:
+        store.get_run(run_id)
+        f = _file(store, run_id, check_name(name))
+        if not f.is_file():
+            raise OpError(f"no session jar named '{name}' in this run (see session_list)", "not_found")
+        f.unlink()
+        store.emit(run_id, "session.cleared", {"sessions": [str(name).strip()]})
+        return {"run_id": run_id, "dropped": str(name).strip()}
+    finally:
+        store.close()
+
+
 @op(("run_id", "account"), (),
     "Sign in as a manifest account (alias) with AIRT's own browser journey and keep its in-scope cookies "
     "in the session jar `account:<alias>`, so send_request can test as that user. Credentials are resolved "

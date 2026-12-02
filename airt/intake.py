@@ -41,7 +41,7 @@ def _as_dict(v, default=None):
 @op(("project", "scope_id", "origins", "authorization_ref", "environment"),
     ("path_allow", "path_deny", "identity_providers", "accounts", "credential_profile",
      "window_start", "window_end", "budgets", "journeys_allowed", "policies", "tls_verify",
-     "active_testing", "build_source", "overwrite", "model_requests", "autonomy"),
+     "active_testing", "build_source", "overwrite", "model_requests", "autonomy", "login_hosts"),
     "Write an approved engagement manifest from intake fields. authorization_ref is required. "
     "autonomy=full (the analyst's choice, off by default) lets the model send its own payloads and run "
     "shell/pentest tools through AIRT's scope proxy after one run-level popup approval. "
@@ -50,7 +50,8 @@ def create_manifest(project, scope_id, origins, authorization_ref, environment,
                     path_allow=None, path_deny=None, identity_providers=None, accounts=None,
                     credential_profile=None, window_start=None, window_end=None, budgets=None,
                     journeys_allowed=None, policies=None, tls_verify=True, active_testing="approve",
-                    build_source="header", overwrite=False, model_requests="off", autonomy="off"):
+                    build_source="header", overwrite=False, model_requests="off", autonomy="off",
+                    login_hosts=None):
     origins = _as_list(origins)
     if not origins:
         raise OpError("origins is required (one or more https://host[:port])", "bad_input")
@@ -78,6 +79,8 @@ def create_manifest(project, scope_id, origins, authorization_ref, environment,
         "tls": {"verify": _truthy(tls_verify)},
         "active_testing": at,
     }
+    if _as_list(login_hosts, []):
+        manifest["login_hosts"] = _as_list(login_hosts, [])
     if str(model_requests).lower() in ("on", "true", "yes", "1"):
         manifest["model_requests"] = {"enabled": True, "max_requests": 200,
                                       "methods": ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH"]}
@@ -141,6 +144,7 @@ def describe_scope(scope_id, project=None):
     s = load_manifest(hits[0])
     return {"scope_id": scope_id, "project": hits[0].parent.parent.name, "origins": s.origins,
             "path_allow": s.path_allow, "path_deny": s.path_deny, "identity_providers": s.idps,
+            "login_hosts": s.login_hosts,
             "environment": s.environment, "authorization_ref": s.authorization_ref,
             "accounts": {a: (v or {}).get("role", "user") for a, v in s.accounts.items()},
             "open_target": not s.accounts, "window": [s.window[0].isoformat(), s.window[1].isoformat()] if s.window else None,

@@ -331,7 +331,8 @@ def _browser_pages(store: Store, run_id: str) -> int:
     return n
 
 
-@op(("run_id",), (), "Pending decisions and rows parked with what they need.")
+@op(("run_id",), (), "Pending decisions, rows parked with what they need, open handoffs, and sign-ins the analyst "
+    "still has to do (login_requests).")
 def waiting(run_id):
     store = Store(data_root())
     try:
@@ -347,8 +348,10 @@ def waiting(run_id):
                    "needs": r["needs"], "resume_after": r["resume_after"]}
                   for r in store.list_rows(run_id) if r["state"] in ("waiting", "interrupted") or r["needs"]]
         from .handoff import open_handoffs
+        from .login import open_login_requests
         return {"run_id": run_id, "pending_decisions": pending, "parked_rows": parked,
-                "open_handoffs": open_handoffs(store, run_id), "worker": _worker_info(store, run_id)}
+                "open_handoffs": open_handoffs(store, run_id), "login_requests": open_login_requests(store, run_id),
+                "worker": _worker_info(store, run_id)}
     finally:
         store.close()
 
@@ -858,7 +861,7 @@ def doctor():
 # They are optional so the core CLI still loads if an adapter module is absent.
 for _mod in ("airt.adapters.ops", "airt.browser.ops", "airt.intake", "airt.probe", "airt.shell", "airt.review",
              "airt.report", "airt.sessions", "airt.handoff", "airt.coverage", "airt.evidence_shot",
-             "airt.toolbelt", "airt.retest", "airt.compare"):
+             "airt.toolbelt", "airt.retest", "airt.compare", "airt.login", "airt.traffic", "airt.worker_share"):
     try:
         __import__(_mod)
     except ImportError:

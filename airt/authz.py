@@ -93,6 +93,21 @@ def _model_requests_text(scope) -> str:
     return text
 
 
+def _optin_text(scope) -> str:
+    """Opt-in capabilities of autonomous mode, each named in the popup (and so part of what is approved)."""
+    au = getattr(scope, "autonomy", None) or {}
+    if au.get("mode") != "full":
+        return ""
+    text = ""
+    if au.get("import_sessions"):
+        text += (". ALSO lets the AI model import cookies from HAR or Burp captures into session jars kept on this "
+                 "computer (it never sees the values) and then send requests as that session")
+    if au.get("share_traces"):
+        text += (". ALSO lets the AI model's parallel chat workers read each other's tool calls and results "
+                 "(secrets removed) and post notes to one another")
+    return text
+
+
 def needs_popup(scope) -> bool:
     """`auto` pre-authorizes vetted scanners only. Model-written requests and autonomous mode
     always need the popup."""
@@ -115,7 +130,8 @@ def create_authorization(store: Store, run, scope, exposure_class: str = "active
         "status": "pending", "created_at": iso(now), "scope_digest": run["manifest_digest"],
         "origins": origins, "account": account, "environment": scope.environment,
         "action_text": (f"Run active security tests ({exposure_class} scans, API collection runs, "
-                        f"payload checks) against {origins} as {account}" + _model_requests_text(scope)),
+                        f"payload checks) against {origins} as {account}" + _model_requests_text(scope)
+                        + _optin_text(scope)),
         "reason": "Active testing sends crafted traffic to the target; it needs the analyst's go-ahead once per run.",
         "effect_if_declined": "All active rows become not assessed ('active testing declined'); passive results still delivered.",
         "expires_at": iso(expires), "nonce": secrets.token_hex(16),

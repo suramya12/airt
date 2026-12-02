@@ -264,10 +264,14 @@ LIST_CAP = 200
 MAX_ITEMS_FILE = 50 * 1024 * 1024
 
 
-def import_items(store: Store, run, scope, data: bytes, source: str) -> dict:
+def import_items(store: Store, run, scope, data: bytes, source: str, session=None) -> dict:
     """Record the in-scope items of a Burp 'Save items' export as traffic evidence (one per item)."""
+    from .. import capture
     run_id = run["run_id"]
     parsed, total = parse_items_xml(data)
+    cap = capture.plan(store, run, scope, session)
+    if cap and cap["enabled"]:
+        capture.collect_items(cap, data, scope)
     listed, dropped = [], 0
     for it in parsed:
         if not it["url"] or not scope.check_url(it["url"])[0]:
@@ -296,18 +300,24 @@ def import_items(store: Store, run, scope, data: bytes, source: str) -> dict:
     over = max(0, total - len(parsed))
     store.emit(run_id, "burp.import_items", {"via": source, "items": total, "imported": len(listed),
                                              "dropped_out_of_scope": dropped, "over_cap": over})
-    return {"run_id": run_id, "adapter": "burp", "mode": "import", "items_in_file": total,
-            "imported": len(listed), "dropped_out_of_scope": dropped, "items_over_cap_ignored": over,
-            "items": listed[:LIST_CAP], "list_truncated": len(listed) > LIST_CAP,
-            "note": "imported traffic is evidence, not a verdict; build your own requests with send_request"}
+    out = {"run_id": run_id, "adapter": "burp", "mode": "import", "items_in_file": total,
+           "imported": len(listed), "dropped_out_of_scope": dropped, "items_over_cap_ignored": over,
+           "items": listed[:LIST_CAP], "list_truncated": len(listed) > LIST_CAP,
+           "note": "imported traffic is evidence, not a verdict; build your own requests with send_request"}
+    if cap:
+        out.update(capture.commit(store, run_id, cap))
+    return out
 
 
-@op(("run_id", "items_path"), (),
+@op(("run_id", "items_path"), ("session",),
     "Import a Burp 'Save items' XML (Proxy > HTTP history or Target > Site map; base64 or plain; Community "
     "can export it). In-scope items become traffic evidence (headers and bodies up to 256 KB, cookie and "
     "Authorization values withheld); out-of-scope items are dropped and counted. Returns a compact list "
-    "(evidence id, method, path, status, length, parameter names) to pick targets from.", exposure="passive")
-def burp_import_items(run_id, items_path):
+    "(evidence id, method, path, status, length, parameter names) to pick targets from. With session=<name> "
+    "(only when the manifest sets autonomy.import_sessions and the run is approved) the in-scope cookies of the "
+    "capture are kept in the host-side session jar captured:<name>; values are never shown. Otherwise the result "
+    "says session_import: disabled and why.", exposure="passive")
+def burp_import_items(run_id, items_path, session=None):
     store = Store(data_root())
     try:
         run, eng, scope = _run_scope(store, run_id)
@@ -317,7 +327,7 @@ def burp_import_items(run_id, items_path):
             raise OpError(f"items file not found: {items_path}", "bad_input")
         if p.stat().st_size > MAX_ITEMS_FILE:
             raise OpError(f"items file is larger than {MAX_ITEMS_FILE} bytes", "bad_input")
-        return import_items(store, run, scope, p.read_bytes(), "file")
+        return import_items(store, run, scope, p.read_bytes(), "file", session)
     finally:
         store.close()
 
@@ -338,14 +348,17 @@ def burp_scan(run_id, allow_fixture=False):
         store.close()
 
 
-@op(("run_id", "path"), ("row_id",),
+@op(("run_id", "path"), ("row_id", "session"),
     "Import a HAR 1.2 file exported from browser DevTools or another proxy (offline). In-scope exchanges become "
     "traffic evidence (adapter har) and join the coverage matrix with provenance traffic; out-of-scope ones are "
     "dropped and counted. Cookie, Authorization and other secret values are withheld before storing; duplicates "
     "(method, URL, request body) and malformed entries are counted. Imported exchanges are observations only: "
-    "replay them with send_request. Returns accepted, out_of_scope, duplicates, malformed, evidence_ids (first 50) "
-    "and surfaces_added.", exposure="passive")
-def import_har(run_id, path, row_id=None):
+    "replay them with send_request. With session=<name> (only when the manifest sets autonomy.import_sessions and "
+    "the run is approved) the in-scope cookies of the capture are kept in the host-side session jar "
+    "captured:<name>; values are never shown. Otherwise the result says session_import: disabled and why. "
+    "Returns accepted, out_of_scope, duplicates, malformed, evidence_ids (first 50) and surfaces_added.",
+    exposure="passive")
+def import_har(run_id, path, row_id=None, session=None):
     store = Store(data_root())
     try:
         run, eng, scope = _run_scope(store, run_id)
@@ -360,6 +373,10 @@ def import_har(run_id, path, row_id=None):
         if p == root or root in p.parents:
             raise OpError("the HAR file must not be inside the AIRT data directory", "bad_input")
         entries = har.read_har(p)["entries"]
+        from .. import capture
+        cap = capture.plan(store, run, scope, session)
+        if cap and cap["enabled"]:
+            capture.collect_har(cap, entries, scope)
         out = {"accepted": 0, "out_of_scope": 0, "duplicates": 0, "malformed": 0}
         ids, before = [], store.conn.execute("SELECT COUNT(*) FROM surface WHERE run_id=?", (run_id,)).fetchone()[0]
         for entry in entries:
@@ -396,6 +413,8 @@ def import_har(run_id, path, row_id=None):
         out = {"run_id": run_id, "adapter": "har", **out, "entries_in_file": len(entries),
                "evidence_ids": ids[:50], "surfaces_added": after - before,
                "note": "imported exchanges are observations, not verdicts; replay them with send_request"}
+        if cap:
+            out.update(capture.commit(store, run_id, cap))
         store.emit(run_id, "har.import", {"file": p.name, **{k: out[k] for k in (
             "accepted", "out_of_scope", "duplicates", "malformed", "surfaces_added")}})
         return out

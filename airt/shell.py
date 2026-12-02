@@ -23,6 +23,7 @@ from .ops import op
 from .proxy import ScopeProxy
 from .scope import load_manifest
 from .store import Store
+from .traffic import TrafficRecorder
 
 KEEP_ENV = ("SYSTEMROOT", "WINDIR", "PATH", "PATHEXT", "COMSPEC", "TEMP", "TMP", "USERPROFILE", "HOME",
             "APPDATA", "LOCALAPPDATA", "HOMEDRIVE", "HOMEPATH", "PROCESSOR_ARCHITECTURE",
@@ -156,7 +157,10 @@ def run_shell(run_id, command=None, purpose=None, timeout_s=None, row_id=None, s
         except ValueError:
             raise OpError("timeout_s must be an integer", "bad_input")
 
+        recorder = TrafficRecorder(scope, run_id)
+
         def log(kind, data):
+            recorder(kind, data)                       # allowed requests become `traffic` surfaces (best effort)
             if kind == "blocked":
                 store_ev = Store(data_root())
                 try:
@@ -181,6 +185,7 @@ def run_shell(run_id, command=None, purpose=None, timeout_s=None, row_id=None, s
                 timed_out = True
                 _kill_tree(p)
                 out, _ = p.communicate()
+        recorder.flush()
         text = redact.scrub((out or b"").decode("utf-8", "replace"))
         excerpt, truncated = _excerpt(text)
         observation = {"command": command, "shell": shell or "default", "purpose": purpose or "",

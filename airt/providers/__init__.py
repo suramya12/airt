@@ -13,6 +13,8 @@ from ..common import OpError, kit_root, load_config
 
 PRESETS = yaml.safe_load(Path(__file__).with_name("presets.yaml").read_text(encoding="utf-8"))
 _config_lock = threading.RLock()
+CHAT_KEYS = {"provider", "base_url", "model", "max_usd", "max_tokens_per_session", "max_usd_per_run",
+             "max_tokens_per_run", "workers", "max_steps_per_turn"}
 
 
 def update_section(section, values):
@@ -22,7 +24,7 @@ def update_section(section, values):
         cfg[section] = {**cfg.get(section, {}), **values}
         if "chat" in cfg:
             cfg["chat"] = {k: v for k, v in cfg["chat"].items()
-                           if k in {"provider", "base_url", "model", "max_usd", "max_tokens_per_session"}}
+                           if k in CHAT_KEYS}
         path = kit_root() / "config.yaml"
         with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
             tmp = Path(f.name)

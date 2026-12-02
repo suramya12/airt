@@ -55,6 +55,8 @@ class Scope:
         self.authorization_ref = str(data["authorization_ref"])
         self.origins = self._origins(data["origins"], "origins")
         self.idps = self._origins(data.get("identity_providers") or [], "identity_providers")
+        # Identity-provider origins the analyst authorized for browser_login only (never for testing traffic).
+        self.login_hosts = self._origins(data.get("login_hosts") or [], "login_hosts")
         self.path_allow = [str(x) for x in data["path_allow"]]
         self.path_deny = [str(x) for x in data.get("path_deny") or []]
         if not self.origins or not self.path_allow:
@@ -84,7 +86,10 @@ class Scope:
                          "shell_timeout_s": min(int(au.get("shell_timeout_s", 600)), 3600),
                          "stop_gate": _flag(au.get("stop_gate", True)),
                          "max_auto_continue": max(0, int(au.get("max_auto_continue", 30))),
-                         "tool_rate_max": max(1, int(au.get("tool_rate_max", 20)))}
+                         "tool_rate_max": max(1, int(au.get("tool_rate_max", 20))),
+                         # opt-in extras of autonomous mode: named in the approval popup, inert until approved
+                         "import_sessions": _flag(au.get("import_sessions", False)),
+                         "share_traces": _flag(au.get("share_traces", False))}
         full = self.autonomy["mode"] == "full"
         self.model_requests = {"enabled": bool(mr.get("enabled", full)),
                                "max_requests": int(mr.get("max_requests", 200)), "methods": methods}

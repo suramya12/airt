@@ -22,7 +22,7 @@ def clear() -> None:
 
 
 def contains(text) -> bool:
-    return isinstance(text, str) and any(s in text for s in _secrets)
+    return isinstance(text, str) and any(s in text for s in tuple(_secrets))    # a snapshot: workers register too
 
 
 def _scrub_str(s: str) -> str:

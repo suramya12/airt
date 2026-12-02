@@ -116,6 +116,7 @@ Manifest `projects/<p>/engagements/<scope-id>.yaml`:
 engagement_id, authorization_ref, environment, build_source (header|page|fixed)
 origins: ["https://localhost:8443"]; path_allow: ["/"]; path_deny: ["/admin"]
 identity_providers: []            # extra allowed origins for sign-in only
+login_hosts: []                   # IdP origins allowed only inside the analyst's browser_login window
 accounts: {user-a: {role: user, credential_ref: "env:AIRT_DEMO_USER_A"}}
 window: {start: ISO, end: ISO}; budgets: {max_requests, max_concurrency, max_minutes}
 journeys_allowed: [sign_in, open_account, sign_out]

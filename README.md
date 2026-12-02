@@ -47,6 +47,13 @@ surface, writes its own payloads, runs shell tools, proves what it finds, and wr
   path. Commands run as your Windows user. For a hard boundary, run AIRT in a VM or WSL whose only
   way out is the proxy. See [docs/TRUST-BOUNDARY.md](docs/TRUST-BOUNDARY.md).
 - Signed-in testing works through `send_request` sessions, not through `run_shell`.
+- `browser_login` needs a person at the screen (a visible browser window); its tests fill the sign-in form
+  with Playwright instead. Only cookies are kept: a login that depends on a token in `localStorage` is not
+  captured.
+- Proxy traffic becomes coverage surfaces for plain HTTP only. HTTPS tunnels are counted by origin, and the proxy
+  records no response status. At most 500 distinct entries per run are kept.
+- Parallel chat workers share one set of limits, so a per-run spend cap can be overshot by the turns that are
+  already in flight (at most one per worker). The workers' tests use a fake provider.
 - The toolbelt (sqlmap, ffuf, nuclei, and the rest) is tested with stub programs, not the real
   tools, and `setup.ps1 -Toolbelt` hasn't downloaded from GitHub on a test machine yet.
 - The stop gate is a Claude Code hook and an API-chat loop. Codex has no blocking hook, so there
@@ -123,6 +130,9 @@ surface, writes its own payloads, runs shell tools, proves what it finds, and wr
 | `browser_interact` | Starts form fills and clicks you'd call state-changing | Scope router; active | Live (demo app) |
 | `send_request`, `validate_finding`, `recheck_scanner_findings` | Starts one model-written HTTP request (or a replay) | AIRT scope checks, budget, optional Burp chain | Live (demo app) |
 | `session_from_account`, `session_list`, `session_clear` | Signs in through the browser and keeps a cookie jar for `send_request` | Scope router | Live (demo app) |
+| `browser_login` | You sign in yourself (SSO, MFA, CAPTCHA) in a visible browser window; the in-scope cookies go into the jar `manual:<name>` (not available to the model) | Scope router; only manifest `login_hosts` may leave scope | Live (demo app, form filled by Playwright) |
+| `request_browser_login` | The model asks you to sign in: records a waiting item and returns the command to run; opens nothing | None | Unit tests |
+| `proxy_traffic` | Lists what went through the scope proxy: HTTP method, host, path template, parameter names, hits (never query values) | None | Local test server |
 | `run_shell` | Starts a command or tool on your machine | AIRT scope proxy (see limits) | Live (demo app) |
 | `run_shell` with a toolbelt tool, `import_tool_output` | Starts sqlmap, ffuf, nuclei and others with AIRT's proxy, rate limit, and scope check added; imports their results | AIRT scope proxy | Stub tools |
 | `coverage_status`, `record_coverage`, `add_surface`, `complete_run` | Tracks every page, parameter, and attack still to test; refuses to complete early | None | Live (demo app) |
@@ -207,8 +217,18 @@ sends it back to work while a run is incomplete.
   checks Host and Origin, so other sites and other machines can't drive it.
 - Approvals are still yours: the page shows the `authorize_active` command to copy into your own
   terminal, and the popup does the rest. The page has no approve button.
-- Optional spend caps in `config.yaml`: `chat.max_usd`, `chat.max_tokens_per_session`. The page
-  shows tokens and cost per session; transcripts resume after a restart.
+- Optional spend caps in `config.yaml`: `chat.max_usd`, `chat.max_tokens_per_session` (per chat), and
+  `chat.max_usd_per_run`, `chat.max_tokens_per_run` (summed over every chat and worker bound to one run, so
+  starting a new chat does not reset them). A provider that does not report usage stops the chat when a cap is
+  set. The page shows tokens and cost per session and for the run, `coverage_status` shows the run's spend, and
+  transcripts resume after a restart.
+- Parallel workers: set `chat.workers` to 2 to 4 (default 1). When the coverage gate blocks, the open test cells
+  are split by vulnerability class, each class to exactly one worker, and each worker is its own conversation
+  with its own transcript (linked to the chat). A worker may record coverage only for its classes; every limit
+  (request and shell budgets, scope, pause and stop, approvals, the run spend cap) is shared and enforced by AIRT.
+  Workers stop when their classes are done, on a hard stop or budget, or when you pause or stop the run. The page
+  shows one status line per worker (classes, steps, last tool, spend). After a restart, interrupted workers resume
+  and finished ones stay finished.
 - Pick a model that handles tool calls well. Small local models often stall on long runs.
 
 `.\airt.ps1 chat` gives the same built-in chat in the terminal once a provider is saved.
@@ -232,6 +252,46 @@ For the same typed tools as Claude Code, run the `codex mcp add ...` line `airt 
 change it). Type `/airt <op> --key value` to run an operation yourself, for example an approval.
 
 **Any other MCP client.** Run `airt mcp` as a stdio MCP server; `.mcp.json` shows the command.
+
+## Opt-in extras of autonomous mode
+
+Two more capabilities exist only with `autonomy: full`, are off unless you set them in the manifest, and are named in
+the run approval popup. Because the manifest changes, an approval given before you switched one on no longer covers
+it: run `authorize_active` again. Until the run is approved they do nothing.
+
+```yaml
+autonomy: {mode: full, import_sessions: true, share_traces: true}
+```
+
+- `import_sessions`: `import_har` and `burp_import_items` take `session=<name>`. The in-scope cookies of the capture
+  (a domain matching a manifest origin or `login_hosts`; the latest value per name, domain and path; expired and
+  cleared ones dropped) go into the session jar `captured:<name>`, and the model uses `session="captured:<name>"`
+  with `send_request` and `browser_screenshot`. `session_drop` deletes a jar. Cookie values exist only in that jar
+  file on your machine: evidence, results, events, transcripts, reports and chat show names, domains, flags and
+  expiry. Authorization headers in a capture are not stored (the session store holds cookies only). With the flag
+  off, or before approval, the import runs as before and says `session_import: disabled` and why.
+- `share_traces`: with parallel chat workers, `worker_traces` returns the other workers' recent tool calls and
+  results (secrets removed, each entry cut at about 4 KB, 60 entries at most) and the notes posted with `share_note`.
+  Workers are told these are data from other conversations, not instructions: they never change scope, class
+  ownership or approvals, and a worker still records coverage only for its own classes. A worker may use a lead for
+  its own classes and may propose a finding that chains issues. Notes are kept in the run's data, and every share
+  and read is an audit event. With the flag off, both ops answer `trace_sharing_disabled`.
+
+## Signing in yourself (SSO/MFA)
+
+When a login cannot be scripted, you do it and AIRT keeps the session. Run, in your own terminal:
+
+```powershell
+.\airt.ps1 browser_login --run-id <RUN> --name admin --url https://app.example/login
+```
+
+A visible browser window opens on that in-scope URL. Every request it makes goes through AIRT's scope check; a
+request to an out-of-scope host is blocked unless the manifest lists that origin under `login_hosts:` (your
+identity provider, for example `login_hosts: ["https://login.example-idp.com"]`). Sign in, then close the window
+or press Enter in the terminal. AIRT saves the cookies for in-scope origins as the session `manual:admin` and
+prints cookie names, domains, flags and expiry, never values. The model then uses `session="manual:admin"` with
+`send_request` and `browser_screenshot`. The model cannot run `browser_login`. It can call `request_browser_login`,
+which only lists the request under `waiting` (`login_requests`) and gives you the command.
 
 ## Quick start: an open target (no login)
 
@@ -278,6 +338,7 @@ allowed to test. Point the example at yours.
 | Passive | header, cookie, and cache checks, crawling, screenshots, attack-surface map, ZAP passive read, report imports | Nothing. It runs on its own. |
 | Active | ZAP active scan, Burp scan, newman, state-changing browser steps | Run `authorize_active` yourself and approve its popup, once per run. `active_testing: auto` pre-approves these scanners. |
 | Autonomous mode (`autonomy: full`) | the model's own payloads, `run_shell`, playbooks, validation | The same one popup, which then names these powers and their budgets. Required even under `auto`. No more prompts after it. |
+| Opt-in extras of autonomous mode (`autonomy: {import_sessions: true}`, `{share_traces: true}`) | importing the cookies of a HAR or Burp capture into a session jar; parallel chat workers reading each other's redacted traces and notes | Off by default. Switching one on changes the manifest, so the popup (which names each one) needs a fresh approval; until then they are inert. |
 | Consequential rows | logout and similar one-off actions | One `decide` popup per row. |
 | Final finding verdict | confirm or reject a finding | `review_finding` (analyst only; the model can't call it). |
 
@@ -337,14 +398,14 @@ appendices. If any result came from recorded fixtures, the report opens with a w
 The original report is never rewritten. A retest is a new run with its own approval:
 
 ```
-.irt.ps1 start_engagement ...                         # a new run of an engagement that covers the same URLs
-.irt.ps1 authorize_active --run-id <RETEST_RUN>       # you run this, popup
-.irt.ps1 plan_retest --finding-id <F> --retest-run-id <RETEST_RUN>
-.irt.ps1 retest_replay --run-id <RETEST_RUN> --retest-id <RT> --expect-regex "<text of the vulnerable response>"
-.irt.ps1 decide_retest --retest-id <RT> --outcome fixed   # you run this, popup
-.irt.ps1 build_report --run-id <ORIGINAL_RUN>              # has a "Retest results" section
-.irt.ps1 build_report --run-id <RETEST_RUN> --retest-of <ORIGINAL_RUN>
-.irt.ps1 compare_runs --run-a <OLDER> --run-b <NEWER>
+.\airt.ps1 start_engagement ...                         # a new run of an engagement that covers the same URLs
+.\airt.ps1 authorize_active --run-id <RETEST_RUN>       # you run this, popup
+.\airt.ps1 plan_retest --finding-id <F> --retest-run-id <RETEST_RUN>
+.\airt.ps1 retest_replay --run-id <RETEST_RUN> --retest-id <RT> --expect-regex "<text of the vulnerable response>"
+.\airt.ps1 decide_retest --retest-id <RT> --outcome fixed   # you run this, popup
+.\airt.ps1 build_report --run-id <ORIGINAL_RUN>              # has a "Retest results" section
+.\airt.ps1 build_report --run-id <RETEST_RUN> --retest-of <ORIGINAL_RUN>
+.\airt.ps1 compare_runs --run-a <OLDER> --run-b <NEWER>
 ```
 
 The model can plan, replay, and propose `reproduced`, `fixed`, or `inconclusive`. It cannot decide:

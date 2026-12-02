@@ -1,6 +1,6 @@
 # AIRT build status
 
-Updated 2026-12-02. v0.9.0. Resume work from "Next" below.
+Updated 2026-12-03. v0.10.0. Resume work from "Next" below.
 
 Tested on: Windows 11 Home (build 26300), Python 3.12.10, Playwright 1.49.1 (Chromium 1148),
 Codex CLI 0.172.0. macOS and Linux: launchers and setup.sh written, **untested**.
@@ -69,6 +69,12 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 | Evidence integrity: tampered JSON/PNG evidence and a stale export copy caught by `get_evidence`, `verify_evidence`, `build_report` (html/md/json/docx) | live (demo app) | tests/test_p6_evidence.py |
 | HAR 1.2 import: scope, duplicates, malformed entries, size caps; no cookie/Authorization/token value in any data byte | live (demo app, synthetic HAR) | tests/test_p6_evidence.py |
 | Offline reference lookup (CWE, WSTG, ATT&CK) by ID and keyword; report References row falls back to the CWE name | unit | tests/test_p6_evidence.py |
+| Per-run chat spend cap (`max_usd_per_run`, `max_tokens_per_run`) summed over chats and workers, restart, unknown usage fails closed, shown in `coverage_status` | fake provider server | tests/test_p8_scale.py |
+| `browser_login` (human-only, hidden from the model): out-of-scope requests aborted except `login_hosts`, in-scope cookies into `manual:<name>`, no value in any output, log, evidence or file; `request_browser_login` waiting item. The human step is simulated by filling the form with Playwright | live (demo app, Chromium) | tests/test_p8_scale.py |
+| Proxy traffic as `traffic` surfaces: query names become cells, values never stored, dedupe and 500-entry cap, CONNECT counted by origin, `proxy_traffic` | live (local HTTP test server) / unit | tests/test_p8_scale.py |
+| Parallel chat workers (2 to 4): disjoint classes, foreign `record_coverage` refused, concurrent ops without database errors, pause stops all, interrupted workers resume | fake provider server | tests/test_p8_scale.py |
+| Opt-in flags `import_sessions` / `share_traces`: change the digest and the popup text, inert before approval and when off; captured jar from HAR and Burp items (scope and domain filter, latest value wins, expired dropped), no cookie value in any file outside the session store, jar used by `send_request`, `session_drop` | live (local HTTP test server) | tests/test_p8b_optin.py |
+| `worker_traces` / `share_note`: other workers' calls redacted and capped, `since` / `worker` / `limit`, notes visible to all workers, audit events, `trace_sharing_disabled`; two fake workers exchange leads and ownership still holds | fake provider server | tests/test_p8b_optin.py |
 | Route provenance (`source` / `traffic` / both) with old-DB migration; `retest` field on findings | live (demo app) / unit | tests/test_p6_evidence.py |
 
 ## Honest limitations
@@ -97,8 +103,8 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 
 ## Next (in order)
 
-0. ARTEX-inspired roadmap (0.8 evidence integrity + HAR intake: done, 0.9 retest history: done, 0.10 parallel workers +
-   live browser takeover, 1.0 sealed shell runner), pending analyst approval. First live run of the built-in chat
+0. ARTEX-inspired roadmap (0.8 evidence integrity + HAR intake: done, 0.9 retest history: done, 0.10 run budgets, analyst browser sign-in,
+   proxy traffic, parallel chat workers: done, 1.0 sealed shell runner), pending analyst approval. First live run of the built-in chat
    with a paid provider.
 
 1. Live adapter runs: one real ZAP passive+active, one Burp scan, one newman collection, each

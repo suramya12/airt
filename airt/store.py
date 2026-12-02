@@ -87,6 +87,12 @@ CREATE TABLE IF NOT EXISTS coverage(
   run_id TEXT NOT NULL, surface_id TEXT NOT NULL, param TEXT NOT NULL, vuln_class TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'open', evidence_ids TEXT NOT NULL DEFAULT '[]', finding_id TEXT, note TEXT,
   updated_at TEXT, PRIMARY KEY(run_id, surface_id, param, vuln_class));
+CREATE TABLE IF NOT EXISTS proxy_traffic(
+  run_id TEXT NOT NULL, kind TEXT NOT NULL, method TEXT NOT NULL, host TEXT NOT NULL, path_template TEXT NOT NULL,
+  url TEXT, params TEXT NOT NULL DEFAULT '[]', surface_id TEXT, hits INTEGER NOT NULL DEFAULT 0,
+  first_seen TEXT, last_seen TEXT, PRIMARY KEY(run_id, kind, method, host, path_template));
+CREATE TABLE IF NOT EXISTS worker_notes(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL, ts TEXT NOT NULL, author TEXT NOT NULL, text TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS finding_instances(
   id TEXT PRIMARY KEY, finding_id TEXT NOT NULL, method TEXT, url TEXT, param TEXT,
   evidence_ids TEXT NOT NULL DEFAULT '[]', validation_evidence TEXT NOT NULL DEFAULT '[]',

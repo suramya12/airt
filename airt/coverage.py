@@ -474,8 +474,9 @@ def status_data(store: Store, run_id: str, limit: int = 30) -> dict:
     "What is left to test: cells (surface x parameter x vulnerability class) by status and class, pages still "
     "to crawl (frontier), checklist rows still model_testing, findings missing report fields or screenshots, "
     "findings whose class still has open cells, `next` (the next `limit` open cells grouped by surface, "
-    "default 30, with the playbook to follow), `hard_stop` (why testing cannot continue, or null) and "
-    "`complete` (true only when nothing is left). Never end your turn while complete is false unless "
+    "default 30, with the playbook to follow), `hard_stop` (why testing cannot continue, or null), "
+    "`chat_spend` (the built-in chat's tokens and USD spent on this run against its per-run caps, when it has "
+    "any) and `complete` (true only when nothing is left). Never end your turn while complete is false unless "
     "hard_stop is set.")
 def coverage_status(run_id, limit=30):
     store = Store(data_root())
@@ -488,6 +489,13 @@ def coverage_status(run_id, limit=30):
         out["note"] = ("complete: call build_report" if out["complete"] else
                        "hard stop: say which and what the analyst can change" if out["hard_stop"] else
                        "keep testing: take `next`, send_request with test_class/test_param, then record_coverage")
+        try:                         # the built-in chat's model spend for this run (all chats and workers)
+            from . import review_chat
+            spend = review_chat.run_spend_view(run_id)
+            if spend:
+                out["chat_spend"] = spend
+        except Exception:
+            pass
         return out
     finally:
         store.close()

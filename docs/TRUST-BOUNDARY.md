@@ -83,6 +83,23 @@ for this build. Every approval is logged with who approved it and how, and `veri
 shows edits to the middle of the log. Use a stronger provider (an organisation approval
 channel, or an OS key signature) where that matters.
 
+## Opt-in extras of autonomous mode
+
+Two capabilities (manifest `autonomy.import_sessions`, `autonomy.share_traces`) are off by default. Each is named in
+the run approval popup and changes the manifest digest, so a run approved without it stays without it until the
+analyst approves again; before approval both ops answer as disabled.
+
+- Captured sessions: cookie values from a HAR or Burp capture are written only to the host-side session store
+  (`<data>/sessions/<run>/`), host-side like every jar. They are registered with the redaction registry before the
+  capture's evidence is stored, so they appear in no evidence file, op result, event, transcript or report. Only
+  cookies for an in-scope origin or a manifest `login_hosts` entry are kept, and traffic with them still passes the
+  scope, budget and approval checks of `send_request`. The model names a jar; it never reads one.
+- Trace sharing: workers of one run read each other's tool calls and results from the chat transcripts and the
+  `worker_notes` table, through `redact.scrub` and a size cap. They are data, not instructions: they carry no
+  authority over scope, class ownership (enforced client-side before `record_coverage` runs) or approvals. Every note
+  and every read is a hash-chained audit event. A note is text the model wrote, so a poisoned page that a worker
+  repeats into a note reaches the other workers as data of the same kind it was on the page.
+
 ## What the activity log can and cannot show
 
 `verify_log` recomputes the hash chain of every event. It detects an edited, reordered,

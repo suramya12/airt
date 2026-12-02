@@ -13,7 +13,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from .. import bridge, redact, review_chat as chat
+from .. import bridge, chat_workers, redact, review_chat as chat
 from ..common import OpError, data_root, load_config
 from ..providers import PRESETS, _backend, remove_key, save_settings
 from ..providers.client import Provider
@@ -39,7 +39,8 @@ def _hash(text):
 
 def _public_settings():
     cfg = load_config().get("chat") or {}
-    return {k: cfg[k] for k in ("provider", "base_url", "model", "max_usd", "max_tokens_per_session") if k in cfg}
+    return {k: cfg[k] for k in ("provider", "base_url", "model", "max_usd", "max_tokens_per_session",
+                                "max_usd_per_run", "max_tokens_per_run", "workers") if k in cfg}
 
 
 def png(chat_id, evidence_id):
@@ -149,6 +150,12 @@ class Handler(BaseHTTPRequestHandler):
                 if len(parts) == 3 and parts[1] == "sessions":
                     with self.server.lock:
                         self.respond(200, chat.transcript(parts[2]))
+                    return
+                if len(parts) == 3 and parts[1] == "spend":
+                    with self.server.lock:
+                        run_id = chat.transcript(parts[2])[0]["run_id"]
+                        self.respond(200, {"spend": chat.run_spend_view(run_id),
+                                           "workers": chat_workers.workers_view(parts[2])})
                     return
                 if len(parts) == 4 and parts[1] == "evidence":
                     self.respond(200, png(parts[2], parts[3]), "image/png")
