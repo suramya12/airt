@@ -1,0 +1,799 @@
+"""Coverage engine: what the application accepts (surface), what is still to crawl (frontier), and the
+test matrix (coverage cells = surface x parameter x vulnerability class), plus the stop gate that keeps
+the model working until the matrix is closed.
+
+Surface and frontier fill themselves from the browser crawl, the attack-surface reader, tool imports and
+every send_request; cells are created from the rules in catalog/coverage-rules.yaml. The model closes
+cells with `record_coverage` (which demands real evidence), and `coverage_status` says what is left.
+Nothing here sends traffic: URLs are scope-checked before they are stored.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import secrets
+import sys
+from datetime import datetime, timedelta, timezone
+from functools import lru_cache
+from pathlib import Path
+from urllib.parse import parse_qsl, urlencode, urlsplit
+
+import yaml
+
+from . import findings, redact
+from .common import OpError, data_root, now_iso
+from .ops import op
+from .scope import load_manifest
+from .store import Store
+
+CATALOG = Path(__file__).resolve().parent / "catalog"
+STATUSES = ("open", "tested_clean", "vulnerable", "not_applicable", "blocked")
+VARIANT_CAP = 25
+MAX_CELLS = 200
+REFUSALS = ("out_of_scope", "budget", "method_blocked", "header_blocked", "run_not_active", "out_of_window",
+            "active_not_authorized", "secret_in_request", "blocked", "refused", "model_requests_disabled")
+GATE_MAX_BLOCKS = 3
+ACTIVE_WITHIN = timedelta(hours=12)
+SKIP_HINTS = ("submit", "button", "image", "reset")
+
+
+# ------------------------------------------------------------------ rules and URL helpers
+@lru_cache(maxsize=1)
+def rules() -> dict:
+    return yaml.safe_load((CATALOG / "coverage-rules.yaml").read_text(encoding="utf-8")) or {}
+
+
+def class_order() -> list[str]:
+    return list(rules().get("classes") or [])
+
+
+def playbook_name(vuln_class: str) -> str | None:
+    return (rules().get("playbooks") or {}).get(vuln_class)
+
+
+_UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+_HEX = re.compile(r"[0-9a-fA-F]{16,}")
+
+
+def path_template(path: str) -> str:
+    """Numeric, UUID and long hex path segments become {id}; ;jsessionid style suffixes are dropped."""
+    segs = []
+    for s in (path or "/").split("/"):
+        s = s.split(";", 1)[0]
+        segs.append("{id}" if s and (s.isdigit() or _UUID.fullmatch(s) or _HEX.fullmatch(s)) else s)
+    return "/".join(segs) or "/"
+
+
+def _hint(value: str) -> str:
+    return "numeric" if re.fullmatch(r"\d{1,18}", value or "") else "text"
+
+
+def normalize_url(url: str) -> str:
+    """scheme://host/path?query with parameters sorted, fragment dropped, registered secrets scrubbed."""
+    p = urlsplit(str(url).strip())
+    q = urlencode(sorted(parse_qsl(p.query, keep_blank_values=True)))
+    return redact.scrub(f"{p.scheme.lower()}://{p.netloc.lower()}{p.path or '/'}" + (f"?{q}" if q else ""))
+
+
+def blank_query(url: str) -> str:
+    """The URL with every query value emptied (names kept): safe to show as an example."""
+    p = urlsplit(str(url).strip())
+    q = urlencode([(k, "") for k, _ in parse_qsl(p.query, keep_blank_values=True)])
+    return redact.scrub(f"{p.scheme.lower()}://{p.netloc.lower()}{p.path or '/'}" + (f"?{q}" if q else ""))
+
+
+def _variant_key(url: str) -> tuple[str, tuple]:
+    p = urlsplit(url)
+    return p.netloc + p.path, tuple(sorted({k for k, _ in parse_qsl(p.query, keep_blank_values=True)}))
+
+
+def query_params(url: str) -> list[dict]:
+    return [{"name": redact.scrub(k)[:80], "location": "query", "type_hint": _hint(v)}
+            for k, v in parse_qsl(urlsplit(str(url)).query, keep_blank_values=True)[:60]]
+
+
+def _clean_params(params) -> list[dict]:
+    """Accept [{name, location, type_hint}] or a list of names; drop junk."""
+    out = []
+    for p in params or []:
+        if isinstance(p, str):
+            p = {"name": p}
+        if not isinstance(p, dict) or not str(p.get("name") or "").strip():
+            continue
+        loc = str(p.get("location") or "query").lower()
+        out.append({"name": redact.scrub(str(p["name"]).strip())[:80],
+                    "location": loc if loc in ("query", "body", "path", "json", "header") else "query",
+                    "type_hint": str(p.get("type_hint") or "text").lower()[:20]})
+    return out[:100]
+
+
+def _merge_params(old: list, new: list) -> list:
+    idx = {(p["name"], p["location"]): dict(p) for p in old}
+    for p in new:
+        k = (p["name"], p["location"])
+        if k not in idx:
+            idx[k] = dict(p)
+        elif idx[k].get("type_hint") in (None, "", "text") and p.get("type_hint") not in (None, "", "text"):
+            idx[k]["type_hint"] = p["type_hint"]
+    return list(idx.values())[:100]
+
+
+# ------------------------------------------------------------------ cells from rules
+def cells_for(method: str, template: str, params: list[dict]) -> list[tuple[str, str]]:
+    R, m, cells = rules(), method.upper(), []
+    for p in params:
+        n, low, loc, hint = p["name"], p["name"].lower(), p["location"], p.get("type_hint") or "text"
+        if loc == "header" or hint in SKIP_HINTS or hint == "file":
+            continue
+        cells += [(n, c) for c in R.get("every_param", [])]
+        if loc == "body" and m in ("POST", "PUT", "PATCH"):
+            cells += [(n, c) for c in R.get("form_body_param", [])]
+        if low in R.get("idor_names", []) or hint == "numeric":
+            cells += [(n, c) for c in R.get("idor_cells", [])]
+        if low in R.get("url_names", []):
+            cells += [(n, c) for c in R.get("url_cells", [])]
+        if low in R.get("file_names", []):
+            cells += [(n, c) for c in R.get("file_cells", [])]
+    if m in R.get("state_changing_methods", []):
+        cells += [("*", c) for c in R.get("state_changing_cells", [])]
+    if any(p.get("type_hint") == "password" for p in params) or re.search(R.get("login_path_pattern", "$^"), template):
+        cells += [("*", c) for c in R.get("auth_cells", [])]
+    if any(p.get("type_hint") == "file" for p in params):
+        cells += [("*", c) for c in R.get("file_input_cells", [])]
+    cells += [("*", c) for c in R.get("every_surface_cells", [])]
+    return list(dict.fromkeys(cells))
+
+
+def ensure_cells(store: Store, run_id: str, sid: str, method: str, template: str, params: list[dict]) -> int:
+    before = store.conn.total_changes
+    ts = now_iso()
+    for param, cls in cells_for(method, template, params):
+        store.conn.execute("INSERT OR IGNORE INTO coverage(run_id,surface_id,param,vuln_class,status,evidence_ids,"
+                           "updated_at) VALUES (?,?,?,?,'open','[]',?)", (run_id, sid, param, cls, ts))
+    return store.conn.total_changes - before
+
+
+# ------------------------------------------------------------------ surface
+def register_surface(store: Store, scope, run_id: str, method: str, url: str, params=(), source: str = "crawl",
+                     page_evidence_id: str | None = None, example: str | None = None) -> tuple[str | None, int]:
+    """Add (or merge into) the surface entry for METHOD + path template. Out-of-scope URLs are dropped.
+    Returns (surface_id or None, new cells)."""
+    ok, _ = scope.check_url(url)
+    if not ok:
+        return None, 0
+    method = str(method or "GET").upper().strip()[:10]
+    sp = urlsplit(url)
+    template = path_template(sp.path or "/")
+    plist = _merge_params([], _clean_params(list(params)) + query_params(url))
+    if "{id}" in template and not any(p["location"] == "path" for p in plist):
+        plist.append({"name": "{id}", "location": "path", "type_hint": "numeric"})
+    ex = example if example is not None else normalize_url(url)
+    with store.tx():
+        r = store.conn.execute("SELECT * FROM surface WHERE run_id=? AND method=? AND path_template=?",
+                               (run_id, method, template)).fetchone()
+        if r:
+            sid = r["id"]
+            merged = _merge_params(json.loads(r["params"] or "[]"), plist)
+            store.conn.execute("UPDATE surface SET params=?, example_url=COALESCE(example_url, ?), "
+                               "page_evidence_id=COALESCE(page_evidence_id, ?) WHERE run_id=? AND id=?",
+                               (json.dumps(merged), ex, page_evidence_id, run_id, sid))
+        else:
+            sid, merged = "S-" + secrets.token_hex(4), plist
+            store.conn.execute(
+                "INSERT INTO surface(run_id,id,method,path_template,params,source,page_evidence_id,first_seen,"
+                "example_url) VALUES (?,?,?,?,?,?,?,?,?)",
+                (run_id, sid, method, template, json.dumps(merged), source, page_evidence_id, now_iso(), ex))
+        new = ensure_cells(store, run_id, sid, method, template, merged)
+    return sid, new
+
+
+def surface_view(r) -> dict:
+    return {"surface_id": r["id"], "method": r["method"], "path_template": r["path_template"],
+            "params": json.loads(r["params"] or "[]"), "source": r["source"], "example_url": r["example_url"]}
+
+
+def _body_params(body) -> list[dict]:
+    if body in (None, ""):
+        return []
+    text = str(body)
+    try:
+        doc = json.loads(text)
+        if isinstance(doc, dict):
+            return [{"name": redact.scrub(str(k))[:80], "location": "json",
+                     "type_hint": "numeric" if isinstance(v, (int, float)) and not isinstance(v, bool) else "text"}
+                    for k, v in list(doc.items())[:60]]
+    except ValueError:
+        pass
+    return [{"name": redact.scrub(k)[:80], "location": "body", "type_hint": _hint(v)}
+            for k, v in parse_qsl(text, keep_blank_values=True)[:60]]
+
+
+def note_request(store: Store, scope, run_id: str, method: str, url: str, body, evidence_id: str,
+                 test_class: str | None = None, test_param: str | None = None) -> dict:
+    """Called after every send_request: the URL joins the surface; test_class/test_param attach the
+    request's evidence to that cell (the status stays open until record_coverage)."""
+    params = query_params(url) + _body_params(body)
+    cls = str(test_class).strip() if test_class not in (None, "") else None
+    if cls and cls not in class_order():
+        raise OpError(f"test_class must be one of {class_order()}", "bad_input")
+    tp = str(test_param).strip() if test_param not in (None, "") else None
+    if tp and tp != "*" and not any(p["name"] == tp for p in params):
+        params.append({"name": redact.scrub(tp)[:80], "location": "query" if method.upper() in ("GET", "HEAD", "DELETE")
+                       else "body", "type_hint": "text"})
+    sid, new = register_surface(store, scope, run_id, method, url, params, "send_request",
+                                example=blank_query(url))
+    out = {"surface_id": sid, "new_cells": new}
+    if sid and cls:
+        cell_param = tp or "*"
+        with store.tx():
+            store.conn.execute("INSERT OR IGNORE INTO coverage(run_id,surface_id,param,vuln_class,status,"
+                               "evidence_ids,updated_at) VALUES (?,?,?,?,'open','[]',?)",
+                               (run_id, sid, cell_param, cls, now_iso()))
+            r = store.conn.execute("SELECT evidence_ids FROM coverage WHERE run_id=? AND surface_id=? AND param=? "
+                                   "AND vuln_class=?", (run_id, sid, cell_param, cls)).fetchone()
+            ev = json.loads(r["evidence_ids"] or "[]")
+            if evidence_id not in ev:
+                store.conn.execute("UPDATE coverage SET evidence_ids=?, updated_at=? WHERE run_id=? AND surface_id=? "
+                                   "AND param=? AND vuln_class=?",
+                                   (json.dumps(ev + [evidence_id]), now_iso(), run_id, sid, cell_param, cls))
+        out["cell"] = {"param": cell_param, "vuln_class": cls, "status": "open",
+                       "note": "evidence attached; call record_coverage to close the cell"}
+    return out
+
+
+# ------------------------------------------------------------------ frontier
+def frontier_add(store: Store, scope, run_id: str, url: str, depth: int = 0, unsafe: bool = False) -> str:
+    """added | duplicate | variant_cap | state_changing | offsite. Only in-scope URLs are ever stored."""
+    if not scope.check_url(url)[0]:
+        return "offsite"
+    key = normalize_url(url)
+    with store.tx():
+        if store.conn.execute("SELECT 1 FROM frontier WHERE run_id=? AND url=?", (run_id, key)).fetchone():
+            return "duplicate"
+        if unsafe:
+            store.conn.execute("INSERT INTO frontier(run_id,url,depth,status,reason) VALUES (?,?,?,'skipped',"
+                               "'state_changing')", (run_id, key, depth))
+            return "state_changing"
+        vk, p = _variant_key(key), urlsplit(key)
+        if p.query:
+            like = (p.scheme + "://" + p.netloc + p.path).replace("\\", "\\\\").replace("%", "\\%") \
+                .replace("_", "\\_") + "?%"
+            same = sum(1 for r in store.conn.execute("SELECT url FROM frontier WHERE run_id=? AND url LIKE ? "
+                                                     "ESCAPE '\\'", (run_id, like)) if _variant_key(r["url"]) == vk)
+            if same >= VARIANT_CAP:
+                store.conn.execute("INSERT INTO frontier(run_id,url,depth,status,reason) VALUES (?,?,?,'skipped',"
+                                   "'variant_cap')", (run_id, key, depth))
+                return "variant_cap"
+        store.conn.execute("INSERT INTO frontier(run_id,url,depth,status) VALUES (?,?,?,'queued')",
+                           (run_id, key, depth))
+    return "added"
+
+
+def frontier_next(store: Store, run_id: str) -> dict | None:
+    r = store.conn.execute("SELECT url,depth FROM frontier WHERE run_id=? AND status='queued' "
+                           "ORDER BY depth, rowid LIMIT 1", (run_id,)).fetchone()
+    return dict(r) if r else None
+
+
+def frontier_mark(store: Store, run_id: str, url: str, status: str, reason: str | None = None) -> None:
+    with store.tx():
+        store.conn.execute("UPDATE frontier SET status=?, reason=? WHERE run_id=? AND url=?",
+                           (status, reason, run_id, normalize_url(url)))
+
+
+def frontier_counts(store: Store, run_id: str) -> dict:
+    by = {r["status"]: r["n"] for r in store.conn.execute(
+        "SELECT status, COUNT(*) n FROM frontier WHERE run_id=? GROUP BY status", (run_id,))}
+    why = {r["reason"]: r["n"] for r in store.conn.execute(
+        "SELECT reason, COUNT(*) n FROM frontier WHERE run_id=? AND status='skipped' GROUP BY reason", (run_id,))}
+    return {"queued": by.get("queued", 0), "visited": by.get("visited", 0), "skipped": by.get("skipped", 0),
+            "skipped_by_reason": why}
+
+
+def add_urls(store: Store, scope, run_id: str, items, source: str) -> dict:
+    """Tool results (ZAP spider, Burp items): [(method, url)] join surface and frontier. Out of scope is dropped."""
+    n_surface = n_frontier = 0
+    for method, url in items:
+        try:
+            sid, _ = register_surface(store, scope, run_id, method, url, (), source)
+            n_surface += bool(sid)
+            if sid and str(method).upper() == "GET":
+                n_frontier += frontier_add(store, scope, run_id, url, 1) == "added"
+        except Exception:               # bookkeeping must never break the tool op
+            continue
+    return {"surfaces": n_surface, "frontier_added": n_frontier}
+
+
+# ------------------------------------------------------------------ status
+def _run_scope(store: Store, run_id: str):
+    run = store.get_run(run_id)
+    return run, load_manifest(store.get_engagement(run["engagement_id"])["manifest_path"])
+
+
+def shell_warning(store: Store, run, scope) -> str | None:
+    """Shell budget used up: a warning only (send_request still works), never a hard stop."""
+    if not scope.autonomous:
+        return None
+    used = store.conn.execute("SELECT COUNT(*) FROM events WHERE run_id=? AND type='shell.run'",
+                              (run["run_id"],)).fetchone()[0]
+    if used >= scope.autonomy["max_shell_commands"]:
+        return (f"shell command budget exhausted ({used}/{scope.autonomy['max_shell_commands']}): run_shell and "
+                "the toolbelt are unavailable; keep testing with send_request, or ask the analyst to raise "
+                "autonomy.max_shell_commands")
+    return None
+
+
+def hard_stop(store: Store, run, scope) -> str | None:
+    from . import authz
+    if run["status"] in ("paused", "stopping", "stopped"):
+        return f"run is {run['status']}"
+    ok, why = scope.check_window()
+    if not ok:
+        return why
+    mr = scope.model_requests
+    sent = store.conn.execute("SELECT COUNT(*) FROM events WHERE run_id=? AND type='probe.sent'",
+                              (run["run_id"],)).fetchone()[0]
+    if mr.get("enabled") and sent >= mr["max_requests"]:
+        return f"model request budget exhausted ({sent}/{mr['max_requests']})"
+    mx = scope.budgets.get("max_requests")
+    if mx is not None and run["requests_used"] >= int(mx):
+        return f"run request budget exhausted ({run['requests_used']}/{mx})"
+    ok, why, _ = authz.is_authorized(store, run, "active")
+    if not ok and authz.needs_popup(scope):
+        return f"authorization {why}"
+    return None
+
+
+def wstg_id(row: dict) -> str | None:
+    for v in list((row.get("fields") or {}).values()) + [row.get("title") or ""]:
+        m = re.search(r"WSTG-[A-Z]{3,4}-\d{2}", str(v))
+        if m:
+            return m.group(0)
+    return None
+
+
+def class_for_wstg(wid: str | None) -> str | None:
+    if not wid:
+        return None
+    table = rules().get("wstg") or {}
+    if wid in table:
+        return table[wid]
+    for k, v in table.items():
+        if k.endswith("*") and wid.startswith(k[:-1]):
+            return v
+    return None
+
+
+def class_for_cwe(cwe) -> str | None:
+    return (rules().get("cwe_class") or {}).get(findings._norm_cwe(cwe))
+
+
+def _class_stats(store: Store, run_id: str) -> dict:
+    by_class: dict = {}
+    for r in store.conn.execute("SELECT vuln_class, status, COUNT(*) n FROM coverage WHERE run_id=? "
+                                "GROUP BY vuln_class, status", (run_id,)):
+        by_class.setdefault(r["vuln_class"], {})[r["status"]] = r["n"]
+    return by_class
+
+
+def status_data(store: Store, run_id: str, limit: int = 30) -> dict:
+    run, scope = _run_scope(store, run_id)
+    totals = {s: 0 for s in STATUSES}
+    for r in store.conn.execute("SELECT status, COUNT(*) n FROM coverage WHERE run_id=? GROUP BY status", (run_id,)):
+        totals[r["status"]] = r["n"]
+    by_class = _class_stats(store, run_id)
+    surfaces = store.conn.execute("SELECT COUNT(*) FROM surface WHERE run_id=?", (run_id,)).fetchone()[0]
+    fr = frontier_counts(store, run_id)
+    rows = store.list_rows(run_id)
+    mt = [r for r in rows if r["state"] == "model_testing"]
+    no_class = [r["row_id"] for r in mt if not class_for_wstg(wstg_id(r))]
+    incomplete, unvalidated, open_class = [], [], []
+    for f in findings.list_findings(store, run_id):
+        st = f.get("review_status") or "proposed"
+        if st in ("duplicate", "false_positive", "model_false_positive"):
+            continue
+        if st in ("validated", "confirmed"):
+            miss = findings.missing_report_fields(f)
+            if miss:
+                incomplete.append({"finding_id": f["id"], "title": f["title"], "missing": miss})
+        elif f.get("source_kind") == "model":
+            unvalidated.append(f["id"])
+        cls = class_for_cwe(f["cwe"])
+        if cls and by_class.get(cls, {}).get("open"):
+            open_class.append({"finding_id": f["id"], "vuln_class": cls, "open_cells": by_class[cls]["open"]})
+    order = {c: i for i, c in enumerate(class_order())}
+    nxt, left, surf_by_id = [], max(1, min(int(limit), 200)), {}
+    q = ("SELECT c.*, s.method, s.path_template, s.example_url, s.first_seen FROM coverage c JOIN surface s "
+         "ON s.run_id=c.run_id AND s.id=c.surface_id WHERE c.run_id=? AND c.status='open'")
+    for r in sorted(store.conn.execute(q, (run_id,)), key=lambda r: (r["first_seen"] or "", r["surface_id"],
+                                                                      order.get(r["vuln_class"], 99), r["param"])):
+        if left <= 0:
+            break
+        left -= 1
+        g = surf_by_id.get(r["surface_id"])
+        if g is None:
+            g = surf_by_id[r["surface_id"]] = {"surface_id": r["surface_id"], "method": r["method"],
+                                               "path_template": r["path_template"], "example_url": r["example_url"],
+                                               "cells": []}
+            nxt.append(g)
+        g["cells"].append({"param": r["param"], "vuln_class": r["vuln_class"],
+                           "playbook": playbook_name(r["vuln_class"]),
+                           "evidence_attached": len(json.loads(r["evidence_ids"] or "[]"))})
+    stop = hard_stop(store, run, scope)
+    reasons = []
+    if totals["open"]:
+        reasons.append(f"{totals['open']} open test cells")
+    if fr["queued"]:
+        reasons.append(f"{fr['queued']} pages not crawled")
+    if mt:
+        reasons.append(f"{len(mt)} checklist rows untested")
+    if incomplete:
+        reasons.append(f"{len(incomplete)} findings missing report fields or screenshots")
+    return {"run_id": run_id, "run_status": run["status"], "complete": not reasons, "incomplete_because": reasons,
+            "hard_stop": stop, "warnings": [w for w in [shell_warning(store, run, scope)] if w],
+            "surfaces": surfaces,
+            "cells": {"total": sum(totals.values()), "by_status": totals, "by_class": by_class},
+            "frontier": fr,
+            "rows": {"model_testing": len(mt), "model_testing_without_class": len(no_class),
+                     "model_testing_without_class_ids": no_class[:30]},
+            "findings_missing_report_fields": incomplete, "findings_unvalidated": unvalidated,
+            "findings_with_open_class_cells": open_class, "next": nxt}
+
+
+@op(("run_id",), ("limit",),
+    "What is left to test: cells (surface x parameter x vulnerability class) by status and class, pages still "
+    "to crawl (frontier), checklist rows still model_testing, findings missing report fields or screenshots, "
+    "findings whose class still has open cells, `next` (the next `limit` open cells grouped by surface, "
+    "default 30, with the playbook to follow), `hard_stop` (why testing cannot continue, or null) and "
+    "`complete` (true only when nothing is left). Never end your turn while complete is false unless "
+    "hard_stop is set.")
+def coverage_status(run_id, limit=30):
+    store = Store(data_root())
+    try:
+        try:
+            n = int(limit)
+        except (TypeError, ValueError):
+            raise OpError("limit must be an integer", "bad_input")
+        out = status_data(store, run_id, n)
+        out["note"] = ("complete: call build_report" if out["complete"] else
+                       "hard stop: say which and what the analyst can change" if out["hard_stop"] else
+                       "keep testing: take `next`, send_request with test_class/test_param, then record_coverage")
+        return out
+    finally:
+        store.close()
+
+
+# ------------------------------------------------------------------ add_surface
+@op(("run_id", "method", "path"), ("params",),
+    "Register an endpoint you know about (from JS, an API doc, a tool) so it gets test cells. path is a path "
+    "or a full in-scope URL; params is a JSON list of names or {name, location (query|body|path|json), "
+    "type_hint (text|numeric|password|file)}. Passive, scope-checked, sends nothing.")
+def add_surface(run_id, method, path, params=None):
+    store = Store(data_root())
+    try:
+        _, scope = _run_scope(store, run_id)
+        plist = params
+        if isinstance(plist, str) and plist.strip():
+            try:
+                plist = json.loads(plist)
+            except ValueError:
+                plist = [x for x in re.split(r"[,\s]+", plist) if x]
+        if plist in (None, ""):
+            plist = []
+        if not isinstance(plist, list):
+            raise OpError("params must be a list", "bad_input")
+        from urllib.parse import urljoin
+        url = urljoin(scope.primary_origin + "/", str(path).strip())
+        ok, why = scope.check_url(url)
+        if not ok:
+            raise OpError(f"{blank_query(url)} is out of scope: {why}", "out_of_scope")
+        sid, new = register_surface(store, scope, run_id, method, url, plist, "manual")
+        store.emit(run_id, "coverage.surface_added", {"surface_id": sid, "method": str(method).upper(),
+                                                      "path": path_template(urlsplit(url).path)})
+        r = store.conn.execute("SELECT * FROM surface WHERE run_id=? AND id=?", (run_id, sid)).fetchone()
+        return {"run_id": run_id, **surface_view(r), "new_cells": new}
+    finally:
+        store.close()
+
+
+# ------------------------------------------------------------------ record_coverage
+def _ev_ids(c: dict, i: int) -> list[str]:
+    from .review import id_list
+    try:
+        return id_list(c.get("evidence_ids"))
+    except OpError as e:
+        raise OpError(f"cells[{i}]: {e}", "bad_coverage")
+
+
+def _ev_matches(store: Store, run_id: str, ev_id: str, template: str, note: str) -> dict | None:
+    info = findings.evidence_request(store, ev_id)
+    if not info:
+        return None
+    if info["adapter"] == "send_request":
+        return info if path_template(urlsplit(info["url"]).path) == template else None
+    for u in re.findall(r"https?://[^\s'\"<>]+", note or ""):      # run_shell: the note names the tool and URL
+        if path_template(urlsplit(u).path) == template:
+            return {"adapter": "run_shell", "method": "GET", "url": u}
+    return None
+
+
+@op(("run_id", "cells"), (),
+    "Close test cells. cells is a JSON list (max 200) of {surface_id, param ('*' for the endpoint), vuln_class, "
+    "status (tested_clean|vulnerable|not_applicable|blocked|open), evidence_ids, finding_id, note}. "
+    "tested_clean and vulnerable need at least one evidence id from this run whose request URL path matches "
+    "the surface (run_shell evidence is accepted when the note names the tool and the URL); vulnerable also "
+    "needs finding_id (the affected URL is added to that finding); not_applicable needs a note of at least "
+    "15 characters saying why; blocked needs a note naming the refusal (out_of_scope, budget_exhausted, ...). "
+    "Nothing is saved when one cell is rejected (bad_coverage names its index).")
+def record_coverage(run_id, cells):
+    if isinstance(cells, str):
+        try:
+            cells = json.loads(cells)
+        except ValueError as e:
+            raise OpError(f"cells must be a JSON list: {e}", "bad_input")
+    if not isinstance(cells, list) or not cells:
+        raise OpError("cells must be a non-empty list", "bad_input")
+    if len(cells) > MAX_CELLS:
+        raise OpError(f"at most {MAX_CELLS} cells per call", "bad_input")
+    store = Store(data_root())
+    try:
+        store.get_run(run_id)
+        plan = []
+        for i, c in enumerate(cells):
+            def bad(msg, i=i):
+                return OpError(f"cells[{i}]: {msg}", "bad_coverage")
+            if not isinstance(c, dict):
+                raise bad("must be an object")
+            sid, cls = str(c.get("surface_id") or "").strip(), str(c.get("vuln_class") or "").strip()
+            param, status = str(c.get("param") or "*").strip() or "*", str(c.get("status") or "").strip()
+            note = str(c.get("note") or "").strip()
+            if status not in STATUSES:
+                raise bad(f"status must be one of {list(STATUSES)}")
+            if cls not in class_order():
+                raise bad(f"vuln_class must be one of {class_order()}")
+            s = store.conn.execute("SELECT * FROM surface WHERE run_id=? AND id=?", (run_id, sid)).fetchone()
+            if not s:
+                raise bad(f"unknown surface_id '{sid}' (see coverage_status.next)")
+            cell = store.conn.execute("SELECT * FROM coverage WHERE run_id=? AND surface_id=? AND param=? "
+                                      "AND vuln_class=?", (run_id, sid, param, cls)).fetchone()
+            if not cell:
+                raise bad(f"no cell for surface {sid}, param '{param}', class {cls}; add_surface it first")
+            ids = _ev_ids(c, i)
+            from .review import _own_evidence
+            try:
+                _own_evidence(store, run_id, ids)
+            except OpError as e:
+                raise bad(str(e))
+            matched = None
+            if status in ("tested_clean", "vulnerable"):
+                for ev in ids:
+                    matched = _ev_matches(store, run_id, ev, s["path_template"], note)
+                    if matched:
+                        break
+                if not matched:
+                    raise bad(f"{status} needs an evidence id whose request URL path matches {s['path_template']} "
+                              "(send_request evidence, or run_shell evidence with a note naming the tool and URL)")
+            fid = str(c.get("finding_id") or "").strip() or None
+            if status == "vulnerable":
+                f = store.conn.execute("SELECT run_id, review_status FROM findings WHERE id=?", (fid,)).fetchone() \
+                    if fid else None
+                if not f or f["run_id"] != run_id:
+                    raise bad("vulnerable needs finding_id of a finding in this run (propose_finding first)")
+                if f["review_status"] in ("duplicate", "false_positive", "model_false_positive"):
+                    raise bad(f"finding {fid} is {f['review_status']}; use a live finding")
+            if status == "not_applicable" and len(note) < 15:
+                raise bad("not_applicable needs a note of at least 15 characters saying why")
+            if status == "blocked":
+                hay = (note + " " + " ".join(json.dumps(findings.evidence_request(store, e) or {}) for e in ids)).lower()
+                if not note or not any(t in hay for t in REFUSALS):
+                    raise bad("blocked needs a note naming the refusal (out_of_scope, budget_exhausted, "
+                              "run_not_active, ...)")
+            plan.append((s, param, cls, status, ids, fid, redact.scrub(note)[:1000], matched))
+        with store.tx():
+            for s, param, cls, status, ids, fid, note, matched in plan:
+                old = json.loads(store.conn.execute(
+                    "SELECT evidence_ids FROM coverage WHERE run_id=? AND surface_id=? AND param=? AND vuln_class=?",
+                    (run_id, s["id"], param, cls)).fetchone()[0] or "[]")
+                merged = list(dict.fromkeys(old + ids))
+                store.conn.execute(
+                    "UPDATE coverage SET status=?, evidence_ids=?, finding_id=?, note=?, updated_at=? "
+                    "WHERE run_id=? AND surface_id=? AND param=? AND vuln_class=?",
+                    (status, json.dumps(merged), fid, note, now_iso(), run_id, s["id"], param, cls))
+                if status == "vulnerable":
+                    findings.add_instance(store, fid, method=(matched or {}).get("method") or s["method"],
+                                          url=(matched or {}).get("url") or s["example_url"] or "",
+                                          param="" if param == "*" else param, evidence_ids=ids)
+            store.emit(run_id, "coverage.recorded", {"cells": len(plan),
+                                                     "by_status": _count([p[3] for p in plan])})
+            closed = auto_annotate_rows(store, run_id)
+        st = status_data(store, run_id, 5)
+        return {"run_id": run_id, "recorded": len(plan), "open_remaining": st["cells"]["by_status"]["open"],
+                "frontier_queued": st["frontier"]["queued"], "rows_closed_from_coverage": closed,
+                "complete": st["complete"], "next": st["next"]}
+    finally:
+        store.close()
+
+
+def _count(items) -> dict:
+    out: dict = {}
+    for i in items:
+        out[i] = out.get(i, 0) + 1
+    return out
+
+
+def auto_annotate_rows(store: Store, run_id: str) -> list[str]:
+    """P4b: a model_testing row mapped (by its WSTG id) to a vulnerability class gets a model-proposed verdict
+    once every cell of that class is closed. AIRT's own verdict stays untouched."""
+    closed = []
+    for r in store.list_rows(run_id):
+        if r["state"] != "model_testing":
+            continue
+        cls = class_for_wstg(wstg_id(r))
+        if not cls:
+            continue
+        cells = store.conn.execute("SELECT status, evidence_ids, finding_id FROM coverage WHERE run_id=? "
+                                   "AND vuln_class=?", (run_id, cls)).fetchall()
+        if not cells or any(c["status"] == "open" for c in cells):
+            continue
+        by = _count([c["status"] for c in cells])
+        ev = list(dict.fromkeys(e for c in cells for e in json.loads(c["evidence_ids"] or "[]")))
+        fids = sorted({c["finding_id"] for c in cells if c["status"] == "vulnerable" and c["finding_id"]})
+        if fids:
+            verdict, note = "fail", f"vulnerable ({', '.join(fids)})"
+        elif by.get("blocked"):
+            verdict, note = "inconclusive", f"{by['blocked']} cell(s) were blocked"
+        elif by.get("tested_clean"):
+            verdict, note = "pass", f"{by['tested_clean']} cell(s) tested clean"
+        else:
+            verdict, note = "not_applicable", "every cell was recorded as not applicable"
+        note = (f"auto-proposed from coverage of class {cls} ({len(cells)} cells: {note}); "
+                "class-wide evidence, not specific to this row")
+        store.insert("row_annotations", dict(run_id=run_id, row_id=r["row_id"], proposed_verdict=verdict,
+                                             evidence_ids=json.dumps(ev[:50]), note=note, author="coverage",
+                                             created_at=now_iso()))
+        store.update_row(run_id, r["row_id"], "row.annotated",
+                         {"proposed_verdict": verdict, "evidence": ev[:50], "auto": True, "vuln_class": cls},
+                         state="annotated", needs=None,
+                         reason=f"model-annotated from coverage (proposed {verdict}); AIRT verdict not assessed")
+        closed.append(r["row_id"])
+    return closed
+
+
+# ------------------------------------------------------------------ complete_run (P4b)
+@op(("run_id",), ("note",),
+    "End an autonomous run when the work is done: refused with coverage_incomplete unless coverage_status "
+    "says complete or reports a hard stop. The run otherwise stays active after the worker ends. "
+    "Then call build_report.")
+def complete_run(run_id, note=""):
+    store = Store(data_root())
+    try:
+        run = store.get_run(run_id)
+        if run["status"] in ("finished", "stopped"):
+            return {"run_id": run_id, "status": run["status"], "note": "the run has already ended"}
+        st = status_data(store, run_id, 10)
+        if not st["complete"] and not st["hard_stop"]:
+            raise OpError("coverage is incomplete (" + "; ".join(st["incomplete_because"]) + "); keep testing "
+                          "with coverage_status, or ask the analyst to stop the run", "coverage_incomplete")
+        reason = "coverage complete" if st["complete"] else f"hard stop: {st['hard_stop']}"
+        store.set_run_status(run_id, "finished", reason, {"completed_by": "complete_run",
+                                                          "note": redact.scrub(str(note or ""))[:300]})
+        return {"run_id": run_id, "status": "finished", "reason": reason, "next_action": f"build_report --run-id {run_id}"}
+    finally:
+        store.close()
+
+
+# ------------------------------------------------------------------ the stop gate
+def _gate_text(st: dict) -> str:
+    nxt = []
+    for g in st["next"]:
+        for c in g["cells"]:
+            nxt.append(f"{g['method']} {g['example_url'] or g['path_template']} {c['param']}/{c['vuln_class']}")
+    return (f"AIRT coverage gate: {st['cells']['by_status']['open']} open test cells, {st['frontier']['queued']} "
+            f"pages not crawled, {st['rows']['model_testing']} checklist rows untested, "
+            f"{len(st['findings_missing_report_fields'])} findings missing report fields. "
+            f"Next: {'; '.join(nxt[:5]) or 'see coverage_status'}. Keep testing; call coverage_status for the "
+            "full list. Stop only when coverage_status says complete or a hard stop applies.")
+
+
+def _fingerprint(st: dict) -> str:
+    raw = f"{st['cells']['by_status']['open']}|{st['frontier']['queued']}|{st['rows']['model_testing']}|" \
+          f"{len(st['findings_missing_report_fields'])}|{st['cells']['by_status']['vulnerable']}"
+    return hashlib.sha256(raw.encode()).hexdigest()[:16]
+
+
+def _release(store: Store, run_id: str, reason: str) -> None:
+    r = store.conn.execute("SELECT released FROM gate_state WHERE run_id=?", (run_id,)).fetchone()
+    if r and r["released"] == reason:
+        return
+    with store.tx():
+        store.conn.execute("INSERT INTO gate_state(run_id,blocks,fingerprint,released,updated_at) VALUES (?,0,NULL,?,?) "
+                           "ON CONFLICT(run_id) DO UPDATE SET released=excluded.released, updated_at=excluded.updated_at",
+                           (run_id, reason, now_iso()))
+        store.emit(run_id, "coverage.gate_released", {"reason": reason})
+
+
+def find_active_run(store: Store) -> str | None:
+    """Latest running or active autonomous run with a live approval and activity in the last 12 hours."""
+    from . import authz
+    now = datetime.now(timezone.utc)
+    cands = store.conn.execute(
+        "SELECT r.run_id, COALESCE((SELECT MAX(ts_utc) FROM events e WHERE e.run_id=r.run_id), r.created_at) last "
+        "FROM runs r WHERE r.status NOT IN ('finished','stopped','stopping','paused') ORDER BY last DESC").fetchall()
+    for c in cands:
+        try:
+            last = datetime.fromisoformat(str(c["last"]).replace("Z", "+00:00"))
+            if last.tzinfo is None:
+                last = last.replace(tzinfo=timezone.utc)
+            if now - last > ACTIVE_WITHIN:
+                continue
+            run, scope = _run_scope(store, c["run_id"])
+            if not scope.autonomous:
+                continue
+            ok, _, _ = authz.is_authorized(store, run, "active")
+            if ok:
+                return c["run_id"]
+        except Exception:
+            continue
+    return None
+
+
+def gate_decision(store: Store, run_id: str | None = None) -> dict:
+    """{'block': bool, 'reason': text, 'run_id': id|None, 'why_allowed': str|None}. Never raises for a
+    missing run: no active run means the stop is allowed."""
+    if os.environ.get("AIRT_NO_STOP_GATE") == "1":
+        return {"block": False, "reason": "", "run_id": run_id, "why_allowed": "AIRT_NO_STOP_GATE=1"}
+    run_id = run_id or find_active_run(store)
+    if not run_id:
+        return {"block": False, "reason": "", "run_id": None, "why_allowed": "no active autonomous run"}
+    run, scope = _run_scope(store, run_id)
+    if not scope.autonomy.get("stop_gate", True):
+        _release(store, run_id, "manifest autonomy.stop_gate is false")
+        return {"block": False, "reason": "", "run_id": run_id, "why_allowed": "stop_gate disabled in the manifest"}
+    st = status_data(store, run_id, 5)
+    if st["hard_stop"]:
+        _release(store, run_id, f"hard stop: {st['hard_stop']}")
+        return {"block": False, "reason": "", "run_id": run_id, "why_allowed": f"hard stop: {st['hard_stop']}"}
+    if st["complete"]:
+        return {"block": False, "reason": "", "run_id": run_id, "why_allowed": "coverage complete"}
+    fp = _fingerprint(st)
+    g = store.conn.execute("SELECT * FROM gate_state WHERE run_id=?", (run_id,)).fetchone()
+    same = bool(g and g["fingerprint"] == fp)
+    if same and g["released"] == "no progress":
+        return {"block": False, "reason": "", "run_id": run_id, "why_allowed": "no progress (gate released)"}
+    if same and g["blocks"] >= GATE_MAX_BLOCKS:
+        _release(store, run_id, "no progress")
+        return {"block": False, "reason": "", "run_id": run_id,
+                "why_allowed": f"no progress across {GATE_MAX_BLOCKS} blocks"}
+    blocks = g["blocks"] + 1 if same else 1
+    with store.tx():
+        store.conn.execute("INSERT INTO gate_state(run_id,blocks,fingerprint,released,updated_at) VALUES (?,?,?,NULL,?) "
+                           "ON CONFLICT(run_id) DO UPDATE SET blocks=excluded.blocks, fingerprint=excluded.fingerprint, "
+                           "released=NULL, updated_at=excluded.updated_at", (run_id, blocks, fp, now_iso()))
+    return {"block": True, "reason": _gate_text(st), "run_id": run_id, "why_allowed": None, "blocks": blocks}
+
+
+def hook_stop_main(stdin_text: str | None = None) -> int:
+    """`airt hook-stop`: Claude Code Stop hook. Prints a block decision, or nothing. ANY error means nothing
+    printed and exit 0: the gate must never trap the user."""
+    store = None
+    try:
+        try:
+            json.loads(stdin_text if stdin_text is not None else sys.stdin.read() or "{}")
+        except ValueError:
+            return 0                                    # malformed input: let the stop through
+        store = Store(data_root())
+        d = gate_decision(store)
+        if d["block"]:
+            sys.stdout.write(json.dumps({"decision": "block", "reason": d["reason"]}) + "\n")
+            sys.stdout.flush()
+    except Exception:
+        return 0
+    finally:
+        if store:
+            try:
+                store.close()
+            except Exception:
+                pass
+    return 0

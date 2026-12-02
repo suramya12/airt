@@ -2,6 +2,8 @@
 # AIRT one-time setup (macOS/Linux). Needs Python 3.11+ and internet access for the first run
 # (Python packages from PyPI and the Playwright Chromium build). Safe to re-run.
 #   AIRT_NO_INTEGRATE=1  skip `airt integrate` (project files only; never edits global config)
+#   AIRT_TOOLBELT=1      also install the pentest toolbelt (pip tools into the venv; ffuf, nuclei, katana, dalfox
+#                        from their official GitHub releases into tools/, checksum verified). Opt-in.
 #   AIRT_PORTABLE=1      keep browsers in .browsers, data in .data (data_root in config.yaml), no pip cache
 set -eu
 kit="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
@@ -34,6 +36,10 @@ fi
 echo "Installing the Playwright Chromium browser (one-time download)"
 "$py" -m playwright install chromium
 # Linux may additionally need system libraries: sudo "$py" -m playwright install-deps chromium
+if [ "${AIRT_TOOLBELT:-0}" = "1" ]; then
+  echo "Installing the pentest toolbelt (opt-in; every download URL is printed)"
+  "$py" -m airt.toolbelt install || echo "Toolbelt install had failures; see above. AIRT itself is unaffected." >&2
+fi
 chmod +x "$kit/airt.sh" 2>/dev/null || true
 if [ "${AIRT_NO_INTEGRATE:-0}" = "1" ]; then
   echo "Skipping integrate (AIRT_NO_INTEGRATE=1). Run ./airt.sh integrate later."

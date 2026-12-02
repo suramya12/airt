@@ -318,7 +318,8 @@ def perform(store: Store, run_id, method, url, headers=None, body=None, row_id=N
 
 
 @op(("run_id", "method", "url"),
-    ("headers", "body", "row_id", "purpose", "match", "body_offset", "body_length", "follow_redirects", "session"),
+    ("headers", "body", "row_id", "purpose", "match", "body_offset", "body_length", "follow_redirects", "session",
+     "test_class", "test_param"),
     "Send ONE HTTP request you wrote (your own payload) to an in-scope URL and get the response. "
     "Only on manifests with model_requests enabled, after the analyst's run approval. Redirects are "
     "not followed unless follow_redirects is true (up to 5 hops, each checked against scope; the first "
@@ -326,12 +327,28 @@ def perform(store: Store, run_id, method, url, headers=None, body=None, row_id=N
     "purpose says what you are testing. The full response body (up to 1 MiB) is stored in the evidence; "
     "match (a regex) returns up to 50 hits from the full body with context, body_offset/body_length "
     "(max 20000) return a slice of it. session names a cookie jar (see session_list, session_from_account): "
-    "AIRT adds its matching cookies and keeps Set-Cookie answers; you never see the values.", exposure="active")
+    "AIRT adds its matching cookies and keeps Set-Cookie answers; you never see the values. match "
+    "already returns up to 120 characters of context either side of each hit (before/match/after), so the "
+    "regex needs no `.{0,60}` padding. The URL joins the coverage surface automatically; test_class (one of "
+    "the vuln_class names, for example sqli) and test_param (the parameter you are testing, '*' for the "
+    "endpoint) attach this request's evidence to that coverage cell (it stays open until record_coverage).",
+    exposure="active")
 def send_request(run_id, method, url, headers=None, body=None, row_id=None, purpose=None, match=None,
-                 body_offset=None, body_length=None, follow_redirects=False, session=None):
+                 body_offset=None, body_length=None, follow_redirects=False, session=None,
+                 test_class=None, test_param=None):
+    from . import coverage
+    if test_class not in (None, "") and str(test_class).strip() not in coverage.class_order():
+        raise OpError(f"test_class must be one of {coverage.class_order()}", "bad_input")
     store = Store(data_root())
     try:
-        return perform(store, run_id, method, url, headers, body, row_id, purpose, match,
-                       body_offset, body_length, follow_redirects, session)[0]
+        out = perform(store, run_id, method, url, headers, body, row_id, purpose, match,
+                      body_offset, body_length, follow_redirects, session)[0]
+        try:                                    # bookkeeping never turns a sent request into an error
+            scope = load_manifest(store.get_engagement(store.get_run(run_id)["engagement_id"])["manifest_path"])
+            out["coverage"] = coverage.note_request(store, scope, run_id, str(method).upper().strip(), str(url).strip(),
+                                                    body, out["evidence_id"], test_class, test_param)
+        except Exception as e:
+            out["coverage"] = {"error": type(e).__name__}
+        return out
     finally:
         store.close()

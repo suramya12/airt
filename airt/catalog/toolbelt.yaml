@@ -1,0 +1,215 @@
+# Pentest toolbelt: web tools the model may run through run_shell (shell: none, argv). AIRT screens the
+# argv (forbidden flags, scope of every URL), injects the scope-proxy flag and required flags, and applies a
+# default rate limit that is capped by the manifest's autonomy.tool_rate_max (default 20 requests per second).
+#
+# Every flag below was checked against the tool's own documentation (README, --help text or the argparse /
+# optparse definitions in the released source); the `source` lines say where. Network tools that bypass the
+# proxy (nmap, Wireshark) are out of scope for this catalog.
+#
+# Fields
+#   binaries      names the tool is invoked by (without directory or extension); `scripts` are python files
+#   detect        where to look besides PATH, relative to <kit>/tools/ ("tools/commix/commix.py")
+#   version_args  argv appended to ask for a version (2 second timeout)
+#   install       the line doctor prints when the tool is missing
+#   proxy         {flag, value} injected as-is ({proxy} = scope proxy URL); `env` means the tool honours the
+#                 HTTP(S)_PROXY variables run_shell already sets and has no flag; `direct` means it connects itself
+#   tls_insecure  flags added only when the manifest has tls.verify: false
+#   tls_secure    flags added only when the manifest has tls.verify: true (tools that skip verification by default)
+#   required      flags always added when absent ({work} = the run's work folder)
+#   rate          {flag, kind: rps|delay_s|delay_ms, default}: kind says what the flag's number means
+#   max_values    {flag: highest allowed number}
+#   forbidden     flags refused (without leading dashes); `forbidden_prefixes` refuse every flag with the prefix
+#   url_flags     flags whose value is a target URL (comma separated lists are split); `file_flags` name a file
+#                 of targets (must be inside the work folder, every line is scope checked)
+#   positional    how positional arguments are read: url | file_or_url | host_port | none
+#   subcommands   allowed first arguments for tools that have subcommands (others are refused)
+#   abbrev        true when the parser accepts abbreviated long flags (argparse, optparse): prefixes of a
+#                 forbidden flag are refused too
+#   classes       coverage vuln_class names the tool serves
+#   output        what import_tool_output can read from its files
+tools:
+  sqlmap:
+    source: "https://github.com/sqlmapproject/sqlmap (README.md); option list from lib/parse/cmdline.py of sqlmap 1.10.11 on PyPI"
+    binaries: [sqlmap]
+    scripts: [sqlmap.py]
+    python_module: sqlmap
+    detect: ["sqlmap/sqlmap.py", "sqlmap.py"]
+    version_args: ["--version"]
+    install: "pip install sqlmap (setup.ps1 -Toolbelt does it in the venv)"
+    proxy: {flag: "--proxy", value: "{proxy}"}
+    tls_insecure: []
+    required: ["--batch", "--disable-coloring", "--output-dir={work}/sqlmap"]
+    rate: {flag: "--delay", kind: delay_s, default: 0.2}
+    max_values: {"--risk": 2, "--threads": 4}
+    url_flags: ["-u", "--url", "--csrf-url", "--safe-url"]
+    positional: none
+    abbrev: true
+    classes: [sqli]
+    forbidden: [os-shell, os-pwn, os-cmd, os-bof, file-write, file-dest, file-read, priv-esc, dump-all, dump,
+                passwords, sql-shell, sql-query, dns-domain, udf-inject, shared-lib, msf-path, tmp-path, tmp-dir,
+                reg-read, reg-add, reg-del, reg-key, reg-value, reg-data, reg-type, ignore-proxy, tor, check-tor,
+                proxy, proxy-cred, proxy-file, dork, g, d, l, m, c, r, eval, tamper, update, api, wizard, shell,
+                purge, output-dir, results-file]
+  ffuf:
+    source: "https://github.com/ffuf/ffuf (README.md, option tables)"
+    binaries: [ffuf]
+    detect: []
+    version_args: ["-V"]
+    install: "release zip from https://github.com/ffuf/ffuf/releases into <kit>/tools/ (setup.ps1 -Toolbelt does it)"
+    proxy: {flag: "-x", value: "{proxy}"}
+    tls_insecure: []
+    required: ["-noninteractive"]
+    rate: {flag: "-rate", kind: rps, default: 10}
+    max_values: {"-t": 20}
+    url_flags: ["-u"]
+    positional: none
+    classes: [info_disclosure, path_traversal]
+    forbidden: [x, replay-proxy, input-cmd, input-shell, config, request, request-proto, debug-log, od, scraperfile,
+                search]
+  nuclei:
+    source: "https://github.com/projectdiscovery/nuclei (README.md, usage tables of the dev branch)"
+    binaries: [nuclei]
+    detect: []
+    version_args: ["-version"]
+    install: "release zip from https://github.com/projectdiscovery/nuclei/releases into <kit>/tools/, then nuclei -update-templates once (setup.ps1 -Toolbelt does both)"
+    proxy: {flag: "-proxy", value: "{proxy}"}
+    tls_insecure: []
+    required: ["-no-interactsh", "-disable-update-check"]
+    rate: {flag: "-rate-limit", aliases: ["-rl"], kind: rps, default: 10}
+    max_values: {"-c": 10, "-concurrency": 10, "-bs": 10, "-bulk-size": 10}
+    url_flags: ["-u", "-target"]
+    file_flags: ["-l", "-list"]
+    positional: none
+    classes: [info_disclosure, xss_reflected, sqli, path_traversal, open_redirect, ssrf]
+    output: nuclei_jsonl
+    forbidden: [p, proxy, rp, replay-proxy, iserver, interactsh-server, interactsh-url, itoken, interactsh-token,
+                ut, update-templates, utc, update-templates-channel, ud, update-template-dir, up, update, pdu,
+                dashboard-upload, config, tp, profile, sf, secret-file, store-events, headless, ho, headless-options,
+                code, lfa, allow-local-file-access, dts, dast-server, dtp, dast-proxy, dtpa, dtsa, im, input-mode,
+                targets-inline, ev, env-vars, plan, rc, report-config, sa, scan-all-ips]
+  katana:
+    source: "https://github.com/projectdiscovery/katana (README.md, usage tables)"
+    binaries: [katana]
+    detect: []
+    version_args: ["-version"]
+    install: "release zip from https://github.com/projectdiscovery/katana/releases into <kit>/tools/ (setup.ps1 -Toolbelt does it)"
+    proxy: {flag: "-proxy", value: "{proxy}"}
+    tls_insecure: []
+    required: ["-disable-update-check", "-silent"]
+    rate: {flag: "-rate-limit", aliases: ["-rl"], kind: rps, default: 10}
+    max_values: {"-c": 10, "-concurrency": 10, "-p": 5, "-parallelism": 5, "-d": 5, "-depth": 5}
+    url_flags: ["-u", "-list"]
+    file_flags: []
+    positional: none
+    classes: [info_disclosure]
+    output: katana_jsonl
+    forbidden: [proxy, ns, no-scope, cwu, chrome-ws-url, hl, headless, sc, system-chrome, scp, system-chrome-path,
+                sb, show-browser, config, resume, up, update, cdd, chrome-data-dir, ho, headless-options, tlsi,
+                tls-impersonate, fc, form-config, flc, field-config, srd, store-response-dir, aff,
+                automatic-form-fill, rlm, rate-limit-minute]
+  dalfox:
+    source: "https://github.com/hahwul/dalfox (README.md) and the CLI reference https://dalfox.hahwul.com/reference/cli/ (v3.3.0)"
+    binaries: [dalfox]
+    detect: []
+    version_args: ["--version"]
+    install: "release zip from https://github.com/hahwul/dalfox/releases (only from GitHub Releases) into <kit>/tools/ (setup.ps1 -Toolbelt does it)"
+    proxy: {flag: "--proxy", value: "{proxy}"}
+    tls_insecure: []
+    tls_secure: ["--insecure=false"]
+    required: ["--no-color", "--silence"]
+    rate: {flag: "--rate-limit", aliases: ["-r", "--rl"], kind: rps, default: 10}
+    max_values: {"--workers": 10, "--max-concurrent-targets": 4}
+    url_flags: ["--sxss-url", "--session-check-url", "--base-url"]
+    positional: file_or_url
+    subcommands: [scan]
+    classes: [xss_reflected, xss_stored]
+    forbidden: [b, blind, blind-oob, blind-oob-secret, blind-oob-wait, custom-blind-xss-payload, remote-payloads,
+                remote-wordlists, config, proxy]
+  arjun:
+    source: "https://github.com/s0md3v/Arjun (README.md); option list from arjun/__main__.py of arjun 2.2.7 on PyPI"
+    binaries: [arjun]
+    python_module: arjun
+    detect: []
+    version_args: ["-h"]
+    install: "pip install arjun (setup.ps1 -Toolbelt does it in the venv)"
+    proxy: env
+    tls_insecure: []
+    required: ["-q"]
+    rate: {flag: "--rate-limit", kind: rps, default: 10}
+    max_values: {"-t": 5}
+    url_flags: ["-u"]
+    file_flags: ["-i"]
+    positional: none
+    abbrev: true
+    classes: [info_disclosure]
+    forbidden: [passive, oB]
+  wafw00f:
+    source: "https://github.com/EnableSecurity/wafw00f (README.md); option list from wafw00f/main.py of wafw00f 2.4.2 on PyPI"
+    binaries: [wafw00f]
+    python_module: wafw00f
+    detect: []
+    version_args: ["--version"]
+    install: "pip install wafw00f (setup.ps1 -Toolbelt does it in the venv)"
+    proxy: {flag: "-p", value: "{proxy}"}
+    tls_insecure: []
+    required: ["--no-colors"]
+    rate: null
+    url_flags: []
+    file_flags: ["-i", "--input-file"]
+    positional: url
+    abbrev: true
+    classes: [info_disclosure]
+    forbidden: [p, proxy]
+  sslscan:
+    source: "https://github.com/rbsec/sslscan (README.md option list); the Windows build is experimental and has no release binary"
+    binaries: [sslscan]
+    detect: []
+    version_args: ["--version"]
+    install: "no release binary for Windows: build from https://github.com/rbsec/sslscan (or use a package manager), then put sslscan.exe in <kit>/tools/"
+    proxy: direct
+    tls_insecure: []
+    required: ["--no-colour"]
+    rate: null
+    url_flags: []
+    positional: host_port
+    classes: [info_disclosure, auth_session]
+    forbidden_prefixes: ["starttls", "rdp"]
+    forbidden: [rdp]
+  jwt_tool:
+    source: "https://github.com/ticarpi/jwt_tool (README.md); option list from jwt_tool.py (argparse). The tool sends its own requests through the proxy named in ~/.jwt_tool/jwtconf.ini (default 127.0.0.1:8080), which AIRT cannot override with a flag: only its offline modes are allowed"
+    binaries: [jwt_tool]
+    scripts: [jwt_tool.py]
+    detect: ["jwt_tool/jwt_tool.py", "jwt_tool.py"]
+    version_args: ["-h"]
+    install: "git clone https://github.com/ticarpi/jwt_tool into <kit>/tools/jwt_tool and pip install -r requirements.txt (not automated)"
+    proxy: offline
+    tls_insecure: []
+    required: []
+    rate: null
+    url_flags: []
+    positional: none
+    abbrev: true
+    classes: [auth_session]
+    forbidden: [t, targeturl, r, request, M, mode, ju, jwksurl, rc, cookies, rh, headers, pd, postdata, cv,
+                canaryvalue, np, noproxy, i, insecure, rt, rate, nr, noredir, Q, query]
+  commix:
+    source: "https://github.com/commixproject/commix (README.md) and its wiki page Usage (option list). The PyPI package named commix is a different project (author Parixit Sutariya), not this tool: never pip install it"
+    binaries: [commix]
+    scripts: [commix.py]
+    detect: ["commix/commix.py", "commix.py"]
+    version_args: ["--version"]
+    install: "git clone https://github.com/commixproject/commix into <kit>/tools/commix (not automated; the PyPI package of the same name is not the official tool)"
+    proxy: {flag: "--proxy", value: "{proxy}"}
+    tls_insecure: []
+    required: ["--batch", "--disable-coloring"]
+    rate: {flag: "--delay", kind: delay_s, default: 1}
+    max_values: {"--level": 2, "--threads": 3}
+    url_flags: ["-u", "--url", "--auth-url", "--second-url", "--safe-url", "--csrf-url"]
+    positional: none
+    abbrev: true
+    classes: [info_disclosure]
+    forbidden: [os-shell, os-cmd, file-write, file-read, file-dest, priv-esc, reg-read, reg-add, reg-del,
+                reg-key, reg-value, reg-data, reg-type, oob, oob-server, oob-token, oob-transport, oob-scheme,
+                oob-poll, oob-timeout, msf-path, tmp-path, install, update, tor, tor-port, tor-type, check-tor,
+                proxy, proxy-file, proxy-freq, proxy-cred, ignore-proxy, tamper, m, har, openapi, pty,
+                output-dir, report-json, purge, wizard, load-cookies, live-cookies, interpreter, web-root]

@@ -17,9 +17,10 @@ Output: for each pending decision show exactly what AIRT proposes: action, affec
 and environment, reason, expiry, and the effect of declining. Then list parked rows and what
 each needs (artifact, specialist result, sign-in).
 
-Confirming: you cannot confirm. Tell the analyst the decision ID and offer to open the
-approval popup: `.\airt.ps1 decide --decision-id <ID>` (Windows) or
-`./airt.sh decide --decision-id <ID>`. The popup shows the proposal with Approve and Decline
+Confirming: you cannot confirm. Tell the analyst the decision ID and ask them to run
+`.\airt.ps1 decide --decision-id <ID>` (Windows) or `./airt.sh decide --decision-id <ID>` themselves, as
+their own command (Claude Code refuses it when you run it). The same goes for the run's one approval,
+`.\airt.ps1 authorize_active --run-id <RUN>`. The popup shows the proposal with Approve and Decline
 buttons; only the analyst clicks it. Never treat "yes" in chat as approval. After they
 answer, re-run `waiting` and report what changed.
 

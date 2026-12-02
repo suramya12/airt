@@ -8,9 +8,8 @@ from __future__ import annotations
 
 import json
 import re
-from collections import deque
 from contextlib import contextmanager
-from urllib.parse import urldefrag, urljoin
+from urllib.parse import urldefrag, urljoin, urlsplit
 
 from .. import credentials, redact
 from ..common import OpError, data_root, projects_dir
@@ -89,6 +88,19 @@ def resolve_url(scope, path: str | None) -> str:
     return url
 
 
+def resolve_target(scope, path: str | None = None, url: str | None = None) -> str:
+    """A full in-scope URL (`url`, query kept) or a path under the primary origin. url wins when both are given."""
+    if url not in (None, ""):
+        u = str(url).strip()
+        if not re.match(r"^https?://", u, re.I):
+            raise OpError("url must be a full http(s) URL; use path for a path on the primary origin", "bad_input")
+        ok, reason = scope.check_url(u)
+        if not ok:
+            raise OpError(f"{safe_url(u)} is out of scope: {reason}", "out_of_scope")
+        return u
+    return resolve_url(scope, path)
+
+
 def is_blocked_error(e: Exception) -> bool:
     return "ERR_BLOCKED_BY_CLIENT" in str(e)
 
@@ -126,54 +138,107 @@ def read_links(page, scope) -> list[dict]:
     return links
 
 
-def crawl(page, scope, start_url: str, max_pages: int) -> dict:
+_FORMS_TYPED_JS = """forms => forms.map(f => ({
+  method: (f.getAttribute('method') || 'get').toLowerCase(),
+  action: f.action || '',
+  fields: Array.from(f.querySelectorAll('input,select,textarea')).filter(e => e.getAttribute('name'))
+    .map(e => ({name: e.getAttribute('name'), type: (e.type || e.tagName || 'text').toLowerCase()}))
+}))"""
+_HINTS = {"password": "password", "file": "file", "number": "numeric", "range": "numeric", "submit": "submit",
+          "button": "submit", "image": "submit", "reset": "submit"}
+
+
+def read_forms_typed(page) -> list[dict]:
+    """Forms as surface entries: {method, action (absolute), params [{name, location, type_hint}]}. Names only."""
+    out = []
+    for f in page.eval_on_selector_all("form", _FORMS_TYPED_JS)[:50]:
+        method = f["method"].upper() if f["method"] in ("get", "post") else "GET"
+        loc = "query" if method == "GET" else "body"
+        out.append({"method": method, "action": f["action"] or page.url,
+                    "params": [{"name": clean(x["name"], 80), "location": loc,
+                                "type_hint": _HINTS.get(x["type"], "text")} for x in f["fields"][:60]]})
+    return out
+
+
+def crawl(page, scope, store, run_id: str, start_url: str, max_pages: int) -> dict:
+    """Resumable breadth-first crawl over the run's frontier (path + query, parameters sorted; at most
+    coverage.VARIANT_CAP variants per path and set of parameter names). Every visited page feeds the surface."""
+    from .. import coverage
     origin = origin_of(start_url)
-    queue, seen, found = deque([safe_url(start_url)]), {safe_url(start_url)}, set()
-    forms, visited, failed, blocked, offsite, unsafe = [], 0, 0, 0, 0, 0
+    coverage.frontier_add(store, scope, run_id, start_url, 0)
+    if not coverage.frontier_next(store, run_id):        # nothing left from earlier calls: crawl again from the start
+        with store.tx():
+            store.conn.execute("UPDATE frontier SET status='queued', reason=NULL WHERE run_id=? AND url=?",
+                               (run_id, coverage.normalize_url(start_url)))
+    found, forms, touched = set(), [], set()
+    visited = failed = blocked = 0
+    skip = {"offsite": 0, "state_changing": 0, "duplicate": 0, "variant_cap": 0}
     stopped = None
-    while queue and visited < max_pages:
+    while visited < max_pages:
         ok, why = scope.check_window()
         mr = scope.budgets.get("max_requests")
         if not ok or (mr is not None and scope.requests_used >= int(mr)):
-            stopped = why if not ok else "max_requests budget exhausted"
+            stopped, stopped_reason = ("window", why) if not ok else ("budget", "max_requests budget exhausted")
             break
-        url = queue.popleft()
+        nxt = coverage.frontier_next(store, run_id)
+        if not nxt:
+            break
+        url, depth = nxt["url"], nxt["depth"]
         try:
             page.goto(url, wait_until="load")
         except Exception as e:
             failed += 1
-            blocked += is_blocked_error(e)
+            was_blocked = is_blocked_error(e)
+            blocked += was_blocked
+            coverage.frontier_mark(store, run_id, url, "skipped", "blocked_by_scope" if was_blocked else "failed")
             continue
         visited += 1
-        here = safe_url(page.url)
+        coverage.frontier_mark(store, run_id, url, "visited")
+        here = urldefrag(page.url)[0]
         if origin_of(here) != origin or not scope.check_url(here)[0]:
             continue                       # the router would have blocked this; never read it
-        found.add(here)
-        seen.add(here)
+        found.add(coverage.normalize_url(here))
+        sid, _ = coverage.register_surface(store, scope, run_id, "GET", here, (), "crawl")
+        touched.add(sid)
         try:
             forms.extend(read_forms(page))
+            typed = read_forms_typed(page)
             anchors = page.eval_on_selector_all("a[href]", "els => els.map(e => e.href || '')")[:500]
         except Exception:
             failed += 1
             continue
+        for f in typed:
+            sid, _ = coverage.register_surface(store, scope, run_id, f["method"], f["action"], f["params"], "crawl")
+            touched.add(sid)
         for href in anchors:
             href = urldefrag(href)[0]
             if not href or origin_of(href) != origin or not scope.check_url(href)[0]:
-                offsite += 1
+                skip["offsite"] += 1
                 continue
-            u = safe_url(href)
-            if UNSAFE_PATH.search(u):
-                unsafe += 1
+            res = coverage.frontier_add(store, scope, run_id, href, depth + 1,
+                                        unsafe=bool(UNSAFE_PATH.search(urlsplit(href).path)))
+            if res == "offsite":
+                skip["offsite"] += 1
                 continue
-            found.add(u)
-            if u not in seen:
-                seen.add(u)
-                queue.append(u)
-    res = {"pages_visited": visited, "in_scope_urls": sorted(clean(u, 500) for u in found),
-           "forms": forms[:200], "skipped_out_of_scope_links": offsite, "skipped_unsafe_links": unsafe,
-           "failed_pages": failed, "blocked_by_scope": blocked}
-    if stopped:
-        res["stopped_reason"] = stopped
+            skip[res] = skip.get(res, 0) + (res != "added")
+            if res in ("added", "duplicate"):
+                found.add(coverage.normalize_url(href))
+                sid, _ = coverage.register_surface(store, scope, run_id, "GET", href, (), "crawl")
+                touched.add(sid)
+    counts = coverage.frontier_counts(store, run_id)
+    if stopped is None:
+        if counts["queued"]:
+            stopped = "max_pages"
+        else:
+            stopped = "variant_cap" if skip["variant_cap"] else "frontier_empty"
+    res = {"pages_visited": visited, "visited": visited, "in_scope_urls": sorted(clean(u, 500) for u in found),
+           "forms": forms[:200], "skipped_out_of_scope_links": skip["offsite"],
+           "skipped_unsafe_links": skip["state_changing"], "failed_pages": failed, "blocked_by_scope": blocked,
+           "queued_remaining": counts["queued"], "frontier_remaining": counts["queued"], "stopped_by": stopped,
+           "skipped": skip, "surfaces_touched": len(touched)}
+    if stopped in ("window", "budget"):
+        res["stopped_reason"] = stopped_reason
+    res["_touched"] = sorted(t for t in touched if t)
     return res
 
 

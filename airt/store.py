@@ -65,6 +65,23 @@ CREATE TABLE IF NOT EXISTS workers(
 CREATE TABLE IF NOT EXISTS zap_alert_keys(
   run_id TEXT NOT NULL, mode TEXT NOT NULL, digest TEXT NOT NULL,
   finding_id TEXT NOT NULL REFERENCES findings(id), PRIMARY KEY(run_id,mode,digest));
+CREATE TABLE IF NOT EXISTS surface(
+  run_id TEXT NOT NULL, id TEXT NOT NULL, method TEXT NOT NULL, path_template TEXT NOT NULL,
+  params TEXT NOT NULL DEFAULT '[]', source TEXT, page_evidence_id TEXT, first_seen TEXT, example_url TEXT,
+  PRIMARY KEY(run_id, id), UNIQUE(run_id, method, path_template));
+CREATE TABLE IF NOT EXISTS frontier(
+  run_id TEXT NOT NULL, url TEXT NOT NULL, depth INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'queued',
+  reason TEXT, PRIMARY KEY(run_id, url));
+CREATE TABLE IF NOT EXISTS coverage(
+  run_id TEXT NOT NULL, surface_id TEXT NOT NULL, param TEXT NOT NULL, vuln_class TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open', evidence_ids TEXT NOT NULL DEFAULT '[]', finding_id TEXT, note TEXT,
+  updated_at TEXT, PRIMARY KEY(run_id, surface_id, param, vuln_class));
+CREATE TABLE IF NOT EXISTS finding_instances(
+  id TEXT PRIMARY KEY, finding_id TEXT NOT NULL, method TEXT, url TEXT, param TEXT,
+  evidence_ids TEXT NOT NULL DEFAULT '[]', validation_evidence TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL DEFAULT 'proposed', created_at TEXT);
+CREATE TABLE IF NOT EXISTS gate_state(
+  run_id TEXT PRIMARY KEY, blocks INTEGER NOT NULL DEFAULT 0, fingerprint TEXT, released TEXT, updated_at TEXT);
 CREATE TRIGGER IF NOT EXISTS events_no_update BEFORE UPDATE ON events
   BEGIN SELECT RAISE(ABORT, 'events are append-only'); END;
 CREATE TRIGGER IF NOT EXISTS events_no_delete BEFORE DELETE ON events
@@ -81,10 +98,29 @@ FINDING_COLS = (("source_kind", "TEXT DEFAULT 'tool'"), ("review_status", "TEXT 
                 ("cvss_vector", "TEXT"), ("owasp", "TEXT"), ("param", "TEXT"), ("description", "TEXT"),
                 ("reproduction", "TEXT"), ("evidence_ids", "TEXT"), ("validation_evidence", "TEXT"),
                 ("duplicate_of", "TEXT"), ("triage_note", "TEXT"), ("reviewer", "TEXT"), ("reviewed_at", "TEXT"),
-                ("likely_false_positive", "TEXT"))
+                ("likely_false_positive", "TEXT"), ("impact", "TEXT"), ("scenario", "TEXT"), ("remediation", "TEXT"),
+                ("references_json", "TEXT"), ("screenshots", "TEXT"), ("cvss_score", "REAL"))
 
 ROW_COLS = {"state", "verdict", "reason", "needs", "evidence_ids", "reviewer", "notes", "tool",
             "finished_at", "resume_after", "attempts_n"}
+
+# Row states that count as accounted for (AIRT or the model dealt with them) / still open work.
+ACCOUNTED_STATES = ("finished", "not_applicable", "annotated")
+PENDING_STATES = ("queued", "running", "waiting", "interrupted")
+
+
+def row_counts(rows: list[dict]) -> dict:
+    """The one place row counts are computed: status, export_csv and build_report all use it."""
+    by_state, by_verdict = {}, {}
+    for r in rows:
+        by_state[r["state"]] = by_state.get(r["state"], 0) + 1
+        by_verdict[r["verdict"]] = by_verdict.get(r["verdict"], 0) + 1
+    return {"total": len(rows), "by_state": by_state, "by_verdict": by_verdict,
+            "tested": sum(1 for r in rows if r["state"] == "finished"
+                          and r["verdict"] in ("pass", "fail", "inconclusive")),
+            "accounted": sum(1 for r in rows if r["state"] in ACCOUNTED_STATES),
+            "pending": sum(1 for r in rows if r["state"] in PENDING_STATES),
+            "model_testing": by_state.get("model_testing", 0), "annotated": by_state.get("annotated", 0)}
 
 
 def connect(data_root: Path) -> sqlite3.Connection:
@@ -115,6 +151,11 @@ class Store:
                     self.conn.execute("UPDATE runs SET (credential_profile, account_alias) = "
                                       "(SELECT credential_profile, account_alias FROM engagements "
                                       "WHERE engagements.id = runs.engagement_id)")
+        if "worker_ended_at" not in {r[1] for r in self.conn.execute("PRAGMA table_info(runs)")}:
+            try:
+                self.conn.execute("ALTER TABLE runs ADD COLUMN worker_ended_at TEXT")
+            except sqlite3.OperationalError:  # another process added it first
+                pass
         have = {r[1] for r in self.conn.execute("PRAGMA table_info(findings)")}
         for col, decl in FINDING_COLS:
             if col not in have:
@@ -122,6 +163,16 @@ class Store:
                     self.conn.execute(f"ALTER TABLE findings ADD COLUMN {col} {decl}")
                 except sqlite3.OperationalError:  # another process added it first
                     pass
+        # Instance #1 of a finding is its own url/param (findings made before instances existed).
+        self.conn.execute(
+            "INSERT INTO finding_instances(id,finding_id,method,url,param,evidence_ids,validation_evidence,status,created_at) "
+            "SELECT 'I-' || lower(hex(randomblob(5))), f.id, 'GET', f.url, COALESCE(f.param,''), "
+            "COALESCE(f.evidence_ids,'[]'), COALESCE(f.validation_evidence,'[]'), "
+            "CASE WHEN COALESCE(f.review_status,'proposed') IN ('validated','confirmed') THEN 'validated' "
+            "WHEN COALESCE(f.review_status,'proposed') IN ('false_positive','model_false_positive') "
+            "THEN 'false_positive' ELSE 'proposed' END, f.created_at FROM findings f "
+            "WHERE f.url IS NOT NULL AND f.url!='' AND COALESCE(f.review_status,'proposed')!='duplicate' "
+            "AND NOT EXISTS (SELECT 1 FROM finding_instances i WHERE i.finding_id=f.id)")
         have = {r[1] for r in self.conn.execute("PRAGMA table_info(decisions)")}
         for col in DECISION_COLS:
             if col not in have:

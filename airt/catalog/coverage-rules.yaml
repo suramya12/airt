@@ -1,0 +1,81 @@
+# Coverage rules: which test cells (surface x parameter x vulnerability class) exist for each place the
+# application accepts input. Classes are the sections of the airt-playbooks skill.
+classes: [sqli, xss_reflected, xss_stored, idor, ssrf, path_traversal, open_redirect, csrf, auth_session,
+          file_upload, info_disclosure]
+
+# class -> heading in .agents/skills/airt-playbooks/SKILL.md
+playbooks:
+  sqli: "SQL injection"
+  xss_reflected: "Reflected/stored XSS"
+  xss_stored: "Reflected/stored XSS"
+  idor: "IDOR / broken access control"
+  ssrf: "SSRF"
+  path_traversal: "Path traversal / LFI"
+  open_redirect: "Open redirect"
+  csrf: "CSRF"
+  auth_session: "Authentication & session"
+  file_upload: "File upload"
+  info_disclosure: "Information disclosure"
+
+# Cells that every parameter gets (query, body, json, path)
+every_param: [sqli, xss_reflected]
+# Body parameters of POST/PUT/PATCH forms
+form_body_param: [xss_stored]
+# Parameter names (lower case) that look like object identifiers; numeric values count too
+idor_names: [id, uid, user, userid, user_id, account, acct, accountid, account_id, num, no, order, orderid,
+             invoice, doc, docid, customer, profile]
+idor_cells: [idor]
+url_names: [url, uri, redirect, redirect_url, redirect_uri, next, return, returnurl, return_url, dest, destination,
+            target, callback, continue, goto, link, site, domain, host]
+url_cells: [open_redirect, ssrf]
+file_names: [file, filename, path, page, template, doc, include, dir, folder, content, view, lang, load, read, document]
+file_cells: [path_traversal]
+# Endpoint-level cells (param '*')
+state_changing_methods: [POST, PUT, PATCH, DELETE]
+state_changing_cells: [csrf]
+login_path_pattern: "(?i)(log-?in|sign-?in|log-?on|auth|session|password|passwd|register|signup|sign-up|account)"
+auth_cells: [auth_session]
+file_input_cells: [file_upload]
+every_surface_cells: [info_disclosure]
+
+# Finding CWE -> class (a finding whose class still has open cells is listed by coverage_status)
+cwe_class:
+  "89": sqli
+  "564": sqli
+  "79": xss_reflected
+  "639": idor
+  "284": idor
+  "285": idor
+  "862": idor
+  "863": idor
+  "918": ssrf
+  "22": path_traversal
+  "98": path_traversal
+  "601": open_redirect
+  "352": csrf
+  "384": auth_session
+  "613": auth_session
+  "287": auth_session
+  "306": auth_session
+  "434": file_upload
+  "200": info_disclosure
+  "209": info_disclosure
+  "538": info_disclosure
+  "548": info_disclosure
+
+# WSTG checklist row id -> class. Exact ids win over the wildcard (prefix*) entries.
+wstg:
+  WSTG-INPV-05: sqli
+  WSTG-INPV-01: xss_reflected
+  WSTG-INPV-02: xss_stored
+  WSTG-ATHZ-04: idor
+  WSTG-INPV-19: ssrf
+  WSTG-ATHZ-01: path_traversal
+  WSTG-CLNT-04: open_redirect
+  WSTG-SESS-05: csrf
+  WSTG-BUSL-08: file_upload
+  WSTG-BUSL-09: file_upload
+  "WSTG-ATHN-*": auth_session
+  "WSTG-SESS-*": auth_session
+  "WSTG-ERRH-*": info_disclosure
+  "WSTG-INFO-*": info_disclosure

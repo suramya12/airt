@@ -7,7 +7,6 @@ import os
 import re
 import secrets as _secrets
 import sys
-from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -18,7 +17,7 @@ from .checklist import mapping
 from .checklist.importer import import_checklist
 from .common import OpError, data_root, kit_root, now_iso, projects_dir
 from .scope import load_manifest
-from .store import Store
+from .store import Store, row_counts
 from .trust.provider import PresenceUnavailable, get_platform_provider
 from .worker import last_worker_error, lock_holder_active, spawn_worker
 
@@ -203,11 +202,16 @@ def start_engagement(target_url, scope_id, credential_profile, checklist_path, c
             for r in p["rows"]:
                 m = p["maps"][r["row_id"]]
                 live = m["route"] == "live"
+                # Under autonomy, unmapped and specialist rows are open work for the model, not "not applicable".
+                model_row = scope.autonomous and m["route"] in ("unmapped", "specialist")
                 store.insert("rows", dict(
                     run_id=run_id, row_id=r["row_id"], source_index=r["source_index"], title=r["title"],
                     route=m["route"], check_id=m["check_id"], check_version=m["check_version"],
-                    state="queued" if live else "not_applicable", verdict="not_assessed",
-                    reason=None if live else m["reason"], needs=None if live else m["needs"],
+                    state="queued" if live else "model_testing" if model_row else "not_applicable",
+                    verdict="not_assessed",
+                    reason=("open work: the model tests this row (autonomous mode); annotate_row closes it"
+                            if model_row else None if live else m["reason"]),
+                    needs=None if live else m["needs"],
                     prior_status=r["prior"]["status"], prior_observation=r["prior"]["observation"],
                     fields_json=json.dumps(r["fields"], ensure_ascii=False),
                     taxonomy_json=json.dumps(r["taxonomy"], ensure_ascii=False),
@@ -277,25 +281,48 @@ def status(run_id):
     try:
         run = store.get_run(run_id)
         rows = store.list_rows(run_id)
-        by_state, by_verdict = Counter(r["state"] for r in rows), Counter(r["verdict"] for r in rows)
-        tested = sum(1 for r in rows if r["state"] == "finished" and r["verdict"] in ("pass", "fail", "inconclusive"))
-        accounted = sum(1 for r in rows if r["state"] in ("finished", "not_applicable"))
+        c = row_counts(rows)
         w = _worker_info(store, run_id)
         if run["status"] in ("finished", "stopped"):
             nxt = "export_csv --run-id " + run_id if run["status"] == "finished" else "resume --run-id " + run_id
         elif run["status"] == "paused":
             nxt = "resume --run-id " + run_id
+        elif run["status"] == "active":
+            nxt = (f"worker ended; autonomous testing continues: coverage_status --run-id {run_id}, "
+                   f"then complete_run --run-id {run_id} when it says complete")
         elif not w["alive"]:
             nxt = "run_worker --run-id " + run_id
         else:
             nxt = "wait; check status again"
+        attention = [{"row_id": r["row_id"], "title": r["title"], "state": r["state"], "verdict": r["verdict"],
+                      "reason": r["reason"]}
+                     for r in rows if r["state"] == "finished" and r["verdict"] in ("inconclusive", "fail")
+                     or r["state"] in ("failed", "error")][:20]
+        last = store.conn.execute("SELECT MAX(ts_utc) FROM events WHERE run_id=?", (run_id,)).fetchone()[0]
         return {"run_id": run_id, "run_status": run["status"], "build": run["build"],
-                "rows_total": len(rows), "rows_accounted": accounted, "rows_tested": tested,
-                "rows_pending": sum(1 for r in rows if r["state"] in ("queued", "running", "waiting", "interrupted")),
-                "by_state": dict(by_state), "by_verdict": dict(by_verdict), "worker": w,
-                "requests_used": run["requests_used"], "next_action": nxt}
+                "rows_total": c["total"], "rows_accounted": c["accounted"], "rows_tested": c["tested"],
+                "rows_pending": c["pending"], "rows_model_testing": c["model_testing"],
+                "by_state": c["by_state"], "by_verdict": c["by_verdict"], "worker": w,
+                "worker_ended_at": run["worker_ended_at"], "last_activity": last,
+                "inconclusive_or_failed_rows": attention,
+                "requests_used": run["requests_used"],
+                "requests_used_note": "counts model requests (send_request) and run_shell proxy traffic only; "
+                                      "browser and scanner traffic are not counted",
+                "browser_pages_visited": _browser_pages(store, run_id), "next_action": nxt}
     finally:
         store.close()
+
+
+def _browser_pages(store: Store, run_id: str) -> int:
+    """Pages the browser ops loaded: crawl pages plus one per navigate/extract/screenshot/attack_surface."""
+    n = 0
+    for e in store.conn.execute("SELECT type, payload_json FROM events WHERE run_id=? AND type LIKE 'browser.%'",
+                                (run_id,)):
+        if e["type"] == "browser.crawl":
+            n += int(json.loads(e["payload_json"]).get("pages_visited") or 0)
+        elif e["type"] in ("browser.navigate", "browser.extract", "browser.screenshot", "browser.attack_surface"):
+            n += 1
+    return n
 
 
 @op(("run_id",), (), "Pending decisions and rows parked with what they need.")
@@ -395,8 +422,8 @@ def pause(run_id):
     store = Store(data_root())
     try:
         st = store.get_run(run_id)["status"]
-        if st not in ("created", "running", "paused"):
-            raise OpError(f"run is {st}; only a created or running run can be paused", "bad_state")
+        if st not in ("created", "running", "active", "paused"):
+            raise OpError(f"run is {st}; only a created, running or active run can be paused", "bad_state")
         if st != "paused":
             store.set_run_status(run_id, "paused", "pause requested")
         return {"run_id": run_id, "status": "paused"}
@@ -644,7 +671,7 @@ def export_csv(run_id):
                          (notes.get(r["row_id"]) or {}).get("note", ""), ";".join(linked.get(r["row_id"], []))]
                 w.writerow(src + [guard(x) for x in extra])
         store.emit(run_id, "export.csv", {"path": str(out), "rows": len(rows)})
-        return {"run_id": run_id, "path": str(out), "rows": len(rows)}
+        return {"run_id": run_id, "path": str(out), "rows": len(rows), "counts": row_counts(rows)}
     finally:
         store.close()
 
@@ -757,7 +784,8 @@ def doctor():
             optional.append({"name": label, "ok": ok, "mode": mode,
                              "detail": f"{mode}: {detail}" + (f". {hint}" if hint else "")})
         except Exception as e:
-            optional.append({"name": label, "ok": False, "detail": f"unavailable ({type(e).__name__}: {e})"})
+            msg = re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", str(e))).strip()[:200]
+            optional.append({"name": label, "ok": False, "detail": f"unavailable ({type(e).__name__}: {msg})"})
     optional.append({"name": "scanner_ports", "ok": bool(listening),
                      "detail": "; ".join(r["detail"] for r in listening) if listening else
                      "nothing found on 127.0.0.1 ports " + ", ".join(str(p) for p in scanner_http.PORTS),
@@ -767,9 +795,18 @@ def doctor():
                          "detail": "Burp Community detected (proxy only): no scanner API; set burp.chain: true "
                                    "to see AIRT traffic in Burp, import saved items (burp_import_items) or "
                                    "Pro issues (burp_import_issues), or skip Burp"})
+    try:
+        from . import toolbelt as _tb
+        optional.extend(_tb.doctor_entries())
+    except Exception as e:
+        optional.append({"name": "toolbelt", "ok": False, "detail": f"unavailable ({type(e).__name__})"})
     optional.append({"name": "mcp_server", "ok": True,
                      "detail": "airt mcp (Claude Code: .mcp.json " + ("present" if (kit_root() / ".mcp.json").is_file()
                                                                         else "missing; run integrate") + ")"})
+    optional.append({"name": "kit_folder", "ok": True,
+                     "detail": "Claude Code loads this kit's .mcp.json, CLAUDE.md and Stop hook only when opened in "
+                               f"{kit_root()}; to use AIRT from another project folder run: "
+                               "airt integrate --into <folder>"})
     has_sdk = importlib.util.find_spec("anthropic") is not None
     optional.append({"name": "api_chat", "ok": has_sdk,
                      "detail": "airt chat (needs ANTHROPIC_API_KEY or ant auth login)" if has_sdk
@@ -780,7 +817,8 @@ def doctor():
 # Adapter and browser operations live in their own modules and self-register via @op on import.
 # They are optional so the core CLI still loads if an adapter module is absent.
 for _mod in ("airt.adapters.ops", "airt.browser.ops", "airt.intake", "airt.probe", "airt.shell", "airt.review",
-             "airt.report", "airt.sessions", "airt.handoff"):
+             "airt.report", "airt.sessions", "airt.handoff", "airt.coverage", "airt.evidence_shot",
+             "airt.toolbelt"):
     try:
         __import__(_mod)
     except ImportError:

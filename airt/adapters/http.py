@@ -48,6 +48,9 @@ def identify(port: int, timeout: float = 0.5) -> dict | None:
         if isinstance(data, dict) and (data.get("code") in ("bad_api_key", "illegal_parameter") or status in (401, 403)):
             return {"port": port, "tool": "zap", "api_key_required": True,
                     "detail": f"ZAP found on :{port}, API key required (set zap.apikey or AIRT_ZAP_APIKEY)"}
+        if status == 400 or "api key" in body.lower():
+            return {"port": port, "tool": "zap", "api_key_required": True, "possible": True,
+                    "detail": f"possibly ZAP requiring an API key on :{port}: set zap.apikey or AIRT_ZAP_APIKEY"}
         status, body = get(base, "/", timeout=timeout, limit=8192)
         if "burp suite" in body.lower():
             return {"port": port, "tool": "burp_proxy",

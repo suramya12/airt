@@ -49,6 +49,9 @@ evidence shows.
   `tls: {verify: false}` tell the tool to accept the target's certificate. A 403 with
   `X-AIRT-Blocked`, or a refused tunnel, is a hard stop: never retry around it, never use tools
   or flags that bypass the proxy (raw sockets, `--noproxy`, other hosts).
+- Pentest tools (sqlmap, ffuf, nuclei, katana, dalfox, ...) run through `run_shell` with `shell` none and an argv
+  array; AIRT adds the proxy, rate limit and required flags and refuses destructive ones. See the skill
+  `airt-toolbelt`.
 - Never install software, change system settings, start background services, read credential
   or data folders, or touch anything outside the run's work folder without the analyst asking.
 - Hard stops hold in every mode: out-of-scope hosts and paths, redirects that leave scope, the
@@ -58,7 +61,7 @@ evidence shows.
 
 - If the manifest has `model_requests: {enabled: true}` (implied by `autonomy: full`), you may write your own HTTP requests and
   payloads and send them with `send_request` (method, url, headers object, body, row_id, purpose).
-  It needs the same run approval (`authorize_active`) and the popup names this capability; under
+  It needs the same run approval (the analyst runs `authorize_active`) and the popup names this capability; under
   `active_testing: auto` it still needs that approval. After approval, send without asking again.
 - AIRT enforces the limits: in-scope URLs only, redirects reported (followed only with
   `follow_redirects`, each hop scope-checked), the method allowlist, a request budget, no Cookie/Authorization/Host headers, size caps, and nothing while
@@ -68,6 +71,8 @@ evidence shows.
   call `session_from_account` (it signs in with AIRT's own browser journey and keeps the cookies in
   the jar `account:<alias>`); `session_list` shows names and flags, never cookie values. Keep payloads proportionate: prove the issue with a minimal,
   non-destructive request (no data deletion, no denial of service, no mass enumeration).
+- Tie each request to its coverage cell with `test_class` and `test_param`. `match` (a regex) already returns up to
+  120 characters of context either side of each hit, so it needs no `.{0,60}` padding.
 - `send_request` returns evidence but sets no verdict. Report what the response shows, cite the
   evidence ID, and say what it does not establish.
 
@@ -79,10 +84,13 @@ evidence shows.
 - **Active** ops (`zap_active_scan`, `burp_scan`, `newman_run`, `browser_interact`, and
   consequential checks like logout) send attack or state-changing traffic. They are blocked
   (`active_not_authorized`) until the analyst approves **one** run-level authorization:
-  `authorize_active --run-id <RUN>` opens the popup. A manifest with `active_testing: auto`
-  pre-authorizes routine automated scans. You cannot click the popup or set `auto` yourself.
-- Do not ask the analyst to approve every step. Run passive work, then request one active
-  authorization before the first active op, and report what it covers.
+  `authorize_active --run-id <RUN>` opens the popup. You do not run it yourself (a model running its own
+  approval is refused): ask the analyst to run `.\airt.ps1 authorize_active --run-id <RUN>` themselves, as their own
+  command in their terminal (in `airt chat` they type `/airt authorize_active --run-id <RUN>`), then check
+  `authz_status`. A manifest with `active_testing: auto` pre-authorizes routine automated scans. You cannot click
+  the popup or set `auto` yourself.
+- Do not ask the analyst to approve every step. Run passive work, then ask the analyst for the one active
+  authorization before the first active op (they run `authorize_active` themselves), and report what it covers.
 
 ## Tools and intake
 
@@ -116,6 +124,13 @@ Intruder, ZAP report export, a page that needs human-like interaction). AIRT doe
 
 - Findings you raise go through `propose_finding`, then `validate_finding` (AIRT replays the request
   and checks the proof, with a control request). They stay "proposed" or "validated".
+- One finding per issue, with its **affected URLs** (instances): a second URL with the same CWE attaches to the
+  first finding (`propose_finding` says `attached_to`); `separate` plus a `note` forces a new one.
+  `validate_finding --instance-id` proves one URL.
+- Every reported finding needs its report fields and figures: `update_finding` (observation, impact, scenario,
+  remediation, references, CVSS vector) and screenshots from `capture_evidence_screenshot` (request and response as
+  an image) or `browser_screenshot --finding-id` (the page, `--session` for signed in). A finding without them is
+  listed by `coverage_status` as incomplete.
 - Only the analyst's `review_finding` (an approval popup) confirms a finding. Never describe a
   finding as confirmed before `list_findings` shows it so. Tool findings are leads: run
   `recheck_scanner_findings` and say which look like false positives.
@@ -133,3 +148,19 @@ Intruder, ZAP report export, a page that needs human-like interaction). AIRT doe
   what the observation establishes and what it does not.
 - "Row N" means the spreadsheet row the analyst sees (header = row 1). AIRT row IDs are
   `R` + that number, e.g. row 18 = `R018`.
+
+## Be meticulous: coverage
+
+- In an autonomous run, AIRT keeps a **coverage matrix**: each page (surface) x parameter x vulnerability class that
+  applies is a test cell. `browser_crawl` (call it until `frontier_remaining` is 0), `browser_attack_surface`,
+  `add_surface` and your own `send_request` calls fill it. `coverage_status` lists what is open and the `next` cells.
+- Work every cell: `send_request` with `test_class` and `test_param`, then `record_coverage` (`tested_clean`,
+  `vulnerable`, `not_applicable` with a reason, `blocked` with the refusal code). `tested_clean` and `vulnerable`
+  need evidence from a request to that surface.
+- **Sweep rule**: a hit on one surface is not the end of the class. Test the same class on every other surface in the
+  matrix, and list every affected URL on the finding.
+- Unmapped checklist rows are `model_testing` (open work), not "not applicable". `annotate_row` closes each; closing a
+  whole class gives the rows mapped to it a model-proposed verdict.
+- **Never end your turn while `coverage_status` says incomplete, unless it reports a hard stop; then say which and
+  what the analyst can change.** A Stop hook (`airt hook-stop`) and `airt chat` send you back if you try. When it
+  says `complete`, call `complete_run`, then `build_report` (a draft; `final=true` after the analyst confirms).

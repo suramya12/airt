@@ -1,6 +1,6 @@
 # AIRT build status
 
-Updated 2026-12-02. v0.5.0. Resume work from "Next" below.
+Updated 2026-12-02. v0.6.0. Resume work from "Next" below.
 
 Tested on: Windows 11 Home (build 26300), Python 3.12.10, Playwright 1.49.1 (Chromium 1148),
 Codex CLI 0.172.0. macOS and Linux: launchers and setup.sh written, **untested**.
@@ -48,6 +48,9 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 | **Report**: build_report md/html/json/sarif, coverage adds up, fixture warning, HTML escaping | fixture + demo | tests/test_review_report.py |
 | **Signed-in send_request**: session jars, `session_from_account` on demo user-a, no cookie values in output | live (demo app) | tests/test_sessions_burp_handoff.py |
 | **Burp Community**: chaining for send_request, run_shell, browser; out-of-scope never reaches Burp; `burp_import_items` | fake upstream proxy | tests/test_sessions_burp_handoff.py |
+| **Coverage gate**: surface/frontier/cell matrix from crawl and recon, record_coverage rules, coverage_status, complete_run, Claude Code Stop hook and API-chat auto-continue with release valves | live (demo app) + unit | tests/test_coverage_report.py, test_p4b_feedback.py |
+| **Per-finding report**: html/pdf/docx/md/json/sarif, nine-row table per finding, numbered figures, affected-URL instances, draft vs final, portable (no local paths) | live (demo app) | tests/test_coverage_report.py, test_p4d_report.py |
+| **Toolbelt** through run_shell: proxy flag, rate limit, scope check on URL args, forbidden flags, nuclei -no-interactsh, import_tool_output | stub tools | tests/test_toolbelt.py |
 | **Computer-control handoff**: request/submit, drop-folder only, PNG/JPEG/Burp XML/ZAP JSON ingest, popup title fixed | unit | tests/test_sessions_burp_handoff.py |
 | Open target end to end via worker; worker crash surfaces in status; `@file`, `--args-file`, `--header`, `shell: none` | live (demo app) | tests/test_worker_startup.py, test_p1_misc.py |
 | **Burp** issue import + scan; HSTS/TLS-cookie mapped, offsite dropped | fixture | tests/test_adapters_burp.py (6 w/ postman) |
@@ -86,6 +89,8 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
   matching catalog check, so they don't link to rows.
 
 ## Next (in order)
+
+0. Built-in chat for any provider (OpenRouter first), launcher menu, local chat UI (in progress).
 
 1. Live adapter runs: one real ZAP passive+active, one Burp scan, one newman collection, each
    against the demo or an authorized target; confirm findings map and scope-drop as in fixtures.

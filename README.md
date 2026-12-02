@@ -47,6 +47,10 @@ surface, writes its own payloads, runs shell tools, proves what it finds, and wr
   path. Commands run as your Windows user. For a hard boundary, run AIRT in a VM or WSL whose only
   way out is the proxy. See [docs/TRUST-BOUNDARY.md](docs/TRUST-BOUNDARY.md).
 - Signed-in testing works through `send_request` sessions, not through `run_shell`.
+- The toolbelt (sqlmap, ffuf, nuclei, and the rest) is tested with stub programs, not the real
+  tools, and `setup.ps1 -Toolbelt` hasn't downloaded from GitHub on a test machine yet.
+- The stop gate is a Claude Code hook and an API-chat loop. Codex has no blocking hook, so there
+  the rule to keep going is written instructions only.
 - Eight common ZAP passive alerts (CSP, clickjacking, X-Content-Type-Options, server banner, and
   others) don't link to checklist rows yet, because the catalog has no matching check. They still
   appear as findings.
@@ -67,6 +71,16 @@ surface, writes its own payloads, runs shell tools, proves what it finds, and wr
   inside scope, and keep a signed-in session whose cookie values the model never sees.
 - **Shell and pentest tools** (autonomous mode). `run_shell` runs PowerShell, cmd, or a plain
   argument list in a per-run work folder, with web traffic forced through AIRT's scope proxy.
+- **It doesn't stop early.** While crawling, AIRT lists every page, form, endpoint, and
+  parameter, and the attacks each one needs (SQL injection and XSS on every parameter, IDOR on
+  ID-like ones, open redirect and SSRF on URL-like ones, and more). The model closes each item
+  only by citing a request it sent there. `coverage_status` reports what's left, and in Claude Code
+  a Stop hook sends the model back to work until coverage is complete or a hard stop applies.
+- **Every affected URL.** The same weakness found on another URL joins the existing finding as
+  another affected URL, each proved on its own.
+- **Pentest toolbelt** (optional). sqlmap, ffuf, nuclei, katana, dalfox, arjun, sslscan,
+  jwt_tool, commix, and wafw00f through `run_shell`. AIRT adds the proxy and a rate limit, checks
+  every target URL against scope, and refuses dangerous flags (`--os-shell`, out-of-band callbacks).
 - **Real scanner runs.** `zap_spider` and `zap_active_scan` start ZAP inside a scope context, poll
   it under your budget and pause controls, and import the alerts. Burp Pro scans through its API.
 - **Findings that hold up.** The model records what it finds with `propose_finding`, proves it
@@ -95,6 +109,9 @@ surface, writes its own payloads, runs shell tools, proves what it finds, and wr
 | `send_request`, `validate_finding`, `recheck_scanner_findings` | Starts one model-written HTTP request (or a replay) | AIRT scope checks, budget, optional Burp chain | Live (demo app) |
 | `session_from_account`, `session_list`, `session_clear` | Signs in through the browser and keeps a cookie jar for `send_request` | Scope router | Live (demo app) |
 | `run_shell` | Starts a command or tool on your machine | AIRT scope proxy (see limits) | Live (demo app) |
+| `run_shell` with a toolbelt tool, `import_tool_output` | Starts sqlmap, ffuf, nuclei and others with AIRT's proxy, rate limit, and scope check added; imports their results | AIRT scope proxy | Stub tools |
+| `coverage_status`, `record_coverage`, `add_surface`, `complete_run` | Tracks every page, parameter, and attack still to test; refuses to complete early | None | Live (demo app) |
+| `capture_evidence_screenshot` | Draws a proof request and response as a Repeater-style image | None (offline render) | Unit tests |
 | `zap_spider`, `zap_active_scan` | Starts a ZAP spider or active scan in an AIRT scope context, then imports alerts | ZAP to target directly | Fake ZAP server |
 | `zap_passive_read` | Reads ZAP's passive alerts after its queue drains | None from AIRT | Fake ZAP server |
 | `zap_import_report`, `burp_import_issues`, `burp_import_items` | Reads a saved report or Burp "Save items" export | None | Fixtures |
@@ -108,8 +125,8 @@ surface, writes its own payloads, runs shell tools, proves what it finds, and wr
 - Python 3.11 or newer, and internet access for the first setup
 - One chat client: Claude Code, Codex CLI, or an Anthropic API key
 - Optional: OWASP ZAP (daemon or GUI with the API on), Burp Suite **Professional** for scans or
-  **Community** for proxy and GUI work, and `newman` (`npm i -g newman`) with a Postman
-  collection
+  **Community** for proxy and GUI work, `newman` (`npm i -g newman`) with a Postman
+  collection, and the [pentest toolbelt](#pentest-toolbelt-optional) (sqlmap, ffuf, nuclei, and more)
 
 ## Install
 
@@ -151,7 +168,8 @@ line that `integrate` prints, remove it with `codex mcp remove airt`.
 
 ## Pick your chat client
 
-**Claude Code (subscription).** Open the repo folder in Claude Code. It reads `CLAUDE.md` (which
+**Claude Code (subscription).** Open the repo folder itself in Claude Code (not a parent
+folder), or run `.\airt.ps1 integrate --into <your folder>` to wire AIRT into the folder you use. It reads `CLAUDE.md` (which
 imports `AGENTS.md`), the skills in `.claude/skills/`, and the `airt` MCP server from `.mcp.json`.
 Approve the `airt` server when asked. The operations appear as `mcp__airt__*` tools.
 
@@ -191,9 +209,9 @@ allowed to test. Point the example at yours.
    .\airt.ps1 run_worker --run-id <RUN>
    ```
 
-2. Approve the run once when the model asks. It runs
-   `.\airt.ps1 authorize_active --run-id <RUN>`; read the popup and approve. With autonomous mode
-   on, this is the only prompt you get.
+2. When the model asks, run `.\airt.ps1 authorize_active --run-id <RUN>` yourself, in your own
+   terminal, read the popup, and approve. The model doesn't run it (Claude Code's safety check
+   rightly refuses that). With autonomous mode on, this is the only prompt you get.
 3. Ask, in this order:
    - *"Map the attack surface and show me a screenshot of the main pages."*
    - *"Run the passive checks and a ZAP scan if ZAP is up."*
@@ -219,7 +237,7 @@ allowed to test. Point the example at yours.
 | Work | Examples | What you do |
 |---|---|---|
 | Passive | header, cookie, and cache checks, crawling, screenshots, attack-surface map, ZAP passive read, report imports | Nothing. It runs on its own. |
-| Active | ZAP active scan, Burp scan, newman, state-changing browser steps | Approve one popup per run (`authorize_active`). `active_testing: auto` pre-approves these scanners. |
+| Active | ZAP active scan, Burp scan, newman, state-changing browser steps | Run `authorize_active` yourself and approve its popup, once per run. `active_testing: auto` pre-approves these scanners. |
 | Autonomous mode (`autonomy: full`) | the model's own payloads, `run_shell`, playbooks, validation | The same one popup, which then names these powers and their budgets. Required even under `auto`. No more prompts after it. |
 | Consequential rows | logout and similar one-off actions | One `decide` popup per row. |
 | Final finding verdict | confirm or reject a finding | `review_finding` (analyst only; the model can't call it). |
@@ -243,20 +261,43 @@ counts as approval.
 
 ## The report
 
-When the engagement is finished, the model builds the report on its own (or ask *"Give me the
-report"*). It runs `build_report` and hands you the paths in `exports/<RUN>/`:
+When coverage is complete, the model builds the report on its own (or ask *"Give me the
+report"*). `build_report` writes to `exports/<RUN>/`:
 
 | File | For |
 |---|---|
-| `report.html` | Open this one. A single self-contained file: scope and authorization, coverage, findings by severity with CWE, OWASP, CVSS, reproduction steps, evidence, and validation replays, false positives in their own section, autonomous activity, and the audit-log hash |
-| `report.md` | The same content, for editing into your own template |
-| `findings.json` | Machine-readable findings (schema `airt.findings/1`) |
-| `findings.sarif` | SARIF 2.1.0 for GitHub code scanning, DefectDojo, and similar tools |
+| `report.html` | Open this one. Self-contained, screenshots embedded |
+| `report.pdf` | The same report, A4, ready to send |
+| `report.docx` | The same report in Word, to edit into your own template |
+| `findings.json`, `findings.sarif` | Machine-readable findings for DefectDojo, GitHub code scanning, and similar tools |
 | `checklist.csv` | Your checklist with AIRT's verdicts, the model's proposed verdicts, and linked finding IDs |
+| `evidence/` | Copies of the cited evidence. The report has no local paths, so you can hand the folder over |
 
-If any result came from recorded fixtures, the report opens with a warning box. Findings the
-model validated show as *validated*; only your `review_finding` makes them *confirmed*. The
-files stay on your machine.
+It holds a title page, executive summary, findings summary, scope and methodology, a coverage
+summary (with a red box listing any gaps), and **Vulnerability Details**: one bordered table per
+finding with the name (severity-coloured), CWE, OWASP Top 10, severity, CVSS score and vector,
+observation and potential impact, exploitation scenario, numbered screenshots with captions,
+affected URLs, remediation, and references. A missing field reads *Not provided*. Severity
+follows the CVSS score, and OWASP is filled from the CWE.
+
+Screenshots come from two places: `capture_evidence_screenshot` draws the proof request and
+response like Burp Repeater, with the proof highlighted, and `browser_screenshot` shows the page,
+signed in if needed (for example the account page after a login bypass, or an XSS pop-up).
+
+A **draft** (default) includes findings the model validated. `--final true` includes only the
+ones you confirmed with `review_finding`. Unvalidated leads and false positives go to the
+appendices. If any result came from recorded fixtures, the report opens with a warning box.
+
+## Pentest toolbelt (optional)
+
+`.\setup.ps1 -Toolbelt` installs sqlmap, arjun, wafw00f, and commix into the venv, and downloads
+ffuf, nuclei, katana, and dalfox from their official GitHub releases into `tools\`, checking
+each file against the release's published checksums. `doctor` shows which tools it finds. The
+model runs them through `run_shell --shell none --argv ...`; AIRT adds the proxy flag, a rate
+limit (20 requests a second by default, `autonomy.tool_rate_max`), and nuclei's
+`-no-interactsh`, so nothing calls out to a third-party server. `import_tool_output` feeds
+nuclei results into findings and ffuf or katana results into the coverage list. Network tools
+(nmap, Wireshark) aren't supported: they get around the scope proxy.
 
 ## Burp Community and computer control
 
@@ -319,7 +360,7 @@ Everything lives in the data folder (`%LOCALAPPDATA%\AIRT` or `.data\`):
 ```text
 airt.db                     runs, rows, findings, approvals, hash-chained event log
 evidence/                   sanitized JSON and PNG evidence, named by hash (EV-...)
-exports/<RUN>/              checklist.csv, report.md, report.html, findings.json, findings.sarif
+exports/<RUN>/              report.html, report.pdf, report.docx, findings.json, findings.sarif, checklist.csv, evidence/
 workspace/<RUN>/            run_shell's working folder
 sessions/<RUN>/             cookie jars for send_request sessions (values never shown)
 handoffs/<RUN>/<H-...>/     computer-control drop folders

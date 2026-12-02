@@ -13,7 +13,11 @@ Inputs: run ID (ask if absent; `status` errors list recent runs).
 Commands:
 - Start or attach to the background worker (safe to repeat; never starts a second one):
   `.\airt.ps1 run_worker --run-id <RUN>`
-- Progress: `.\airt.ps1 status --run-id <RUN>`
+- Progress: `.\airt.ps1 status --run-id <RUN>` (an autonomous run stays `active` after the worker ends: keep going
+  with `coverage_status`, then `complete_run`)
+- Active ops and own payloads need the run's one approval. You do not run `authorize_active`: ask the analyst to run
+  `.\airt.ps1 authorize_active --run-id <RUN>` themselves, as their own command, and click the popup (in `airt chat`:
+  `/airt authorize_active --run-id <RUN>`); then check `authz_status`.
 - Pause / resume / stop: `.\airt.ps1 pause --run-id <RUN>` (also `resume`, `stop`)
 
 - Own payloads (only if `authz_status` shows `model_requests: true` and authorized):

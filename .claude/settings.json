@@ -1,6 +1,23 @@
 {
-  "enabledMcpjsonServers": ["airt"],
+  "enabledMcpjsonServers": [
+    "airt"
+  ],
   "permissions": {
-    "allow": ["mcp__airt"]
+    "allow": [
+      "mcp__airt"
+    ]
+  },
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$CLAUDE_PROJECT_DIR/airt.sh\" hook-stop",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
   }
 }

@@ -265,10 +265,14 @@ class Worker:
                     outcome = "idle_waiting_on_analyst"
                     s.emit(self.run_id, "worker.idle_waiting_on_analyst", {"rows": on_analyst})
                 else:
-                    final = "interrupted" if left else "finished"
+                    # The worker ending is not the run ending while the model can still test: an autonomous run
+                    # stays active until the analyst stops it or complete_run says coverage is done.
+                    open_work = scope.autonomous or bool(scope.model_requests.get("enabled"))
+                    final = "interrupted" if left else "active" if open_work else "finished"
                     s.set_run_status(self.run_id, final, "no runnable rows left",
                                      {"interrupted_rows": [r["row_id"] for r in left]})
         finally:
+            s.conn.execute("UPDATE runs SET worker_ended_at=? WHERE run_id=?", (now_iso(), self.run_id))
             session.close()
             s.emit(self.run_id, "worker.exited", {"pid": os.getpid(), "outcome": outcome})
         self.log(f"worker exit ({outcome})")

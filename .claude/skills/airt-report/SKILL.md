@@ -1,6 +1,6 @@
 ---
 name: airt-report
-description: Build the engagement report (Markdown, HTML, JSON, SARIF), export the filled checklist CSV, summarise findings, and verify the activity log. Use for "report", "give me the report", "final report", "export", "findings", "give me the filled checklist", "verify the log", or when an engagement is finished.
+description: Build the engagement report (HTML, PDF, Word, Markdown, JSON, SARIF), export the filled checklist CSV, summarise findings, and verify the activity log. Use for "report", "give me the report", "final report", "export", "findings", "give me the filled checklist", "verify the log", or when an engagement is finished.
 ---
 
 # Report and export
@@ -12,23 +12,40 @@ At the end of an engagement, build the report without being asked.
 Inputs: run ID.
 
 Steps:
-1. `.\airt.ps1 recheck_scanner_findings --run-id <RUN>` if scanner findings exist and it hasn't
+1. In an autonomous run, `.\airt.ps1 coverage_status --run-id <RUN>` must say `complete` (or a hard
+   stop), then `.\airt.ps1 complete_run --run-id <RUN>`. Findings need their report fields first:
+   `update_finding --finding-id <F> --observation ... --impact ... --scenario ... --remediation ...
+   --references ... --cvss-vector ...` and figures from `capture_evidence_screenshot` or
+   `browser_screenshot --finding-id <F>`.
+2. `.\airt.ps1 recheck_scanner_findings --run-id <RUN>` if scanner findings exist and it hasn't
    run (needs model requests on and the run authorized; skip it otherwise and say so).
-2. `.\airt.ps1 list_findings --run-id <RUN>` (counts per status, duplicates grouped).
-3. `.\airt.ps1 verify_log`
-4. `.\airt.ps1 export_csv --run-id <RUN>` (checklist with AIRT verdicts, model-proposed verdicts,
+3. `.\airt.ps1 list_findings --run-id <RUN>` (counts per status, affected URLs per finding).
+4. `.\airt.ps1 verify_log`
+5. `.\airt.ps1 export_csv --run-id <RUN>` (checklist with AIRT verdicts, model-proposed verdicts,
    and linked finding IDs).
-5. `.\airt.ps1 build_report --run-id <RUN>` (writes `report.md`, `report.html`, `findings.json`,
-   `findings.sarif` to `<data_root>/exports/<RUN>/`; `--formats md,html` limits it).
+6. `.\airt.ps1 build_report --run-id <RUN>` writes to `<data_root>/exports/<RUN>/`:
+   `report.html` (one self-contained file), `report.pdf`, `report.docx`, `findings.json`,
+   `findings.sarif` by default; `--formats md,html` picks others (`html,pdf,docx,md,json,sarif`).
+   The report is portable: screenshots are embedded and cited evidence is copied to
+   `exports/<RUN>/evidence/`. It has no absolute paths.
+
+**Draft vs final.** The default is a DRAFT: validated and confirmed findings, each with a table
+(name, CWE, OWASP, severity, CVSS, observation, impact, scenario, figures, affected URLs,
+remediation, references; a missing field reads "Not provided"). `--final true` makes a FINAL report
+with analyst-confirmed findings only (and only their validated affected URLs); run it after the
+analyst has confirmed findings with `review_finding`. Unvalidated leads and false positives go to
+appendices. Other sections: executive summary, scope and methodology, coverage summary (with the
+gaps), the audit-log check and known limitations.
 
 Output to the analyst:
-- The paths of `report.html` (open this one first), `report.md`, `findings.json`,
-  `findings.sarif`, and the checklist CSV, exactly as the ops returned them.
+- The paths of `report.html` (open this one first), `report.pdf`, `report.docx`, `findings.json`,
+  `findings.sarif`, and the checklist CSV, exactly as the ops returned them, and whether it is a
+  draft or final.
 - Findings by severity and status: validated, proposed, likely false positive, and how many are
   still waiting for the analyst's `review_finding`. Never call a finding confirmed unless
   `list_findings` shows `confirmed`.
 - Coverage: rows accounted for vs rows tested, counts by verdict, rows with model-proposed
-  verdicts only.
+  verdicts only, and any open cells.
 - Whether any result came from fixtures (the report shows a warning box), and the
   `verify_log` result.
 - Exports stay on this machine; sending them to clients, SOC, or remediation teams is the

@@ -6,7 +6,9 @@ active-testing authorization before it executes. No arbitrary page JavaScript is
 """
 from __future__ import annotations
 
-from .. import redact
+from urllib.parse import urljoin, urlsplit
+
+from .. import coverage, evidence, redact
 from ..common import OpError
 from ..ops import op
 from . import explore
@@ -32,10 +34,28 @@ def _register_cookies(mc) -> None:
         pass
 
 
-@op(("run_id",), ("path",), "Open an in-scope path in the browser; returns final URL, status, title.")
-def browser_navigate(run_id, path="/"):
+def _store_recon(store, scope, run_id: str, adapter: str, observation: dict, touched=()) -> str:
+    """Keep a recon result as evidence (citable in annotate_row, record_coverage, findings) and link it to
+    the surface entries it produced."""
+    build = store.get_run(run_id)["build"]
+    rec = evidence.store_json(store.data_root, observation, adapter=adapter, run_id=run_id, row_id="",
+                              environment=scope.environment, build=build, account_alias="anonymous",
+                              extra={"author": "model"})
+    _save_evidence(store, rec)
+    ids = [t for t in touched if t]
+    if ids:
+        with store.tx():
+            store.conn.execute("UPDATE surface SET page_evidence_id=COALESCE(page_evidence_id, ?) WHERE run_id=? "
+                               f"AND id IN ({','.join('?' for _ in ids)})", [rec["id"], run_id, *ids])
+    return rec["id"]
+
+
+@op(("run_id",), ("path", "url"),
+    "Open an in-scope page in the browser (path on the primary origin, or a full in-scope url with its "
+    "query); returns final URL, status, title.")
+def browser_navigate(run_id, path="/", url=None):
     with explore.open_session(run_id, "try") as (store, scope, session, _):
-        url = explore.resolve_url(scope, path)
+        url = explore.resolve_target(scope, path, url)
         mc, page = explore.fresh_page(session)
         resp = explore.go(page, url)
         _register_cookies(mc)
@@ -45,34 +65,42 @@ def browser_navigate(run_id, path="/"):
         return redact.scrub(out)
 
 
-@op(("run_id",), ("start_path", "max_pages"),
-    "Breadth-first crawl of in-scope same-origin links (default 20 pages, cap 50); lists URLs and forms.")
-def browser_crawl(run_id, start_path="/", max_pages=explore.DEFAULT_PAGES):
+@op(("run_id",), ("start_path", "url", "max_pages"),
+    "Breadth-first crawl of in-scope same-origin links (default 20 pages per call, cap 50). Resumable: every "
+    "call continues from the run's frontier (path plus query; at most 25 variants per path and parameter "
+    "set), so call it until frontier_remaining is 0. Every page, form and query parameter feeds the "
+    "coverage surface. Returns visited, queued_remaining, stopped_by (max_pages, frontier_empty, "
+    "variant_cap, budget, window), skip counts, URLs, forms and an evidence_id.")
+def browser_crawl(run_id, start_path="/", max_pages=explore.DEFAULT_PAGES, url=None):
     try:
         n = int(max_pages)
     except (TypeError, ValueError):
         raise OpError("max_pages must be an integer", "bad_input")
     n = max(1, min(n, explore.MAX_PAGES_CAP))
     with explore.open_session(run_id, "try") as (store, scope, session, _):
-        url = explore.resolve_url(scope, start_path)
+        start = explore.resolve_target(scope, start_path, url)
         mc, page = explore.fresh_page(session)
-        res = explore.crawl(page, scope, url, n)
+        res = explore.crawl(page, scope, store, run_id, start, n)
         _register_cookies(mc)
+        touched = res.pop("_touched", [])
         res = redact.scrub({**res, **_via(session)})
-        store.emit(run_id, "browser.crawl", {"start": safe_url(url), "max_pages": n,
+        res["evidence_id"] = _store_recon(store, scope, run_id, "browser_crawl", dict(res), touched)
+        store.emit(run_id, "browser.crawl", {"start": safe_url(start), "max_pages": n,
                                              "pages_visited": res["pages_visited"],
-                                             "urls": len(res["in_scope_urls"]), "forms": len(res["forms"])})
+                                             "urls": len(res["in_scope_urls"]), "forms": len(res["forms"]),
+                                             "stopped_by": res["stopped_by"], "queued": res["queued_remaining"],
+                                             "evidence": res["evidence_id"]})
         return res
 
 
-@op(("run_id",), ("path", "what"),
-    "Read a page: what=text (default, sanitized, ~5000 chars), links, or forms (input names only).")
-def browser_extract(run_id, path="/", what="text"):
+@op(("run_id",), ("path", "url", "what"),
+    "Read a page: what=text (default, sanitized, ~5000 chars), links, or forms (input names only). path or url.")
+def browser_extract(run_id, path="/", what="text", url=None):
     what = (what or "text").strip().lower()
     if what not in ("text", "links", "forms"):
         raise OpError("what must be one of text, links, forms", "bad_input")
     with explore.open_session(run_id, "try") as (store, scope, session, _):
-        url = explore.resolve_url(scope, path)
+        url = explore.resolve_target(scope, path, url)
         mc, page = explore.fresh_page(session)
         explore.go(page, url)
         _register_cookies(mc)
@@ -97,26 +125,94 @@ def _save_evidence(store, rec) -> None:
                                                       "run_id", "row_id", "ts_utc")}, replace=True)
 
 
-@op(("run_id",), ("path", "full_page"),
-    "Take a screenshot of an in-scope page to look at the UI. Returns the PNG path (open it to see the "
-    "page) and an evidence ID. Skipped if a secret is visible on the page.")
-def browser_screenshot(run_id, path="/", full_page=False):
-    with explore.open_session(run_id, "try") as (store, scope, session, _):
-        url = explore.resolve_url(scope, path)
-        mc, page = explore.fresh_page(session)
-        resp = explore.go(page, url)
+def _load_session_cookies(store, scope, run_id: str, mc, name: str) -> int:
+    """Put the in-scope cookies of a session jar into the browser context. Values are never printed."""
+    from .. import sessions
+    jar = sessions.open_jar(store, run_id, name)
+    cookies = []
+    for c in jar.jar:
+        domain = c.domain.removesuffix(".local")          # http.cookiejar's name for a dotless host
+        if not sessions._in_scope_host(scope, domain):
+            continue
+        cookies.append({"name": c.name, "value": c.value or "", "domain": domain,
+                        "path": c.path or "/", "secure": bool(c.secure), "expires": float(c.expires or -1)})
+    if cookies:
+        mc.ctx.add_cookies(cookies)
+    return len(cookies)
+
+
+_BANNER_JS = """text => { const d = document.createElement('div'); d.textContent = text;
+  d.style.cssText = 'position:fixed;left:0;right:0;top:0;z-index:2147483647;background:#C62828;color:#fff;' +
+  'font:bold 14px monospace;padding:6px 12px;white-space:pre-wrap;word-break:break-all';
+  document.body.appendChild(d); }"""
+
+
+@op(("run_id",), ("path", "url", "full_page", "session", "finding_id", "caption"),
+    "Take a screenshot of an in-scope page to look at the UI, or as a report figure. path, or a full in-scope "
+    "url with its query (for example a reflected payload). session names a cookie jar (session_list): its "
+    "in-scope cookies are loaded so the page is shown signed in (values never printed). A JavaScript "
+    "alert/confirm/prompt the page raises is dismissed, recorded and drawn as a banner on the PNG. With "
+    "finding_id (and caption) the PNG is added to that finding's screenshots. Returns the PNG path (open it "
+    "to see the page) and an evidence ID. Skipped if a secret is visible on the page.")
+def browser_screenshot(run_id, path="/", full_page=False, url=None, session=None, finding_id=None, caption=None):
+    from .. import review
+    with explore.open_session(run_id, "try") as (store, scope, bsession, _):
+        target = explore.resolve_target(scope, path, url)
+        f = None
+        if finding_id not in (None, ""):
+            f = review._finding(store, finding_id)
+            if f["run_id"] != run_id:
+                raise OpError(f"finding {finding_id} belongs to another run", "finding_wrong_run")
+        text = review._text(caption, "caption", 300)
+        mc, page = explore.fresh_page(bsession)
+        used_cookies = _load_session_cookies(store, scope, run_id, mc, session) if session not in (None, "") else 0
+        dialogs: list[dict] = []
+
+        def on_dialog(d):
+            if len(dialogs) < 10:
+                dialogs.append({"type": d.type, "message": redact.scrub(d.message)[:300]})
+            try:
+                d.dismiss()
+            except Exception:
+                pass
+
+        page.on("dialog", on_dialog)
+        resp = explore.go(page, target)
         _register_cookies(mc)
         if str(full_page).lower() in ("1", "true", "yes", "on"):
             page.set_viewport_size({"width": 1280, "height": min(page.evaluate("document.body.scrollHeight") or 800, 6000)})
+        if dialogs:
+            try:
+                page.evaluate(_BANNER_JS, "dialog: " + " | ".join(f"{d['type']}({d['message']})" for d in dialogs))
+            except Exception:
+                pass
         rec, why = safe_screenshot(page, store.data_root, run_id, "browser_screenshot")
         out = {"url": explore.clean(safe_url(page.url), 500), "status": resp.status if resp else None,
-               "title": _title(page), **_via(session)}
+               "title": _title(page), **_via(bsession)}
+        if session not in (None, ""):
+            out["session"] = str(session)
+            out["session_cookies_loaded"] = used_cookies
+        if dialogs:
+            out["dialogs"] = dialogs
         if rec:
             _save_evidence(store, rec)
             out.update(evidence_id=rec["id"], png_path=str(store.data_root / rec["path"]))
+            if dialogs:
+                obs = evidence.store_json(store.data_root, {"url": out["url"], "dialogs": dialogs,
+                                                            "screenshot": rec["id"]}, adapter="browser_dialog",
+                                          run_id=run_id, row_id="", environment=scope.environment,
+                                          build=store.get_run(run_id)["build"], account_alias="anonymous")
+                _save_evidence(store, obs)
+                out["dialog_evidence_id"] = obs["id"]
+            if f is not None:
+                with store.tx():
+                    review.attach_screenshot(store, f["id"], rec["id"], text)
+                out["attached_to"] = f["id"]
         else:
             out["skipped"] = why
-        store.emit(run_id, "browser.screenshot", {"url": safe_url(url), "evidence": out.get("evidence_id")})
+        store.emit(run_id, "browser.screenshot", {"url": safe_url(target), "evidence": out.get("evidence_id"),
+                                                  "session": str(session) if session else None,
+                                                  "dialogs": len(dialogs)})
         return redact.scrub(out)
 
 
@@ -147,13 +243,47 @@ _SURFACE_JS = r"""() => {
 }"""
 
 
-@op(("run_id",), ("path",),
+_FIELD_HINTS = {"password": "password", "file": "file", "number": "numeric", "range": "numeric",
+                "submit": "submit", "button": "submit", "image": "submit", "reset": "submit"}
+
+
+def _register_surface_from(store, scope, run_id: str, page_url: str, surface: dict) -> list[str]:
+    """Forms, query parameters and JS endpoints of a page join the coverage surface (best effort)."""
+    touched = []
+    try:
+        sid, _ = coverage.register_surface(store, scope, run_id, "GET", page_url, (), "attack_surface")
+        touched.append(sid)
+        for f in surface.get("forms", []):
+            loc = "query" if f["method"] == "GET" else "body"
+            params = [{"name": x["name"], "location": loc, "type_hint": _FIELD_HINTS.get(x["type"], "text")}
+                      for x in f.get("fields", [])]
+            touched.append(coverage.register_surface(store, scope, run_id, f["method"], f["action"], params,
+                                                     "attack_surface")[0])
+        for u, names in (surface.get("params") or {}).items():
+            touched.append(coverage.register_surface(store, scope, run_id, "GET", u,
+                                                     [{"name": n, "location": "query"} for n in names],
+                                                     "attack_surface")[0])
+        for e in surface.get("endpoints", []):
+            ep = e["url"] if e["url"].startswith("http") else urljoin(page_url, e["url"])
+            if urlsplit(ep).scheme in ("http", "https"):
+                touched.append(coverage.register_surface(store, scope, run_id, "GET", ep, (), "attack_surface")[0])
+        for name in surface.get("file_uploads", []):
+            touched.append(coverage.register_surface(store, scope, run_id, "POST", page_url,
+                                                     [{"name": name, "location": "body", "type_hint": "file"}],
+                                                     "attack_surface")[0])
+    except Exception:
+        pass
+    return touched
+
+
+@op(("run_id",), ("path", "url"),
     "Map a page's attack surface: forms and field types, query parameter names, script sources, "
     "endpoints referenced in inline JS, hidden fields, uploads, event handlers, cookies (names and "
-    "flags only), and security headers. Read-only.")
-def browser_attack_surface(run_id, path="/"):
+    "flags only), and security headers. Read-only. path or a full in-scope url. The result is kept as "
+    "evidence (evidence_id) and its forms, parameters and endpoints join the coverage surface.")
+def browser_attack_surface(run_id, path="/", url=None):
     with explore.open_session(run_id, "try") as (store, scope, session, _):
-        url = explore.resolve_url(scope, path)
+        url = explore.resolve_target(scope, path, url)
         mc, page = explore.fresh_page(session)
         resp = explore.go(page, url)
         _register_cookies(mc)
@@ -176,9 +306,13 @@ def browser_attack_surface(run_id, path="/"):
         out = {"url": explore.clean(safe_url(page.url), 500), "status": resp.status if resp else None,
                "title": _title(page), **_via(session), "security_headers": {k: hdrs.get(k) for k in sec}, "cookies": cookies,
                **surface}
+        out = redact.scrub(out)
+        touched = _register_surface_from(store, scope, run_id, page.url, surface)
+        out["evidence_id"] = _store_recon(store, scope, run_id, "browser_attack_surface", dict(out), touched)
         store.emit(run_id, "browser.attack_surface", {"url": safe_url(url), "forms": len(surface["forms"]),
-                                                      "endpoints": len(surface["endpoints"])})
-        return redact.scrub(out)
+                                                      "endpoints": len(surface["endpoints"]),
+                                                      "evidence": out["evidence_id"]})
+        return out
 
 
 @op(("run_id", "steps_json"), (),

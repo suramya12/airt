@@ -30,6 +30,10 @@ def origin_of(url: str) -> str | None:
     return f"{p.scheme}://{p.hostname.lower()}:{port}"
 
 
+def _flag(v) -> bool:
+    return v if isinstance(v, bool) else str(v).strip().lower() not in ("0", "false", "no", "off")
+
+
 def _ts(v) -> datetime:
     if isinstance(v, datetime):
         dt = v
@@ -77,7 +81,10 @@ class Scope:
             raise OpError("manifest autonomy must be 'off' or 'full' (or a mapping with mode)", "bad_manifest")
         self.autonomy = {"mode": str(au.get("mode", "off")).lower(),
                          "max_shell_commands": int(au.get("max_shell_commands", 100)),
-                         "shell_timeout_s": min(int(au.get("shell_timeout_s", 600)), 3600)}
+                         "shell_timeout_s": min(int(au.get("shell_timeout_s", 600)), 3600),
+                         "stop_gate": _flag(au.get("stop_gate", True)),
+                         "max_auto_continue": max(0, int(au.get("max_auto_continue", 30))),
+                         "tool_rate_max": max(1, int(au.get("tool_rate_max", 20)))}
         full = self.autonomy["mode"] == "full"
         self.model_requests = {"enabled": bool(mr.get("enabled", full)),
                                "max_requests": int(mr.get("max_requests", 200)), "methods": methods}

@@ -1,24 +1,31 @@
-"""`build_report`: the engagement record as Markdown, a self-contained HTML page, JSON and SARIF.
+"""`build_report`: the engagement record as HTML, PDF, DOCX, Markdown, JSON and SARIF (report v2).
 
-Written to <data_root>/exports/<run_id>/. Every string that came from the model, the target or a
-scanner is escaped for the format it lands in. The coverage numbers must add up to the checklist
-total or the report is refused.
+Written to <data_root>/exports/<run_id>/. Every string that came from the model, the target or a scanner is
+escaped for the format it lands in. The report is portable: no absolute path of this machine appears in any
+file (screenshots are embedded, cited evidence is copied to exports/<run_id>/evidence/ and referenced by
+relative path). A draft shows validated and confirmed findings; `final` shows only analyst-confirmed ones.
+The coverage numbers must add up to the checklist total or the report is refused.
 """
 from __future__ import annotations
 
 import hashlib
-import html
 import json
 import re
+import shutil
+from pathlib import Path
 
-from . import __version__, auditlog, findings
+from . import __version__, auditlog, coverage as coverage_engine, findings
 from .common import OpError, data_root, now_iso
-from .ops import op
+from .ops import _truthy, op
+from .report_doc import build_docx, build_html, build_pdf
 from .review import cvss_score, cvss_severity, latest_annotations
 from .scope import load_manifest
-from .store import Store
+from .store import Store, row_counts
 
-FORMATS = ("md", "html", "json", "sarif")
+FORMATS = ("html", "pdf", "docx", "md", "json", "sarif")
+DEFAULT_FORMATS = "html,pdf,docx,json,sarif"
+FILE_NAMES = {"html": "report.html", "pdf": "report.pdf", "docx": "report.docx", "md": "report.md",
+              "json": "findings.json", "sarif": "findings.sarif"}
 SEV_ORDER = ("critical", "high", "medium", "low", "info", "unrated")
 SEV_LABEL = {"critical": "Critical", "high": "High", "medium": "Medium", "low": "Low", "info": "Info",
              "unrated": "Unrated"}
@@ -28,30 +35,53 @@ SCANNER_EVENTS = ("zap.spider", "zap.passive_read", "zap.active_scan", "zap.impo
                   "burp.import_issues", "newman.run")
 SCHEMA = "airt.findings/1"
 SCHEMA_DOC = {
-    "schema": "airt.findings/1: this file. findings[] lists every finding of the run, duplicates included.",
+    "schema": "airt.findings/1: this file. findings[] lists every finding of the run, duplicates included "
+              "(analyst-confirmed ones only in a final report).",
     "findings[].finding_id": "AIRT finding id (F-...).",
     "findings[].severity": "critical|high|medium|low|info as given by the source; unrated when empty.",
     "findings[].source_kind": "tool (scanner import), model (propose_finding) or analyst.",
     "findings[].review_status": "proposed|validated|model_false_positive|confirmed|false_positive|duplicate. "
                                 "Only confirmed and false_positive are the analyst's decision.",
-    "findings[].evidence": "[{id, path}] evidence cited by the finding; path is the file in the data folder.",
+    "findings[].evidence": "[{id, path}] evidence cited by the finding; path is relative to this report folder "
+                           "(evidence/<id>.<ext>).",
     "findings[].validation_evidence": "[{id, path}] replays made by validate_finding.",
+    "findings[].instances": "[{instance_id, method, url, endpoint, param, status}] the affected URLs (endpoint: no query values); status is "
+                            "proposed|validated|false_positive.",
+    "findings[].screenshots": "[{evidence_id, caption}] report figures (PNG evidence).",
     "findings[].likely_false_positive": "reason text from recheck_scanner_findings, or null.",
     "findings[].duplicate_of": "id of the finding this one repeats, or null.",
-    "findings[].cvss_score": "CVSS 3.1 base score computed from cvss_vector, or null.",
+    "findings[].cvss_score": "CVSS 3.1 base score computed from cvss_vector (or the stored score of a 4.0 "
+                             "vector), or null.",
     "coverage": "Checklist rows by outcome; the parts add up to total.",
+    "row_counts": "Row counts by state (the same numbers status and export_csv give).",
+    "coverage_matrix": "Test cells (surface x parameter x vulnerability class) by status and class, frontier, gaps.",
     "fixture_warning": "true when any finding or scanner result came from recorded sample data.",
 }
+_PATH_RE = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]:[\\/][^\s\"'<>|]*")
 
 
 # ------------------------------------------------------------------ escaping
 def _md(value) -> str:
+    """Escape only what breaks Markdown here: backslash, backtick, *, [, ], <, | and _ at a word edge."""
     text = re.sub(r"\s+", " ", str(value if value is not None else "")).strip()
-    return re.sub(r"([\\`*_{}\[\]<>()#+!|~])", r"\\\1", text)
+    text = re.sub(r"([\\`*\[\]|])", r"\\\1", text)
+    text = re.sub(r"<([^<>]*)>", r"\\<\1\\>", text)          # a tag-looking <...> is neutralised at both ends
+    text = re.sub(r"(?<!\\)<", r"\\<", text)
+    return re.sub(r"(?<!\w)_|_(?!\w)", r"\\_", text)
 
 
-def _e(value) -> str:
-    return html.escape(str(value if value is not None else ""), quote=True)
+def _portable(obj, root: str):
+    """No absolute local paths in any report file: drive paths and the data folder become file names."""
+    if isinstance(obj, str):
+        for variant in {root, root.replace("\\", "/"), root.replace("/", "\\")}:
+            if variant and variant in obj:
+                obj = obj.replace(variant, "<data>")
+        return _PATH_RE.sub(lambda m: re.split(r"[\\/]", m.group(0).rstrip("\\/"))[-1], obj)
+    if isinstance(obj, dict):
+        return {k: _portable(v, root) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_portable(v, root) for v in obj]
+    return obj
 
 
 # ------------------------------------------------------------------ data
@@ -61,22 +91,36 @@ def _sev(value) -> str:
     return v if v in SEV_ORDER else "unrated"
 
 
-def _evidence_refs(store: Store, ids) -> list[dict]:
+def _evidence_refs(store: Store, ids, out_dir: Path) -> list[dict]:
+    """Cited evidence, copied into <report folder>/evidence/ and referenced by relative path."""
     out = []
     for i in ids:
         r = store.conn.execute("SELECT path FROM evidence WHERE id=?", (i,)).fetchone()
-        out.append({"id": i, "path": str(store.data_root / r["path"]) if r else None})
+        rel = None
+        if r:
+            src = store.data_root / r["path"]
+            if src.is_file():
+                (out_dir / "evidence").mkdir(parents=True, exist_ok=True)
+                dst = out_dir / "evidence" / f"{i}{src.suffix}"
+                if not dst.exists():
+                    shutil.copyfile(src, dst)
+                rel = f"evidence/{i}{src.suffix}"
+        out.append({"id": i, "path": rel})
     return out
 
 
 def coverage(rows: list[dict], annotations: dict) -> dict:
-    parts = dict(airt_verdict=0, model_proposed_only=0, not_applicable=0, blocked_by_scope=0, needs_evidence=0,
-                 unfinished=0)
+    parts = dict(airt_verdict=0, airt_inconclusive=0, model_proposed_only=0, model_testing=0, not_applicable=0,
+                 blocked_by_scope=0, needs_evidence=0, unfinished=0)
     for r in rows:
         if r["verdict"] in ("pass", "fail"):
             parts["airt_verdict"] += 1
+        elif r["state"] == "finished" and r["verdict"] == "inconclusive":
+            parts["airt_inconclusive"] += 1
         elif r["row_id"] in annotations:
             parts["model_proposed_only"] += 1
+        elif r["state"] == "model_testing":
+            parts["model_testing"] += 1
         elif r["route"] == "not_applicable":
             parts["not_applicable"] += 1
         elif "scope" in (r["reason"] or "").lower():
@@ -101,29 +145,44 @@ def _count(store: Store, run_id: str, type_: str) -> int:
     return store.conn.execute("SELECT COUNT(*) FROM events WHERE run_id=? AND type=?", (run_id, type_)).fetchone()[0]
 
 
-def _finding_entry(store: Store, f: dict) -> dict:
+def _finding_entry(store: Store, f: dict, out_dir: Path) -> dict:
     v = findings.finding_view(f)
-    score = None
-    if v["cvss_vector"]:
+    score, version = None, None
+    if v["cvss_vector"] and str(v["cvss_vector"]).startswith("CVSS:4.0/"):
+        score, version = f.get("cvss_score"), "4.0"
+    elif v["cvss_vector"]:
+        version = "3.1"
         try:
             score = cvss_score(v["cvss_vector"])
         except OpError:
             score = None
-    return {**v, "severity": _sev(v["severity"]), "severity_as_given": f["severity"], "confidence": f["confidence"],
+    insts = [{**{k: i[k] for k in ("instance_id", "method", "url", "param", "status", "evidence_ids")},
+              "endpoint": findings.endpoint_display(i["url"], i["param"]),
+              "validated": i["status"] == "validated"} for i in findings.list_instances(store, f["id"])]
+    sev = cvss_severity(score) if score is not None else v["severity"]          # the severity follows the CVSS band
+    return {**v, "severity": _sev(sev), "severity_as_given": f["severity"], "confidence": f["confidence"],
             "description": f.get("description") or "", "reproduction": f.get("reproduction") or "",
-            "evidence": _evidence_refs(store, v["evidence_ids"]),
-            "validation_evidence": _evidence_refs(store, v["validation_evidence"]),
-            "cvss_score": score, "cvss_severity": cvss_severity(score) if score is not None else None,
+            "evidence": _evidence_refs(store, v["evidence_ids"], out_dir),
+            "validation_evidence": _evidence_refs(store, v["validation_evidence"], out_dir),
+            "instances": insts,
+            "cvss_score": score, "cvss_version": version,
+            "cvss_severity": cvss_severity(score) if score is not None and version == "3.1" else None,
             "created_at": f["created_at"]}
 
 
-def collect(store: Store, run_id: str) -> dict:
+def _last_activity(store: Store, run_id: str):
+    return store.conn.execute("SELECT MAX(ts_utc) FROM events WHERE run_id=?", (run_id,)).fetchone()[0]
+
+
+def collect(store: Store, run_id: str, out_dir: Path | None = None) -> dict:
     run = store.get_run(run_id)
     eng = store.get_engagement(run["engagement_id"])
     scope = load_manifest(eng["manifest_path"])
+    out_dir = out_dir or store.data_root / "exports" / run_id
+    out_dir.mkdir(parents=True, exist_ok=True)
     rows = store.list_rows(run_id)
     notes = latest_annotations(store, run_id)
-    entries = [_finding_entry(store, f) for f in findings.list_findings(store, run_id)]
+    entries = [_finding_entry(store, f, out_dir) for f in findings.list_findings(store, run_id)]
     scanner = _events(store, run_id, SCANNER_EVENTS)
     fixture_why = []
     if any(e["live_or_fixture"] == "fixture" for e in entries):
@@ -137,14 +196,15 @@ def collect(store: Store, run_id: str) -> dict:
               "Model-proposed findings and row verdicts are claims until the analyst confirms them "
               "(review_finding); only 'confirmed' and 'false_positive' are the analyst's decision."]
     if probes or _count(store, run_id, "shell.run") or any(e["source_kind"] == "model" for e in entries):
-        limits.append("Requests from send_request and run_shell go out without the account's session: they "
-                      "test unauthenticated surfaces only.")
+        limits.append("Requests from send_request and run_shell go out without the account's session unless a "
+                      "session was named: by default they test unauthenticated surfaces only.")
     if any(s.get("mode") == "live" for s in scanner):
         limits.append("ZAP and Burp traffic does not pass AIRT's scope proxy or request budget; AIRT re-checks "
                       "every URL it imports.")
     if fixture_why:
         limits.append("Some results are sample data, not observations of the target.")
-    return {
+    cov = coverage_engine.status_data(store, run_id, 10)
+    d = {
         "schema": SCHEMA, "schema_doc": SCHEMA_DOC, "generated_at": now_iso(),
         "header": {
             "engagement": scope.engagement_id, "authorization_ref": scope.authorization_ref,
@@ -152,12 +212,13 @@ def collect(store: Store, run_id: str) -> dict:
             "path_deny": scope.path_deny,
             "window": {"start": scope.window[0].isoformat(), "end": scope.window[1].isoformat()} if scope.window else None,
             "run_id": run_id, "airt_version": __version__, "run_status": run["status"], "started_at": run["created_at"],
-            "ended_at": run["updated_at"] if ended else None, "build_seen": run["build"] or "not observed",
+            "ended_at": run["updated_at"] if ended else None, "worker_ended_at": run["worker_ended_at"],
+            "last_activity": _last_activity(store, run_id), "build_seen": run["build"] or "not observed",
             "account": run["account_alias"] or "none (open target)", "scope_digest": scope.digest,
             "checklist": store.conn.execute("SELECT name,sha256 FROM inputs WHERE id=?", (run["input_id"],)).fetchone()
             and dict(store.conn.execute("SELECT name,sha256 FROM inputs WHERE id=?", (run["input_id"],)).fetchone())},
         "fixture_warning": bool(fixture_why), "fixture_reasons": fixture_why,
-        "coverage": coverage(rows, notes),
+        "coverage": coverage(rows, notes), "row_counts": row_counts(rows), "coverage_matrix": cov,
         "model_verdicts": [{"row_id": r["row_id"], "title": r["title"], "airt_verdict": r["verdict"],
                             **notes[r["row_id"]]} for r in rows if r["row_id"] in notes],
         "findings": entries, "scanner_imports": scanner,
@@ -168,24 +229,57 @@ def collect(store: Store, run_id: str) -> dict:
                   "detail": None if verify.get("ok") else verify.get("reason")},
         "limitations": limits,
     }
+    return _portable(d, str(store.data_root))
 
 
-def _groups(entries: list[dict]) -> dict:
-    """Findings by severity (active), the duplicates under their original, and the rejected ones."""
-    dups: dict = {}
-    for e in entries:
-        if e["review_status"] == "duplicate":
-            dups.setdefault(e["duplicate_of"], []).append(e)
-    ids = {e["finding_id"] for e in entries}
-    active, rejected = [], []
-    for e in entries:
-        if e["review_status"] == "duplicate" and e["duplicate_of"] in ids:
-            continue
-        (rejected if e["review_status"] in REJECTED else active).append(e)
-    key = lambda e: (SEV_ORDER.index(e["severity"]), STATUS_RANK.get(e["review_status"], 3), e["title"].lower())  # noqa: E731
-    by_sev = {s: sorted([e for e in active if e["severity"] == s], key=key) for s in SEV_ORDER}
-    return {"by_severity": {s: v for s, v in by_sev.items() if v}, "duplicates": dups,
-            "rejected": sorted(rejected, key=key)}
+def _tools(store: Store, run_id: str) -> list[str]:
+    names = []
+    for label, like in (("Playwright browser", "browser.%"), ("send_request", "probe.sent"), ("run_shell", "shell.run"),
+                        ("OWASP ZAP", "zap.%"), ("Burp Suite", "burp.%"), ("newman", "newman.%"),
+                        ("evidence screenshots", "evidence.screenshot")):
+        if store.conn.execute("SELECT 1 FROM events WHERE run_id=? AND type LIKE ? LIMIT 1", (run_id, like)).fetchone():
+            names.append(label)
+    return names
+
+
+# ------------------------------------------------------------------ what the document shows
+def prepare(store: Store, d: dict, final: bool) -> tuple[dict, dict]:
+    """(ctx, pngs): the reportable findings in order with figures numbered through the whole report."""
+    ok_status = ("confirmed",) if final else ("validated", "confirmed")
+    entries = d["findings"]
+    key = lambda e: (SEV_ORDER.index(e["severity"]), -(e["cvss_score"] if e["cvss_score"] is not None else -1),  # noqa: E731
+                     e["title"].lower())
+    details_src = sorted([e for e in entries if e["review_status"] in ok_status], key=key)
+    pngs: dict = {}
+    details, n = [], 0
+    for e in details_src:
+        figs = []
+        for s in e["screenshots"]:
+            row = store.conn.execute("SELECT path,kind FROM evidence WHERE id=?", (s["evidence_id"],)).fetchone()
+            src = store.data_root / row["path"] if row else None
+            if not src or not src.is_file() or row["kind"] not in ("png", "jpeg"):
+                continue
+            pngs.setdefault(s["evidence_id"], src.read_bytes())
+            n += 1
+            figs.append({"n": n, "evidence_id": s["evidence_id"], "caption": s.get("caption") or ""})
+        insts = [i for i in e["instances"] if i["status"] != "false_positive" and (i["validated"] or not final)]
+        vec = e["cvss_vector"]
+        details.append({
+            "finding_id": e["finding_id"], "title": e["title"], "severity": e["severity"], "status": e["review_status"],
+            "cwe_text": f"CWE-{e['cwe']}" if e["cwe"] else "Not provided", "owasp_text": e["owasp"] or "Not provided",
+            "cvss_text": f"{e['cvss_score']} (CVSS {e['cvss_version']})" if e["cvss_score"] is not None else "Not provided",
+            "vector_text": vec or "Not provided", "observation": e["observation"], "impact": e["impact"],
+            "scenario": e["scenario"], "remediation": e["remediation"], "references": e["references"],
+            "figures": figs, "instances": insts, "evidence_ids": [r["id"] for r in e["evidence"]],
+            "cvss_sort": e["cvss_score"]})
+    counts: dict = {}
+    for x in details:
+        counts[x["severity"]] = counts.get(x["severity"], 0) + 1
+    ctx = {"final": final, "details": details, "sev_counts": counts, "tools": [],
+           "leads": [e for e in entries if e["review_status"] == "proposed"
+                     or (final and e["review_status"] == "validated")],
+           "rejected": [e for e in entries if e["review_status"] in REJECTED]}
+    return ctx, pngs
 
 
 # ------------------------------------------------------------------ Markdown
@@ -202,25 +296,44 @@ def _md_finding(e: dict, dups: dict) -> list[str]:
         out.append(f"- URL: {_md(e['url'])}")
     if e["likely_false_positive"]:
         out.append(f"- **Likely false positive:** {_md(e['likely_false_positive'])}")
-    if e["description"]:
-        out.append(f"- Description: {_md(e['description'])}")
+    if e["observation"]:
+        out.append(f"- Observation: {_md(e['observation'])}")
+    if e["impact"]:
+        out.append(f"- Potential impact: {_md(e['impact'])}")
     if e["reproduction"]:
         out.append(f"- Reproduction: {_md(e['reproduction'])}")
+    for label, key in (("Exploitation scenario", "scenario"), ("Remediation", "remediation")):
+        if e[key]:
+            out += [f"- {label}:"] + [f"  - {_md(x)}" for x in e[key]]
+    if len(e["instances"]) > 0:
+        out += ["- Affected URLs:"] + [
+            f"  - {i['method']} {_md(i['endpoint'])}" + (f" (parameter: {_md(i['param'])})" if i["param"] else "")
+            + ("" if i["validated"] else " (not validated)") for i in e["instances"]]
+    for s in e["screenshots"]:
+        out.append(f"- Figure: {_md(s.get('caption') or s['evidence_id'])} (evidence/{s['evidence_id']}.png)")
+    if e["references"]:
+        out += ["- References:"] + [f"  - {_md(r['title'])}: {_md(r['url'])}" for r in e["references"]]
     if e["triage_note"]:
         out.append(f"- Triage note: {_md(e['triage_note'])}")
     if e["reviewer"]:
         out.append(f"- Reviewed by {_md(e['reviewer'])} at {_md(e['reviewed_at'])}")
     for label, refs in (("Evidence", e["evidence"]), ("Validation evidence", e["validation_evidence"])):
         if refs:
-            out.append(f"- {label}: " + "; ".join(f"{r['id']} ({_md(r['path'])})" for r in refs))
-    for d in dups.get(e["finding_id"], []):
-        out.append(f"- Duplicate: {d['finding_id']} {_md(d['title'])} ({_md(d['url'])})")
+            out.append(f"- {label}: " + "; ".join(f"{r['id']} ({_md(r['path'] or 'not available')})" for r in refs))
+    for dd in dups.get(e["finding_id"], []):
+        out.append(f"- Duplicate: {dd['finding_id']} {_md(dd['title'])} ({_md(dd['url'])})")
     return out + [""]
 
 
-def render_md(d: dict) -> str:
-    h, c, g = d["header"], d["coverage"], _groups(d["findings"])
-    out = [f"# AIRT report: {_md(h['engagement'])}", ""]
+def render_md(d: dict, ctx: dict) -> str:
+    h, c = d["header"], d["coverage"]
+    dups: dict = {}
+    for e in d["findings"]:
+        if e["review_status"] == "duplicate":
+            dups.setdefault(e["duplicate_of"], []).append(e)
+    out = [f"# AIRT report: {_md(h['engagement'])} ({'FINAL' if ctx['final'] else 'DRAFT'})", ""]
+    if not ctx["final"]:
+        out += ["> **DRAFT**: includes findings validated by AIRT that the analyst has not confirmed yet.", ""]
     if d["fixture_warning"]:
         out += ["> **WARNING: this report contains sample data.** " + _md("; ".join(d["fixture_reasons"])) +
                 " Fixture results are not observations of the target.", ""]
@@ -230,27 +343,46 @@ def render_md(d: dict) -> str:
                        ("Paths denied", ", ".join(h["path_deny"]) or "none"),
                        ("Window", f"{h['window']['start']} to {h['window']['end']}" if h["window"] else "none"),
                        ("Run", h["run_id"]), ("Run status", h["run_status"]), ("AIRT version", h["airt_version"]),
-                       ("Started", h["started_at"]), ("Ended", h["ended_at"] or "not ended"),
+                       ("Started", h["started_at"]), ("Worker ended", h["worker_ended_at"] or "not ended"),
+                       ("Last activity", h["last_activity"] or "none"),
+                       ("Run ended", h["ended_at"] or "not ended"),
                        ("Build seen", h["build_seen"]), ("Account", h["account"])):
         out.append(f"- {label}: {_md(val)}")
     out += ["", "## Coverage", "", f"Checklist rows: **{c['total']}**", ""]
     for label, key in (("Rows with an AIRT verdict (pass or fail)", "airt_verdict"),
+                       ("Rows AIRT finished as inconclusive", "airt_inconclusive"),
                        ("Rows with a model-proposed verdict only", "model_proposed_only"),
+                       ("Rows still waiting for the model", "model_testing"),
                        ("Rows needing other evidence or specialist work", "needs_evidence"),
                        ("Rows blocked by scope", "blocked_by_scope"), ("Not applicable", "not_applicable"),
                        ("Unfinished", "unfinished")):
         out.append(f"- {label}: {c[key]}")
+    cm = d["coverage_matrix"]
+    out += ["", f"Test cells: {cm['cells']['total']} ({', '.join(f'{k} {v}' for k, v in cm['cells']['by_status'].items())}); "
+            f"surfaces {cm['surfaces']}; pages left to crawl {cm['frontier']['queued']}."]
+    if not cm["complete"]:
+        out.append("**Coverage is not complete:** " + _md("; ".join(cm["incomplete_because"])) +
+                   (f". Hard stop: {_md(cm['hard_stop'])}" if cm["hard_stop"] else ""))
     out += ["", "## Findings", ""]
-    if not g["by_severity"]:
-        out += ["No active findings.", ""]
-    for sev, items in g["by_severity"].items():
-        out += [f"### {SEV_LABEL[sev]} ({len(items)})", ""]
-        for e in items:
-            out += _md_finding(e, g["duplicates"])
-    if g["rejected"]:
+    if not ctx["details"]:
+        out += ["No findings to report.", ""]
+    by_sev: dict = {}
+    for x in ctx["details"]:
+        by_sev.setdefault(x["severity"], []).append(x["finding_id"])
+    entries = {e["finding_id"]: e for e in d["findings"]}
+    for sev in SEV_ORDER:
+        if sev in by_sev:
+            out += [f"### {SEV_LABEL[sev]} ({len(by_sev[sev])})", ""]
+            for fid in by_sev[sev]:
+                out += _md_finding(entries[fid], dups)
+    if ctx["leads"]:
+        out += ["## Unvalidated leads", ""]
+        for e in ctx["leads"]:
+            out += _md_finding(e, dups)
+    if ctx["rejected"]:
         out += ["## Rejected findings (false positives)", ""]
-        for e in g["rejected"]:
-            out += _md_finding(e, g["duplicates"])
+        for e in ctx["rejected"]:
+            out += _md_finding(e, dups)
     if d["model_verdicts"]:
         out += ["## Model-proposed row verdicts", ""]
         for m in d["model_verdicts"]:
@@ -273,89 +405,6 @@ def render_md(d: dict) -> str:
     return "\n".join(out) + "\n"
 
 
-# ------------------------------------------------------------------ HTML
-CSS = ("body{font:15px/1.5 system-ui,sans-serif;max-width:60rem;margin:2rem auto;padding:0 1rem;color:#1b1f23}"
-       "h1,h2,h3{line-height:1.2}code{background:#f3f4f6;padding:0 .25em}"
-       ".warn{border:3px solid #b45309;background:#fffbeb;padding:.8rem 1rem;font-weight:700}"
-       ".f{border:1px solid #d0d7de;border-radius:6px;padding:.5rem 1rem;margin:.8rem 0}"
-       ".f.rej{opacity:.7}.tag{display:inline-block;border:1px solid #888;border-radius:3px;padding:0 .4em;"
-       "margin-right:.3em;font-size:.85em}.fp{color:#b45309;font-weight:700}table{border-collapse:collapse}"
-       "td,th{border:1px solid #d0d7de;padding:.2rem .6rem;text-align:left}")
-
-
-def _h_finding(e: dict, dups: dict, rejected=False) -> str:
-    tags = f'<span class="tag">{_e(e["review_status"])}</span><span class="tag">{_e(e["source_kind"])}</span>'
-    rows = []
-    for label, key in (("CWE", "cwe"), ("OWASP", "owasp"), ("URL", "url"), ("Parameter", "param"),
-                       ("Description", "description"), ("Reproduction", "reproduction"),
-                       ("Triage note", "triage_note")):
-        if e[key]:
-            rows.append(f"<li>{label}: {_e(e[key])}</li>")
-    if e["cvss_vector"]:
-        rows.append(f"<li>CVSS: {_e(e['cvss_vector'])}" + (f" ({_e(e['cvss_score'])})" if e["cvss_score"] is not None else "") + "</li>")
-    if e["likely_false_positive"]:
-        rows.append(f'<li class="fp">Likely false positive: {_e(e["likely_false_positive"])}</li>')
-    if e["reviewer"]:
-        rows.append(f"<li>Reviewed by {_e(e['reviewer'])} at {_e(e['reviewed_at'])}</li>")
-    for label, refs in (("Evidence", e["evidence"]), ("Validation evidence", e["validation_evidence"])):
-        if refs:
-            rows.append(f"<li>{label}: " + "; ".join(f"{_e(r['id'])} (<code>{_e(r['path'])}</code>)" for r in refs) + "</li>")
-    for dup in dups.get(e["finding_id"], []):
-        rows.append(f"<li>Duplicate: {_e(dup['finding_id'])} {_e(dup['title'])} ({_e(dup['url'])})</li>")
-    return (f'<div class="f{" rej" if rejected else ""}"><h4>{_e(e["title"])} <small>{_e(e["finding_id"])}</small></h4>'
-            f"<p>{tags}</p><ul>{''.join(rows)}</ul></div>")
-
-
-def render_html(d: dict) -> str:
-    h, c, g, a = d["header"], d["coverage"], _groups(d["findings"]), d["autonomous_activity"]
-    body = [f"<h1>AIRT report: {_e(h['engagement'])}</h1>"]
-    if d["fixture_warning"]:
-        body.append('<p class="warn">WARNING: this report contains sample data. ' + _e("; ".join(d["fixture_reasons"])) +
-                    " Fixture results are not observations of the target.</p>")
-    body.append("<h2>Engagement</h2><table>" + "".join(
-        f"<tr><th>{_e(k)}</th><td>{_e(v)}</td></tr>" for k, v in (
-            ("Authorization reference", h["authorization_ref"]), ("Environment", h["environment"]),
-            ("Origins", ", ".join(h["origins"])), ("Paths allowed", ", ".join(h["path_allow"])),
-            ("Paths denied", ", ".join(h["path_deny"]) or "none"),
-            ("Window", f"{h['window']['start']} to {h['window']['end']}" if h["window"] else "none"),
-            ("Run", h["run_id"]), ("Run status", h["run_status"]), ("AIRT version", h["airt_version"]),
-            ("Started", h["started_at"]), ("Ended", h["ended_at"] or "not ended"),
-            ("Build seen", h["build_seen"]), ("Account", h["account"]))) + "</table>")
-    body.append(f"<h2>Coverage</h2><p>Checklist rows: <b>{c['total']}</b></p><table>" + "".join(
-        f"<tr><th>{_e(label)}</th><td>{c[key]}</td></tr>" for label, key in (
-            ("Rows with an AIRT verdict (pass or fail)", "airt_verdict"),
-            ("Rows with a model-proposed verdict only", "model_proposed_only"),
-            ("Rows needing other evidence or specialist work", "needs_evidence"),
-            ("Rows blocked by scope", "blocked_by_scope"), ("Not applicable", "not_applicable"),
-            ("Unfinished", "unfinished"))) + "</table>")
-    body.append("<h2>Findings</h2>")
-    if not g["by_severity"]:
-        body.append("<p>No active findings.</p>")
-    for sev, items in g["by_severity"].items():
-        body.append(f"<h3>{SEV_LABEL[sev]} ({len(items)})</h3>" + "".join(_h_finding(e, g["duplicates"]) for e in items))
-    if g["rejected"]:
-        body.append("<h2>Rejected findings (false positives)</h2>" + "".join(
-            _h_finding(e, g["duplicates"], True) for e in g["rejected"]))
-    if d["model_verdicts"]:
-        body.append("<h2>Model-proposed row verdicts</h2><ul>" + "".join(
-            f"<li>{_e(m['row_id'])} {_e(m['title'])}: model proposes <b>{_e(m['proposed_verdict'])}</b>, AIRT verdict "
-            f"{_e(m['airt_verdict'])}. {_e(m['note'])} {_e(', '.join(m['evidence_ids']))}</li>" for m in d["model_verdicts"]) + "</ul>")
-    body.append("<h2>Scanner imports</h2><ul>" + ("".join(
-        f"<li>{_e(s['type'])} ({_e(s.get('mode', ''))}): {_e(s.get('source_alerts', '-'))} source alerts, "
-        f"{_e(s.get('findings', '-'))} findings, {_e(s.get('duplicates_merged', '-'))} duplicates merged, "
-        f"{_e(s.get('out_of_scope_dropped', '-'))} out of scope dropped</li>" for s in d["scanner_imports"])
-        or "<li>none</li>") + "</ul>")
-    body.append(f"<h2>Autonomous activity</h2><ul><li>send_request requests: {a['send_request_requests']}</li>"
-                f"<li>run_shell commands: {a['run_shell_commands']}</li>"
-                f"<li>blocked connections: {a['blocked_connections']}</li></ul>")
-    body.append(f"<h2>Audit log</h2><ul><li>verify_log: {'ok' if d['audit']['verify_log_ok'] else 'FAILED'}</li>"
-                f"<li>events: {_e(d['audit']['events'])}</li><li>head hash: <code>{_e(d['audit']['head_hash'])}</code></li></ul>")
-    body.append("<h2>Known limitations</h2><ul>" + "".join(f"<li>{_e(x)}</li>" for x in d["limitations"]) + "</ul>")
-    return ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" '
-            f'content="width=device-width,initial-scale=1"><title>AIRT report {_e(h["run_id"])}</title>'
-            f"<style>{CSS}</style></head><body>{''.join(body)}</body></html>\n")
-
-
 # ------------------------------------------------------------------ SARIF
 def _rule_id(e: dict) -> str:
     return f"CWE-{e['cwe']}" if e["cwe"] else "AIRT-" + hashlib.sha1(e["title"].lower().encode("utf-8")).hexdigest()[:8]
@@ -371,13 +420,14 @@ def render_sarif(d: dict) -> dict:
         rules.setdefault(rid, {"id": rid, "name": e["title"][:120], "shortDescription": {"text": e["title"][:200]},
                                "properties": {"cwe": e["cwe"] or None}})
         res = {"ruleId": rid, "level": level.get(e["severity"], "note"),
-               "message": {"text": (e["title"] + (": " + e["description"] if e["description"] else ""))[:2000]},
+               "message": {"text": (e["title"] + (": " + e["observation"] if e["observation"] else ""))[:2000]},
                "properties": {"findingId": e["finding_id"], "reviewStatus": e["review_status"],
                               "severity": e["severity"], "sourceKind": e["source_kind"],
                               "evidenceIds": [r["id"] for r in e["evidence"]],
                               "likelyFalsePositive": e["likely_false_positive"]}}
-        if e["url"]:
-            res["locations"] = [{"physicalLocation": {"artifactLocation": {"uri": e["url"]}}}]
+        urls = list(dict.fromkeys([i["url"] for i in e["instances"] if i["url"]] or ([e["url"]] if e["url"] else [])))
+        if urls:
+            res["locations"] = [{"physicalLocation": {"artifactLocation": {"uri": u}}} for u in urls]
         if e["review_status"] in REJECTED:
             res["suppressions"] = [{"kind": "external", "status": "accepted",
                                     "justification": e["triage_note"] or e["review_status"]}]
@@ -389,32 +439,56 @@ def render_sarif(d: dict) -> dict:
 
 
 # ------------------------------------------------------------------ op
-@op(("run_id",), ("formats",),
-    "Write the engagement report to <data_root>/exports/<run_id>/: report.md, report.html (one file), "
-    "findings.json (schema airt.findings/1) and findings.sarif (SARIF 2.1.0). formats is a comma list "
-    "(default md,html,json,sarif). Includes coverage, findings by severity and status, evidence, scanner "
-    "import numbers, autonomous activity, the audit log check and known limitations.")
-def build_report(run_id, formats="md,html,json,sarif"):
-    wanted = [x.strip().lower() for x in re.split(r"[,;\s]+", str(formats or "")) if x.strip()] or list(FORMATS)
+@op(("run_id",), ("formats", "final"),
+    "Write the engagement report to <data_root>/exports/<run_id>/: report.html (one self-contained file), "
+    "report.pdf, report.docx, report.md, findings.json (schema airt.findings/1) and findings.sarif (SARIF "
+    "2.1.0). formats is a comma list (default html,pdf,docx,json,sarif). final=false (default) makes a DRAFT "
+    "with validated and confirmed findings; final=true shows only analyst-confirmed findings and validated "
+    "affected URLs. Per finding: observation, impact, exploitation scenario, numbered figures, affected URLs, "
+    "remediation, references (see update_finding, capture_evidence_screenshot). Also coverage, scanner imports, "
+    "autonomous activity, the audit log check and known limitations. The report is portable: screenshots are "
+    "embedded and cited evidence is copied next to it.")
+def build_report(run_id, formats=DEFAULT_FORMATS, final=False):
+    wanted = [x.strip().lower() for x in re.split(r"[,;\s]+", str(formats or "")) if x.strip()] or \
+        DEFAULT_FORMATS.split(",")
     bad = [x for x in wanted if x not in FORMATS]
     if bad:
         raise OpError(f"formats must be from {list(FORMATS)}; got {bad}", "bad_input")
+    final = _truthy(final)
     store = Store(data_root())
     try:
-        d = collect(store, run_id)
         out_dir = store.data_root / "exports" / run_id
-        out_dir.mkdir(parents=True, exist_ok=True)
+        store.get_run(run_id)
+        d = collect(store, run_id, out_dir)
+        ctx, pngs = prepare(store, d, final)
+        ctx["tools"] = _tools(store, run_id)
+        ok_status = ("confirmed",) if final else None
+        doc = d if ok_status is None else {**d, "findings": [e for e in d["findings"] if e["review_status"] in ok_status]}
+        doc = {**doc, "report_mode": "final" if final else "draft"}
         files = {}
         for fmt in dict.fromkeys(wanted):
-            name = {"md": "report.md", "html": "report.html", "json": "findings.json", "sarif": "findings.sarif"}[fmt]
-            text = {"md": lambda: render_md(d), "html": lambda: render_html(d),
-                    "json": lambda: json.dumps(d, indent=2, ensure_ascii=False) + "\n",
-                    "sarif": lambda: json.dumps(render_sarif(d), indent=2, ensure_ascii=False) + "\n"}[fmt]()
-            (out_dir / name).write_text(text, encoding="utf-8")
-            files[fmt] = str(out_dir / name)
+            path = out_dir / FILE_NAMES[fmt]
+            if fmt == "html":
+                path.write_text(build_html(d, ctx, pngs), encoding="utf-8")
+            elif fmt == "pdf":
+                build_pdf(build_html(d, ctx, pngs), path)
+            elif fmt == "docx":
+                build_docx(d, ctx, pngs, path)
+            elif fmt == "md":
+                path.write_text(render_md(d, ctx), encoding="utf-8")
+            elif fmt == "json":
+                path.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            else:
+                path.write_text(json.dumps(render_sarif(doc), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            files[fmt] = str(path)
         store.emit(run_id, "report.built", {"formats": list(files), "findings": len(d["findings"]),
+                                            "mode": "final" if final else "draft",
+                                            "reported": len(ctx["details"]),
                                             "fixture_warning": d["fixture_warning"]})
-        return {"run_id": run_id, "files": files, "findings": len(d["findings"]), "coverage": d["coverage"],
+        return {"run_id": run_id, "mode": "final" if final else "draft", "files": files,
+                "findings": len(d["findings"]), "findings_reported": len(ctx["details"]),
+                "figures": sum(len(x["figures"]) for x in ctx["details"]), "coverage": d["coverage"],
+                "row_counts": d["row_counts"], "coverage_complete": d["coverage_matrix"]["complete"],
                 "fixture_warning": d["fixture_warning"], "verify_log_ok": d["audit"]["verify_log_ok"]}
     finally:
         store.close()

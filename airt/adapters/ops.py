@@ -11,7 +11,7 @@ import json
 import time
 from urllib.parse import urlsplit
 
-from .. import evidence, findings
+from .. import coverage, evidence, findings
 from ..common import OpError, data_root, sha256_bytes
 from ..handoff import hint_on_unavailable
 from ..ops import op
@@ -114,6 +114,7 @@ def zap_spider(run_id, allow_fixture=False):
         stopped = res.get("stopped")
         results = res.get("urls", res.get("results", []))
         urls = [u for u in results if scope.check_url(u)[0]]
+        coverage.add_urls(store, scope, run_id, [("GET", u) for u in urls], "zap")
         store.emit(run_id, "zap.spider", {"mode": mode, "urls": len(urls), "stopped": stopped})
         return {"run_id": run_id, "adapter": "zap", "mode": mode, "in_scope_urls": len(urls),
                 "scan_started": mode == "live", "stopped_reason": stopped,
@@ -193,6 +194,9 @@ def list_findings(run_id, status=None, severity=None, source_kind=None):
     try:
         store.get_run(run_id)
         views = [findings.finding_view(f) for f in findings.list_findings(store, run_id)]
+        for v in views:
+            v["instances"] = [{k: i[k] for k in ("instance_id", "method", "url", "param", "status")}
+                              for i in findings.list_instances(store, v["finding_id"])]
         counts: dict = {}
         for v in views:
             counts[v["review_status"]] = counts.get(v["review_status"], 0) + 1
@@ -277,6 +281,13 @@ def import_items(store: Store, run, scope, data: bytes, source: str) -> dict:
             store.insert("evidence", {k: rec[k] for k in ("id", "sha256", "path", "kind", "adapter", "run_id",
                                                           "row_id", "ts_utc")}, replace=True)
         p = urlsplit(it["url"])
+        try:                                   # imported traffic joins the coverage surface
+            names = [x["name"] if isinstance(x, dict) else str(x) for x in (it["params"] or [])]
+            coverage.register_surface(store, scope, run_id, it["method"], it["url"],
+                                      [{"name": n, "location": "query" if it["method"] == "GET" else "body"}
+                                       for n in names], "burp_items", rec["id"])
+        except Exception:
+            pass
         listed.append({"evidence_id": rec["id"], "method": it["method"], "path": p.path or "/",
                        "status": it["status"], "length": it["length"], "params": it["params"]})
     over = max(0, total - len(parsed))

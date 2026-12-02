@@ -15,3 +15,4 @@ config.yaml
 .data/
 .pt/
 .codex-specs/
+tools/

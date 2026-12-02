@@ -18,6 +18,10 @@ Commands:
 2. Create the run:
    `.\airt.ps1 start_engagement --target-url <url> --scope-id <scope> --credential-profile <profile> --checklist-path "<path>"`
 3. If the analyst asked to run the checks, continue with the `airt-run-checklist` skill.
+4. Active work (and every autonomous run) needs one approval first. You do not run `authorize_active`: ask the
+   analyst to run `.\airt.ps1 authorize_active --run-id <RUN>` themselves, as their own command in their
+   terminal, and click the popup (in `airt chat` they type `/airt authorize_active --run-id <RUN>`). Then
+   check `.\airt.ps1 authz_status --run-id <RUN>`.
 
 Output to the analyst (from the JSON only, no invented numbers): engagement, target,
 account alias, checklist file + short digest, run ID, rows total, executable, needing other

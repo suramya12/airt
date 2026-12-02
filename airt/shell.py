@@ -16,7 +16,7 @@ import os
 import subprocess
 import sys
 
-from . import authz, evidence, redact
+from . import authz, evidence, redact, toolbelt
 from .adapters.burp import chain_active
 from .common import OpError, data_root
 from .ops import op
@@ -32,6 +32,7 @@ HEAD, TAIL = 2000, 6000
 
 def _env(proxy_url: str) -> dict:
     env = {k: os.environ[k] for k in KEEP_ENV if k in os.environ}
+    env["PATH"] = toolbelt.search_path()               # <kit>/tools, its sub folders and the venv scripts first
     for k in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
         env[k] = env[k.lower()] = proxy_url
     env["NO_PROXY"] = env["no_proxy"] = ""
@@ -131,6 +132,20 @@ def run_shell(run_id, command=None, purpose=None, timeout_s=None, row_id=None, s
                 raise OpError("command must be 1 to 8000 characters", "bad_input")
         if redact.contains(command):
             raise OpError("command contains a registered secret; AIRT will not run it", "secret_in_request")
+        work = store.data_root / "workspace" / run_id
+        work.mkdir(parents=True, exist_ok=True)
+        plan = None
+        try:
+            if shell == "none":
+                plan = toolbelt.screen(argv, scope, work)
+            else:
+                known = toolbelt.invokes_known_tool(command)
+                if known:
+                    raise toolbelt.use_argv_error(known[0], known[1], command)
+        except OpError as e:
+            if e.code in ("tool_flag_forbidden", "out_of_scope", "use_argv", "tool_file_outside_work"):
+                store.emit(run_id, "toolbelt.refused", {"code": e.code, "reason": str(e)[:300]})
+            raise
         au = scope.autonomy
         used = store.conn.execute("SELECT COUNT(*) FROM events WHERE run_id=? AND type='shell.run'",
                                   (run_id,)).fetchone()[0]
@@ -140,8 +155,6 @@ def run_shell(run_id, command=None, purpose=None, timeout_s=None, row_id=None, s
             timeout = max(1, min(int(timeout_s or au["shell_timeout_s"]), au["shell_timeout_s"]))
         except ValueError:
             raise OpError("timeout_s must be an integer", "bad_input")
-        work = store.data_root / "workspace" / run_id
-        work.mkdir(parents=True, exist_ok=True)
 
         def log(kind, data):
             if kind == "blocked":
@@ -155,6 +168,9 @@ def run_shell(run_id, command=None, purpose=None, timeout_s=None, row_id=None, s
         left = None if mr is None else max(0, int(mr) - int(run["requests_used"]))
         burp = chain_active()          # Burp chaining: the scope proxy still checks first
         with ScopeProxy(scope, on_event=log, max_requests=left, upstream=burp["proxy"] if burp else None) as px:
+            if plan is not None:
+                argv = plan.final_argv(px.url)
+                command = subprocess.list2cmdline(argv)
             popen_args, command = _launch(shell, command, argv)
             p = subprocess.Popen(popen_args, cwd=str(work), env=_env(px.url), stdin=subprocess.DEVNULL,
                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -172,6 +188,10 @@ def run_shell(run_id, command=None, purpose=None, timeout_s=None, row_id=None, s
                        "timed_out": timed_out, "timeout_s": timeout, "output": excerpt,
                        "output_chars": len(text), "output_truncated": truncated, "work_dir": str(work),
                        "proxy": {"allowed": px.allowed, "blocked": px.blocked[:50]}, "via_burp": bool(burp)}
+        if plan is not None:
+            observation["toolbelt"] = {"tool": plan.tool, "injected": plan.injected + plan.clamped,
+                                       "direct_connection": plan.direct, "proxy_mode": plan.proxy_mode,
+                                       "notes": plan.notes}
         rec = evidence.store_json(store.data_root, observation, adapter="run_shell", run_id=run_id,
                                   row_id=row_id or "", environment=scope.environment, build=run["build"],
                                   account_alias="anonymous", extra={"author": "model"})
@@ -183,9 +203,18 @@ def run_shell(run_id, command=None, purpose=None, timeout_s=None, row_id=None, s
                                              "timed_out": timed_out, "evidence": rec["id"],
                                              "proxy_allowed": px.allowed, "proxy_blocked": len(px.blocked),
                                              "purpose": (purpose or "")[:200]})
-        return {"run_id": run_id, "evidence_id": rec["id"], "exit_code": p.returncode, "timed_out": timed_out,
+            if plan is not None:
+                store.emit(run_id, "toolbelt.injected", {"tool": plan.tool, "injected": plan.injected + plan.clamped,
+                                                        "direct_connection": plan.direct, "evidence": rec["id"]})
+        out = {"run_id": run_id, "evidence_id": rec["id"], "exit_code": p.returncode, "timed_out": timed_out,
                 "output": excerpt, "output_truncated": truncated, "work_dir": str(work),
                 "proxy": {"allowed": px.allowed, "blocked": px.blocked[:20]}, "via_burp": bool(burp),
                 "budget": {"used": used + 1, "max": au["max_shell_commands"]}}
+        if plan is not None:
+            out["toolbelt"] = {"tool": plan.tool, "injected": plan.injected + plan.clamped,
+                               "direct_connection": plan.direct, "notes": plan.notes}
+            if plan.direct:
+                out["direct_connection"] = True
+        return out
     finally:
         store.close()

@@ -26,7 +26,11 @@ def system_prompt() -> str:
     return ("You operate AIRT through tools, not a shell. Each tool is one AIRT operation; its result is "
             "the JSON the CLI would print. Where AGENTS.md or a skill says `.\\airt.ps1 <op> --key value`, "
             "call the tool <op> with those inputs instead. Human-only operations (authorize_active, decide) "
-            "are not tools: tell the analyst the exact `/airt ...` line to type.\n\n" + rules)
+            "are not tools and you cannot run them: ask the analyst to type the exact line, for example "
+            "`/airt authorize_active --run-id <RUN>`, as their own command and to click the popup, then check "
+            "authz_status. In autonomous mode AIRT's coverage gate sends you back to work when you stop while "
+            "coverage_status says the test matrix is incomplete: keep testing until it says complete or "
+            "reports a hard stop.\n\n" + rules)
 
 
 def _tools() -> list[dict]:
@@ -61,7 +65,42 @@ class Session:
             thinking={"type": "adaptive"}, output_config={"effort": EFFORT},
             betas=[FALLBACK_BETA], fallbacks="default")
 
+    def gate(self) -> dict | None:
+        """The coverage gate decision for the active autonomous run, or None (no gate, or any error)."""
+        try:
+            from . import coverage
+            from .common import data_root
+            from .store import Store
+            store = Store(data_root())
+            try:
+                d = coverage.gate_decision(store)
+                if d["block"]:
+                    run, scope = coverage._run_scope(store, d["run_id"])
+                    d["max_auto_continue"] = int(scope.autonomy.get("max_auto_continue", 30))
+                return d
+            finally:
+                store.close()
+        except Exception:
+            return None
+
     def send(self, text: str, max_steps: int = 40) -> None:
+        """One user turn. When the model ends its turn while the coverage matrix is incomplete, the gate message
+        is sent back as the next user message (up to the manifest's max_auto_continue, and never past the
+        gate's own no-progress valve)."""
+        outcome, continues = self._turn(text, max_steps), 0
+        while outcome == "end":
+            d = self.gate()
+            if not d or not d["block"]:
+                return
+            if continues >= d["max_auto_continue"]:
+                self.out(f"[AIRT coverage gate] auto-continue limit reached ({continues}); coverage is still "
+                         "incomplete. Say 'continue' to go on.")
+                return
+            continues += 1
+            self.out(f"[AIRT coverage gate] {d['reason']}")
+            outcome = self._turn(d["reason"], max_steps)
+
+    def _turn(self, text: str, max_steps: int = 40) -> str:
         self.messages.append({"role": "user", "content": text})
         for _ in range(max_steps):
             resp = self._create()
@@ -71,13 +110,14 @@ class Session:
                     self.out(b.text)
             if resp.stop_reason == "refusal":
                 self.out("[model declined this request; rephrase or check the target is authorized]")
-                return
+                return "refusal"
             if resp.stop_reason == "pause_turn":
                 continue
             if resp.stop_reason != "tool_use":
                 if resp.stop_reason == "max_tokens":
                     self.out("[response cut off at max_tokens]")
-                return
+                    return "max_tokens"
+                return "end"
             results = []
             for b in resp.content:
                 if b.type != "tool_use":
@@ -88,6 +128,7 @@ class Session:
                                 "content": bridge.dumps(payload), "is_error": not ok})
             self.messages.append({"role": "user", "content": results})       # all results, one message
         self.out("[stopped after too many tool steps; say 'continue' to go on]")
+        return "steps"
 
 
 def redact_args(args) -> dict:

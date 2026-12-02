@@ -136,16 +136,24 @@ def main(argv=None) -> int:
         if not argv or argv[0] in ("-h", "--help"):
             return _emit({"operations": {n: {"required": list(o.required), "optional": list(o.optional),
                                              "doc": o.doc} for n, o in sorted(ops.OPS.items())},
-                          "also": ["worker --run RUN [--foreground] [--until-idle] [--headed]", "mcp  (MCP server over stdio)", "chat (Claude over the Anthropic API)"]})
+                          "also": ["worker --run RUN [--foreground] [--until-idle] [--headed]", "mcp  (MCP server over stdio)", "chat (Claude over the Anthropic API)",
+                          "integrate [--into FOLDER]  (wire the kit into Claude Code, or into another project folder)",
+                          "hook-stop  (Claude Code Stop hook: the coverage gate)"]})
         name, rest = argv[0], argv[1:]
         if name == "worker":
             return _worker_cmd(rest)
         if name == "mcp":                      # MCP server over stdio for Claude Code, Codex, other clients
             from .mcp_server import serve
             return serve()
-        if name == "integrate":                # wire into Claude Code / Codex (run by setup)
+        if name == "integrate":                # wire into Claude Code / Codex (run by setup); --into <folder>
             from .integrate import main as integrate_main
-            return integrate_main()
+            return integrate_main(rest)
+        if name == "hook-stop":                # Claude Code Stop hook: the coverage gate (never traps on errors)
+            try:
+                from .coverage import hook_stop_main
+                return hook_stop_main()
+            except Exception:
+                return 0
         if name == "chat":                     # terminal chat over the Anthropic API
             from .chat import main as chat_main
             return chat_main()

@@ -1,0 +1,3 @@
+{"timestamp":"2026-01-01T10:00:00Z","request":{"method":"GET","endpoint":"https://localhost:8443/search?q=1","tag":"a","attribute":"href","source":"https://localhost:8443/"},"response":{"status_code":200}}
+{"timestamp":"2026-01-01T10:00:01Z","request":{"method":"GET","endpoint":"https://localhost:8443/item?id=2","tag":"a","attribute":"href","source":"https://localhost:8443/"},"response":{"status_code":200}}
+{"timestamp":"2026-01-01T10:00:02Z","request":{"method":"GET","endpoint":"https://cdn.example.org/lib.js","tag":"script","attribute":"src","source":"https://localhost:8443/"},"response":{"status_code":200}}

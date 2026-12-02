@@ -1,0 +1,5 @@
+{"template-id":"exposed-git-config","info":{"name":"Git config file exposed","severity":"medium","classification":{"cwe-id":["cwe-200"]}},"type":"http","host":"https://localhost:8443","matched-at":"https://localhost:8443/.git/config","timestamp":"2026-01-01T10:00:00Z"}
+{"template-id":"exposed-git-config","info":{"name":"Git config file exposed","severity":"medium","classification":{"cwe-id":["cwe-200"]}},"type":"http","host":"https://localhost:8443","matched-at":"https://localhost:8443/.git/config","timestamp":"2026-01-01T10:00:01Z"}
+{"template-id":"reflected-xss-search","info":{"name":"Reflected XSS in search","severity":"high","classification":{"cwe-id":["cwe-79"]}},"type":"http","host":"https://localhost:8443","matched-at":"https://localhost:8443/search?q=x","timestamp":"2026-01-01T10:00:02Z"}
+{"template-id":"exposed-panel","info":{"name":"Admin panel on another host","severity":"low"},"type":"http","host":"https://evil.example.com","matched-at":"https://evil.example.com/admin","timestamp":"2026-01-01T10:00:03Z"}
+not json, kept to prove unparsable lines are counted

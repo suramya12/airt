@@ -85,7 +85,10 @@ def create_manifest(project, scope_id, origins, authorization_ref, environment,
     if au not in ("off", "full"):
         raise OpError("autonomy must be 'off' or 'full'", "bad_input")
     if au == "full":
-        manifest["autonomy"] = {"mode": "full", "max_shell_commands": 100, "shell_timeout_s": 600}
+        manifest["autonomy"] = {"mode": "full", "max_shell_commands": 300, "shell_timeout_s": 600,
+                                "stop_gate": True, "max_auto_continue": 30}
+        mr = manifest.get("model_requests") or {"enabled": True, "methods": ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH"]}
+        manifest["model_requests"] = {**mr, "max_requests": 3000}      # full coverage needs more than 200
     dest = projects_dir() / project / "engagements" / f"{scope_id}.yaml"
     if dest.exists() and not _truthy(overwrite):
         raise OpError(f"manifest already exists: {dest} (pass overwrite to replace)", "exists")

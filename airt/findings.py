@@ -12,7 +12,7 @@ import re
 import secrets
 from functools import lru_cache
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 import yaml
 
@@ -52,6 +52,44 @@ def _norm_cwe(cwe) -> str:
     return re.sub(r"(?i)^\s*cwe[-: ]*", "", str(cwe or "")).strip()
 
 
+@lru_cache(maxsize=1)
+def _owasp_by_cwe() -> dict:
+    """{'89': 'A03:2021 - Injection'} from catalog/taxonomy (cwe-owasp-2021.yaml and owasp-top10-2021.yaml)."""
+    tax = CATALOG / "taxonomy"
+    try:
+        names = (yaml.safe_load((tax / "owasp-top10-2021.yaml").read_text(encoding="utf-8")) or {}).get("items") or {}
+        groups = (yaml.safe_load((tax / "cwe-owasp-2021.yaml").read_text(encoding="utf-8")) or {}).get("map") or {}
+    except (OSError, yaml.YAMLError):
+        return {}
+    out: dict = {}
+    for cat, cwes in groups.items():
+        for n in cwes or []:
+            out.setdefault(str(n), f"{cat}:2021 - {names.get(cat, '')}".rstrip(" -"))
+    return out
+
+
+def owasp_for_cwe(cwe) -> str:
+    """The OWASP Top 10:2021 category of a CWE ('CWE-89' or '89'), or '' when the catalog has none."""
+    return _owasp_by_cwe().get(_norm_cwe(cwe), "")
+
+
+def endpoint_display(url: str, param: str = "") -> str:
+    """An affected URL as the report shows it: the endpoint without query values. The tested parameter is named
+    next to it by the caller. A query parameter's value (the payload) is dropped; path text is kept, because a
+    payload in the path is the parameter. Query names other than the tested one stay, with empty values."""
+    try:
+        p = urlsplit(str(url or "").strip())
+    except ValueError:
+        return str(url or "")
+    if not p.netloc:
+        return str(url or "")
+    keys = [k for k, _ in parse_qsl(p.query, keep_blank_values=True)]
+    tested = str(param or "").strip().casefold()
+    rest = [k for k in dict.fromkeys(keys) if k.casefold() != tested]
+    q = ("?" + "&".join(f"{k}=" for k in rest)) if rest else ""
+    return scrub(f"{p.scheme.lower()}://{p.netloc.lower()}{p.path or '/'}{q}")
+
+
 def finding_key(title, cwe, url, param) -> tuple[str, str, str]:
     """Dedupe key: CWE (or the lowercased title), URL host + path without query, parameter name."""
     what = _norm_cwe(cwe) and "cwe-" + _norm_cwe(cwe) or re.sub(r"\s+", " ", str(title or "")).strip().casefold()
@@ -81,7 +119,7 @@ def record_finding(store: Store, run_id: str, *, source: str, adapter: str, live
                    title: str, severity: str = "", cwe: str = "", url: str = "", tool_ref: str = "",
                    confidence: str = "", evidence_id: str | None = None,
                    scope=None, param: str = "", merge_duplicates: bool = False,
-                   extra: dict | None = None) -> dict:
+                   extra: dict | None = None, method: str = "GET") -> dict:
     """Store one finding. If `scope` is given, an out-of-scope URL is dropped (returns {'dropped': url}).
     With merge_duplicates, a finding with the same dedupe key as an earlier one is not stored; the
     result is {'merged': True, 'duplicate_of': id}. `extra` sets the review columns (source_kind, ...)."""
@@ -108,6 +146,9 @@ def record_finding(store: Store, run_id: str, *, source: str, adapter: str, live
         row_id = f["row_id"]
     with store.tx():
         store.insert("findings", f)
+        if f["url"] and f.get("review_status") != "duplicate":     # its own url/param is affected instance #1
+            ev = json.loads(f.get("evidence_ids") or "[]") or ([evidence_id] if evidence_id else [])
+            add_instance(store, f["id"], method=method, url=f["url"], param=f["param"], evidence_ids=ev)
         store.emit(run_id, "finding.recorded",
                    {"finding_id": f["id"], "adapter": adapter, "source": source,
                     "live_or_fixture": live_or_fixture, "tool_ref": f["tool_ref"], "row_id": row_id,
@@ -115,16 +156,117 @@ def record_finding(store: Store, run_id: str, *, source: str, adapter: str, live
     return f
 
 
+def _loc(url: str) -> str:
+    try:
+        p = urlsplit(str(url or ""))
+        return (p.netloc.lower() + (p.path.rstrip("/") or "/")) if p.netloc else str(url or "")
+    except ValueError:
+        return str(url or "")
+
+
+def evidence_request(store: Store, evidence_id: str) -> dict | None:
+    """{adapter, method, url} of a send_request/run_shell evidence, else None (also for unreadable files)."""
+    from . import evidence as evidence_store
+    r = store.conn.execute("SELECT path,kind FROM evidence WHERE id=?", (evidence_id,)).fetchone()
+    if not r or r["kind"] != "json":
+        return None
+    try:
+        doc = evidence_store.read_json(store.data_root, r["path"])
+    except (OSError, ValueError):
+        return None
+    obs = doc.get("observation") or {}
+    if doc.get("adapter") == "send_request" and isinstance(obs.get("request"), dict) and obs["request"].get("url"):
+        q = obs["request"]
+        return {"adapter": "send_request", "method": str(q.get("method") or "GET").upper(), "url": q["url"],
+                "session": q.get("session")}
+    if doc.get("adapter") == "run_shell":
+        return {"adapter": "run_shell", "command": str(obs.get("command") or "")}
+    return None
+
+
+def add_instance(store: Store, finding_id: str, *, method: str = "GET", url: str, param: str = "",
+                 evidence_ids=(), status: str = "proposed", validation_evidence=()) -> tuple[str, bool]:
+    """Attach an affected URL to a finding. The same host+path and parameter is the same instance (evidence
+    is merged, the stronger status wins). Returns (instance_id, created)."""
+    url, param = scrub(str(url or "")), scrub(str(param or "")).strip()
+    key = (_loc(url), param.casefold())
+    rank = {"false_positive": 0, "proposed": 1, "validated": 2}
+    for r in store.conn.execute("SELECT * FROM finding_instances WHERE finding_id=? ORDER BY created_at, rowid",
+                                (finding_id,)):
+        if (_loc(r["url"]), (r["param"] or "").casefold()) != key:
+            continue
+        ev = list(dict.fromkeys(json.loads(r["evidence_ids"] or "[]") + list(evidence_ids)))
+        val = list(dict.fromkeys(json.loads(r["validation_evidence"] or "[]") + list(validation_evidence)))
+        new = status if rank.get(status, 1) > rank.get(r["status"], 1) else r["status"]
+        store.conn.execute("UPDATE finding_instances SET evidence_ids=?, validation_evidence=?, status=? WHERE id=?",
+                           (json.dumps(ev), json.dumps(val), new, r["id"]))
+        return r["id"], False
+    iid = "I-" + secrets.token_hex(5)
+    store.conn.execute(
+        "INSERT INTO finding_instances(id,finding_id,method,url,param,evidence_ids,validation_evidence,status,created_at) "
+        "VALUES (?,?,?,?,?,?,?,?,?)",
+        (iid, finding_id, str(method or "GET").upper(), url, param, json.dumps(list(evidence_ids)),
+         json.dumps(list(validation_evidence)), status, now_iso()))
+    return iid, True
+
+
+def mark_instance_validated(store: Store, instance_id: str, validation_evidence=()) -> None:
+    r = store.conn.execute("SELECT validation_evidence FROM finding_instances WHERE id=?", (instance_id,)).fetchone()
+    if not r:
+        return
+    val = list(dict.fromkeys(json.loads(r["validation_evidence"] or "[]") + list(validation_evidence)))
+    store.conn.execute("UPDATE finding_instances SET status='validated', validation_evidence=? WHERE id=?",
+                       (json.dumps(val), instance_id))
+
+
+def list_instances(store: Store, finding_id: str) -> list[dict]:
+    out = []
+    for r in store.conn.execute("SELECT * FROM finding_instances WHERE finding_id=? ORDER BY created_at, rowid",
+                                (finding_id,)):
+        d = dict(r)
+        d["instance_id"] = d.pop("id")
+        d["evidence_ids"] = json.loads(d["evidence_ids"] or "[]")
+        d["validation_evidence"] = json.loads(d["validation_evidence"] or "[]")
+        out.append(d)
+    return out
+
+
 def finding_view(f: dict) -> dict:
     ids = json.loads(f.get("evidence_ids") or "[]") or ([f["evidence_id"]] if f.get("evidence_id") else [])
     return {"finding_id": f["id"], "source": f["source"], "source_kind": f.get("source_kind") or "tool",
             "review_status": f.get("review_status") or "proposed", "adapter": f["adapter"],
             "live_or_fixture": f["live_or_fixture"], "title": f["title"], "severity": f["severity"],
-            "cwe": f["cwe"], "owasp": f.get("owasp"), "cvss_vector": f.get("cvss_vector"),
+            "cwe": f["cwe"], "owasp": f.get("owasp") or owasp_for_cwe(f["cwe"]) or None, "cvss_vector": f.get("cvss_vector"),
             "tool_ref": f["tool_ref"], "row_id": f["row_id"], "url": f["url"], "param": f.get("param") or "",
             "evidence_ids": ids, "validation_evidence": json.loads(f.get("validation_evidence") or "[]"),
             "duplicate_of": f.get("duplicate_of"), "likely_false_positive": f.get("likely_false_positive"),
-            "triage_note": f.get("triage_note"), "reviewer": f.get("reviewer"), "reviewed_at": f.get("reviewed_at")}
+            "triage_note": f.get("triage_note"), "reviewer": f.get("reviewer"), "reviewed_at": f.get("reviewed_at"),
+            **report_fields(f)}
+
+
+def _jl(value) -> list:
+    try:
+        v = json.loads(value) if value else []
+    except ValueError:
+        return []
+    return v if isinstance(v, list) else []
+
+
+def report_fields(f: dict) -> dict:
+    """The per-finding report fields (observation is the description column)."""
+    return {"observation": f.get("description") or "", "impact": f.get("impact") or "",
+            "scenario": _jl(f.get("scenario")), "remediation": _jl(f.get("remediation")),
+            "references": _jl(f.get("references_json")), "screenshots": _jl(f.get("screenshots")),
+            "cvss_score_stored": f.get("cvss_score")}
+
+
+def missing_report_fields(f: dict) -> list[str]:
+    r = report_fields(f)
+    miss = [k for k in ("observation", "impact") if not str(r[k]).strip()]
+    miss += [k for k in ("scenario", "remediation", "references") if not r[k]]
+    if not r["screenshots"]:
+        miss.append("screenshots")
+    return miss
 
 
 def list_findings(store: Store, run_id: str) -> list[dict]:

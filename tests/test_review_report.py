@@ -73,9 +73,9 @@ def test_propose_records_and_detects_duplicates(demo):
     d = propose(run_id, ev, url=ws.target + "/login", title="reflected xss IN login", cwe=None)
     assert d["duplicate_of"] == b["finding_id"]                          # lowercased title key
     other_param = propose(run_id, ev, url=ws.target + "/login?q=1", param="name")
-    assert other_param["review_status"] == "proposed"
+    assert other_param["attached_to"] == a["finding_id"] and other_param["instance_id"]   # same CWE: another affected URL
     listing = ops.call("list_findings", {"run_id": run_id})
-    assert listing["counts_by_status"] == {"proposed": 3, "duplicate": 2}
+    assert listing["counts_by_status"] == {"proposed": 2, "duplicate": 2}
     first = next(f for f in listing["findings"] if f["finding_id"] == a["finding_id"])
     assert [x["finding_id"] for x in first["duplicates"]] == [c["finding_id"]]
     assert first["source_kind"] == "model" and first["evidence_ids"] == [ev] and first["cvss_vector"]
@@ -361,7 +361,7 @@ def test_build_report_writes_all_formats(demo, tmp_path, monkeypatch):
     fp = propose(run_id, ev, url=ws.target + "/", title="Rejected thing", cwe="200")["finding_id"]
     ops.call("triage_finding", {"finding_id": fp, "verdict": "false_positive", "note": "benign"})
     ops.call("annotate_row", {"run_id": run_id, "row_id": "R008", "proposed_verdict": "fail", "evidence_ids": [ev]})
-    out = ops.call("build_report", {"run_id": run_id})
+    out = ops.call("build_report", {"run_id": run_id, "formats": "md,html,json,sarif"})
     assert set(out["files"]) == {"md", "html", "json", "sarif"} and out["fixture_warning"] is False
     files = {k: open(v, encoding="utf-8").read() for k, v in out["files"].items()}
     assert out["files"]["md"].endswith("report.md") and "exports" in out["files"]["html"]
@@ -378,7 +378,7 @@ def test_build_report_writes_all_formats(demo, tmp_path, monkeypatch):
     md = files["md"]
     assert "<script>" not in md and "\\<script\\>" in md and f"Duplicate: {dup}" in md
     assert "Rejected findings" in md and "Rejected thing" in md and "WARNING" not in md
-    assert md.index("### High") < md.index("Rejected findings")
+    assert md.index("### Critical") < md.index("Rejected findings")     # High + CVSS 9.8 is stored as Critical
     assert "status: **validated**" in md and "CVSS" in md and "(9.8)" in md and "R008" in md
     # JSON
     doc = json.loads(files["json"])
@@ -403,7 +403,7 @@ def test_build_report_writes_all_formats(demo, tmp_path, monkeypatch):
     # only some formats
     only = ops.call("build_report", {"run_id": run_id, "formats": "json"})
     assert list(only["files"]) == ["json"]
-    assert code(lambda: ops.call("build_report", {"run_id": run_id, "formats": "pdf"})) == "bad_input"
+    assert code(lambda: ops.call("build_report", {"run_id": run_id, "formats": "xlsx"})) == "bad_input"
     assert ops.call("verify_log", {})["ok"] is True
 
 
@@ -414,7 +414,7 @@ def test_build_report_warns_about_fixtures(workspace, tmp_path, monkeypatch):
     assert clean["fixture_warning"] is False
     fixture_alerts(tmp_path, ws.target, monkeypatch)
     assert ops.call("zap_passive_read", {"run_id": run_id})["mode"] == "fixture"
-    out = ops.call("build_report", {"run_id": run_id})
+    out = ops.call("build_report", {"run_id": run_id, "formats": "md,html,json"})
     assert out["fixture_warning"] is True
     md = open(out["files"]["md"], encoding="utf-8").read()
     assert md.index("WARNING") < md.index("## Engagement")

@@ -22,6 +22,9 @@ Ask once, in one message, only for what is missing:
   (traffic forced through AIRT's scope proxy) without asking again after the run's one popup
   approval, even under `auto`. Out-of-scope hosts, out-of-scope redirects, the window, budgets,
   and pause still stop you. Explain this before the analyst chooses; never pick `full` for them.
+  The one popup is the analyst's: you do not run `authorize_active` (Claude Code refuses it, rightly). Tell the
+  analyst to run `.\airt.ps1 authorize_active --run-id <RUN>` themselves, as their own command, and click the
+  popup (in `airt chat` they type `/airt authorize_active --run-id <RUN>`); then check `authz_status`.
   (`--model-requests on` allows only the payloads, without shell.)
 - **Tools on this machine**: say what the analyst has. Burp Suite **Community** (proxy, Repeater, no
   scanner; see `airt-burp-community`) or **Professional** (REST API, `burp_scan`); ZAP; newman. A tool

@@ -4,15 +4,19 @@
 #                 it never edits your global Claude Code or Codex configuration).
 #   -Portable     keep everything in the kit folder: Chromium in .browsers, engagement data in
 #                 .data (written to config.yaml as data_root if absent), no pip cache.
-# Environment equivalents: AIRT_NO_INTEGRATE=1, AIRT_PORTABLE=1.
+#   -Toolbelt     also install the pentest toolbelt (opt-in): pip tools into the venv; ffuf, nuclei, katana and
+#                 dalfox from their official GitHub releases into tools\, checksum verified; every URL printed.
+# Environment equivalents: AIRT_NO_INTEGRATE=1, AIRT_PORTABLE=1, AIRT_TOOLBELT=1.
 param(
     [switch]$NoIntegrate,
-    [switch]$Portable
+    [switch]$Portable,
+    [switch]$Toolbelt
 )
 $ErrorActionPreference = 'Stop'
 $kit = Split-Path -Parent $MyInvocation.MyCommand.Path
 if ($env:AIRT_NO_INTEGRATE -eq '1') { $NoIntegrate = $true }
 if ($env:AIRT_PORTABLE -eq '1') { $Portable = $true }
+if ($env:AIRT_TOOLBELT -eq '1') { $Toolbelt = $true }
 if ($Portable) {
     $env:PLAYWRIGHT_BROWSERS_PATH = Join-Path $kit '.browsers'
     $env:PIP_NO_CACHE_DIR = '1'
@@ -57,6 +61,12 @@ if ($env:AIRT_NO_API -ne '1') {
 Write-Output 'Installing the Playwright Chromium browser (one-time download)'
 & $py -m playwright install chromium
 if ($LASTEXITCODE -ne 0) { Write-Error 'playwright install failed' }
+if ($Toolbelt) {
+    Write-Output 'Installing the pentest toolbelt (opt-in; every download URL is printed)'
+    Push-Location $kit
+    try { & $py -m airt.toolbelt install } finally { Pop-Location }
+    if ($LASTEXITCODE -ne 0) { Write-Warning 'Toolbelt install had failures; see above. AIRT itself is unaffected.' }
+}
 if ($NoIntegrate) {
     Write-Output 'Skipping integrate (-NoIntegrate). Run .\airt.ps1 integrate later to write .mcp.json and .claude\skills.'
 } else {

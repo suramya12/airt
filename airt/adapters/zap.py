@@ -26,6 +26,13 @@ POLL_INTERVAL = 2.0          # seconds between ZAP status polls
 PASSIVE_WAIT_S = 60          # max wait for ZAP's passive scan queue to drain
 
 
+def plain_text(body: str, limit: int = 200) -> str:
+    """A response body as one short line of plain text: tags stripped, whitespace collapsed, secrets scrubbed."""
+    text = re.sub(r"(?is)<(script|style).*?</\1>", " ", str(body))
+    text = re.sub(r"<[^>]*>", " ", text)
+    return redact.scrub(re.sub(r"\s+", " ", text).strip())[:limit]
+
+
 def zap_origin(origin: str) -> str:
     """scheme://host[:port] without a default port (ZAP returns no alerts for 'http://host:80')."""
     p = urlsplit(origin)
@@ -68,8 +75,17 @@ class ZapAdapter(Adapter):
             data = json.loads(body)
         except ValueError:
             data = None
-        message = str(data.get("message") or data.get("code") or body) if isinstance(data, dict) else body
-        api_error = isinstance(data, dict) and bool(data.get("code"))
+        if not isinstance(data, dict):                # not ZAP's JSON: say what it is, never echo a page
+            low = body.lower()
+            port = urlsplit(self.addr).port
+            if "burp suite" in low or "burpsuite" in low:
+                raise OpError(f"ZAP not configured; :{port} is Burp (proxy)", "tool_unavailable")
+            if status in (400, 401, 403) or "api key" in low or "api_key" in low:
+                raise OpError(f"ZAP HTTP {status}: possibly ZAP requiring an API key: set zap.apikey or "
+                              "AIRT_ZAP_APIKEY", "zap_auth_failed")
+            raise OpError(f"ZAP HTTP {status}: {plain_text(body)}", "zap_http_error")
+        message = str(data.get("message") or data.get("code") or body)
+        api_error = bool(data.get("code"))
         bad_key = any(s in message.lower().replace(" ", "_") for s in ("bad_api_key", "badapikey", "invalid_api_key"))
         if status >= 300 or not isinstance(data, dict) or api_error:
             code = "zap_auth_failed" if status in (401, 403) or bad_key else "zap_http_error"
