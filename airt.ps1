@@ -9,5 +9,7 @@ if (-not (Test-Path -LiteralPath $py)) {
 $env:PYTHONIOENCODING = 'utf-8'
 $env:PYTHONPATH = $kit
 $env:AIRT_KIT_ROOT = $kit
+$browsers = Join-Path $kit '.browsers'
+if (Test-Path -LiteralPath $browsers -PathType Container) { $env:PLAYWRIGHT_BROWSERS_PATH = $browsers }
 & $py -m airt @args
 exit $LASTEXITCODE

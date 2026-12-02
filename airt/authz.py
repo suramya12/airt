@@ -104,8 +104,7 @@ def needs_popup(scope) -> bool:
 def create_authorization(store: Store, run, scope, exposure_class: str = "active",
                          now: datetime | None = None) -> dict:
     now = now or datetime.now(timezone.utc)
-    eng = store.get_engagement(run["engagement_id"])
-    account = eng["account_alias"] or "anonymous"
+    account = run["account_alias"] or "anonymous"
     origins = ", ".join(scope.origins)
     ttl = float(((scope.data.get("decisions") or {}).get("ttl_minutes")) or DEFAULT_TTL_MINUTES)
     expires = now + timedelta(minutes=ttl)

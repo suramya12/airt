@@ -1,0 +1,89 @@
+ID,Category,Test,Description
+WSTG-INFO-01,Information Gathering,Conduct Search Engine Discovery Reconnaissance for Information Leakage,Look for sensitive design and configuration details exposed through search engines.
+WSTG-INFO-02,Information Gathering,Fingerprint Web Server,Identify the web server type and version from headers and behaviour.
+WSTG-INFO-03,Information Gathering,Review Webserver Metafiles for Information Leakage,"Check robots.txt, sitemap.xml, security.txt and similar files for hidden paths."
+WSTG-INFO-04,Information Gathering,Enumerate Applications on Webserver,Find other applications and virtual hosts served by the same host.
+WSTG-INFO-05,Information Gathering,Review Webpage Content for Information Leakage,"Read comments, metadata and scripts for credentials, paths and internal notes."
+WSTG-INFO-06,Information Gathering,Identify Application Entry Points,"List every request, parameter, header and cookie the application accepts."
+WSTG-INFO-07,Information Gathering,Map Execution Paths Through Application,Chart the application workflows and navigation the tester can reach.
+WSTG-INFO-08,Information Gathering,Fingerprint Web Application Framework,"Identify frameworks and components from headers, cookies and file names."
+WSTG-INFO-10,Information Gathering,Map Application Architecture,"Work out front ends, proxies, WAFs and back-end tiers from observed behaviour."
+WSTG-CONF-01,Configuration and Deployment Management,Test Network Infrastructure Configuration,Review the network and server configuration for known weaknesses.
+WSTG-CONF-02,Configuration and Deployment Management,Test Application Platform Configuration,"Check default files, sample content and verbose logging on the platform."
+WSTG-CONF-03,Configuration and Deployment Management,Test File Extensions Handling for Sensitive Information,Request sensitive file types to see whether they are served or executed.
+WSTG-CONF-04,Configuration and Deployment Management,Review Old Backup and Unreferenced Files for Sensitive Information,"Look for backup, old and unreferenced files that expose source or data."
+WSTG-CONF-05,Configuration and Deployment Management,Enumerate Infrastructure and Application Admin Interfaces,Find administrative interfaces and check how they are protected.
+WSTG-CONF-06,Configuration and Deployment Management,Test HTTP Methods,Check which HTTP methods are enabled and whether dangerous ones such as PUT or TRACE work.
+WSTG-CONF-07,Configuration and Deployment Management,Test HTTP Strict Transport Security,Check that HTTPS responses send Strict-Transport-Security with a long max-age.
+WSTG-CONF-08,Configuration and Deployment Management,Test RIA Cross Domain Policy,Review crossdomain.xml and clientaccesspolicy.xml for overly broad access.
+WSTG-CONF-09,Configuration and Deployment Management,Test File Permission,Look for files and directories reachable with excessive permissions.
+WSTG-CONF-10,Configuration and Deployment Management,Test for Subdomain Takeover,Check for dangling DNS records that point to unclaimed services.
+WSTG-CONF-11,Configuration and Deployment Management,Test Cloud Storage,Check cloud storage used by the application for public read or write access.
+WSTG-IDNT-01,Identity Management,Test Role Definitions,Identify the roles in the application and what each is meant to do.
+WSTG-IDNT-02,Identity Management,Test User Registration Process,"Check that registration is validated, rate limited and cannot be abused."
+WSTG-IDNT-03,Identity Management,Test Account Provisioning Process,Check who can create or change accounts and how that is controlled.
+WSTG-IDNT-04,Identity Management,Testing for Account Enumeration and Guessable User Account,"Compare login, reset and registration messages for differences that reveal valid users."
+WSTG-IDNT-05,Identity Management,Testing for Weak or Unenforced Username Policy,Check whether usernames are predictable or the policy is not enforced.
+WSTG-ATHN-01,Authentication,Testing for Credentials Transported over an Encrypted Channel,Check that login and credential changes only travel over HTTPS.
+WSTG-ATHN-02,Authentication,Testing for Default Credentials,Try vendor default and common credentials on login forms and admin pages.
+WSTG-ATHN-03,Authentication,Testing for Weak Lock Out Mechanism,Check that repeated failed logins trigger a lock out or throttling.
+WSTG-ATHN-04,Authentication,Testing for Bypassing Authentication Schema,Try to reach protected pages without signing in or by tampering with state.
+WSTG-ATHN-05,Authentication,Testing for Vulnerable Remember Password,Check how remember-me tokens and stored credentials are protected.
+WSTG-ATHN-06,Authentication,Testing for Browser Cache Weaknesses,Check that authenticated pages send Cache-Control: no-store.
+WSTG-ATHN-07,Authentication,Testing for Weak Password Policy,"Check minimum length, complexity and blocklist rules for passwords."
+WSTG-ATHN-08,Authentication,Testing for Weak Security Question Answer,Check whether security questions have guessable or public answers.
+WSTG-ATHN-09,Authentication,Testing for Weak Password Change or Reset Functionalities,"Check reset tokens, links and change flows for predictability and reuse."
+WSTG-ATHN-10,Authentication,Testing for Weaker Authentication in Alternative Channel,"Compare mobile, API and legacy login paths with the main one."
+WSTG-ATHZ-01,Authorization,Testing Directory Traversal File Include,Try path traversal and file inclusion on parameters that name files.
+WSTG-ATHZ-02,Authorization,Testing for Bypassing Authorization Schema,Request resources of other roles or users directly.
+WSTG-ATHZ-03,Authorization,Testing for Privilege Escalation,"Try to gain a higher role by changing parameters, cookies or requests."
+WSTG-ATHZ-04,Authorization,Testing for Insecure Direct Object References,Change object identifiers to reach other users' data.
+WSTG-SESS-01,Session Management,Testing for Session Management Schema,"Check that session identifiers are random, long and not reused."
+WSTG-SESS-02,Session Management,Testing for Cookies Attributes: Secure flag,Check that the session cookie has the Secure attribute.
+WSTG-SESS-02,Session Management,Testing for Cookies Attributes: HttpOnly flag,Check that the session cookie has the HttpOnly attribute.
+WSTG-SESS-03,Session Management,Testing for Session Fixation,Check that the session identifier changes after sign-in.
+WSTG-SESS-04,Session Management,Testing for Exposed Session Variables,"Check that session identifiers are not sent in URLs, logs or insecure channels."
+WSTG-SESS-05,Session Management,Testing for Cross Site Request Forgery,Check that state-changing requests need an anti-CSRF token or equivalent.
+WSTG-SESS-06,Session Management,Testing for Logout Functionality,Check that logout ends the session on the server.
+WSTG-SESS-07,Session Management,Testing Session Timeout,Check that idle sessions expire after the policy interval.
+WSTG-SESS-08,Session Management,Testing for Session Puzzling,Check whether session variables are reused across functions in unsafe ways.
+WSTG-SESS-09,Session Management,Testing for Session Hijacking,Check whether a stolen session identifier can be replayed from another client.
+WSTG-INPV-01,Input Validation,Testing for Reflected Cross Site Scripting,Check that input reflected in a response is encoded for its context.
+WSTG-INPV-02,Input Validation,Testing for Stored Cross Site Scripting,Check that stored input is encoded when shown to other users.
+WSTG-INPV-03,Input Validation,Testing for HTTP Verb Tampering,Check whether access controls can be bypassed by changing the HTTP method.
+WSTG-INPV-04,Input Validation,Testing for HTTP Parameter Pollution,Send repeated parameters and check how the application resolves them.
+WSTG-INPV-05,Input Validation,Testing for SQL Injection,Check parameters for SQL injection with non-destructive probes.
+WSTG-INPV-06,Input Validation,Testing for LDAP Injection,Check search and login fields for LDAP filter injection.
+WSTG-INPV-07,Input Validation,Testing for XML Injection,Check XML parsers for external entities and injected elements.
+WSTG-INPV-08,Input Validation,Testing for SSI Injection,Check for server-side include directives accepted from input.
+WSTG-INPV-09,Input Validation,Testing for XPath Injection,Check XPath queries built from input.
+WSTG-INPV-11,Input Validation,Testing for Code Injection,Check whether input is evaluated as code by the server.
+WSTG-INPV-12,Input Validation,Testing for Command Injection,Check whether input reaches an operating system command.
+WSTG-INPV-15,Input Validation,Testing for HTTP Splitting Smuggling,Check for header injection and request smuggling between front and back end.
+WSTG-INPV-17,Input Validation,Testing for Host Header Injection,"Check whether a changed Host header alters links, redirects or emails."
+WSTG-INPV-18,Input Validation,Testing for Server-side Template Injection,Check template engines for injection with harmless expressions.
+WSTG-INPV-19,Input Validation,Testing for Server-Side Request Forgery,Check whether URL parameters make the server fetch internal resources.
+WSTG-ERRH-01,Error Handling,Testing for Improper Error Handling,Provoke errors and check that messages do not reveal internals.
+WSTG-ERRH-02,Error Handling,Testing for Stack Traces,Check that stack traces and debug output are never shown to users.
+WSTG-CRYP-01,Weak Cryptography,Testing for Weak Transport Layer Security,"Check protocol versions, ciphers and certificate validity."
+WSTG-CRYP-02,Weak Cryptography,Testing for Padding Oracle,Check encrypted values for padding oracle behaviour.
+WSTG-CRYP-03,Weak Cryptography,Testing for Sensitive Information Sent via Unencrypted Channels,Check that sensitive data never travels over HTTP.
+WSTG-CRYP-04,Weak Cryptography,Testing for Weak Encryption,"Check for weak algorithms, keys and hard-coded secrets."
+WSTG-BUSL-01,Business Logic,Test Business Logic Data Validation,"Check that business rules are enforced on the server, not only in the page."
+WSTG-BUSL-02,Business Logic,Test Ability to Forge Requests,Check whether hidden or predictable values can be forged.
+WSTG-BUSL-03,Business Logic,Test Integrity Checks,Check that data cannot be altered between steps of a process.
+WSTG-BUSL-04,Business Logic,Test for Process Timing,Check whether timing differences leak information or allow abuse.
+WSTG-BUSL-05,Business Logic,Test Number of Times a Function Can Be Used Limits,Check that limits on repeated use are enforced.
+WSTG-BUSL-06,Business Logic,Testing for the Circumvention of Work Flows,Skip or repeat steps of a workflow out of order.
+WSTG-BUSL-07,Business Logic,Test Defenses Against Application Misuse,"Check that misuse is detected, throttled or logged."
+WSTG-BUSL-08,Business Logic,Test Upload of Unexpected File Types,Check that uploads are restricted to the types the function needs.
+WSTG-BUSL-09,Business Logic,Test Upload of Malicious Files,Check that uploaded files cannot execute or harm other users.
+WSTG-CLNT-01,Client-side Testing,Testing for DOM-Based Cross Site Scripting,Check client-side code that writes input into the page.
+WSTG-CLNT-02,Client-side Testing,Testing for JavaScript Execution,Check for places where input is run as JavaScript.
+WSTG-CLNT-03,Client-side Testing,Testing for HTML Injection,Check that input cannot add HTML structure to a page.
+WSTG-CLNT-04,Client-side Testing,Testing for Client-side URL Redirect,Check that redirect targets taken from input are restricted.
+WSTG-CLNT-07,Client-side Testing,Test Cross Origin Resource Sharing,Check CORS headers for wildcard or reflected origins with credentials.
+WSTG-CLNT-09,Client-side Testing,Testing for Clickjacking,Check that pages cannot be framed by other origins.
+WSTG-CLNT-11,Client-side Testing,Test Web Messaging,Check postMessage handlers for origin checks.
+WSTG-CLNT-12,Client-side Testing,Test Browser Storage,"Check what is kept in localStorage, sessionStorage and IndexedDB."
+WSTG-CLNT-13,Client-side Testing,Testing for Cross Site Script Inclusion,Check that sensitive data is not served as executable script.

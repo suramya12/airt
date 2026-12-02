@@ -27,6 +27,15 @@ Commands:
   through the scope proxy; a 403 `X-AIRT-Blocked` or refused tunnel is final. Do not ask the
   analyst before each step: plan, attack in-scope points, and report findings with evidence.
 
+- Signed-in testing: `.\airt.ps1 session_from_account --run-id <RUN> --account <alias>` (active) keeps the
+  account's cookies in the jar `account:<alias>`; pass `--session account:<alias>` to `send_request`.
+  `session_list` shows names and flags, never values.
+- End-to-end autonomous loop: `airt-autonomous`. Per-class test steps and proof: `airt-playbooks`.
+  Burp Community setup and "Save items": `airt-burp-community`. GUI-only steps through computer control:
+  `airt-computer-use` (`request_handoff`, then `submit_handoff`; open handoffs show in `waiting`).
+- A tool op that fails with `tool_unavailable` is not replaced by recorded data. Its message has a
+  `handoff_hint`; use it, or report the gap. Fixtures run only if the analyst set `AIRT_ADAPTER_FIXTURES`.
+
 Outputs: report rows accounted for vs rows tested, counts by state and verdict, the worker
 state, and anything waiting (then use `airt-decisions`). Closing chat does not stop the
 worker; say so when the analyst leaves.

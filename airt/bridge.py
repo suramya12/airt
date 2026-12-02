@@ -14,10 +14,19 @@ from . import ops, redact
 from .common import OpError
 
 _OBJECT_KEYS = {"column_map", "headers"}           # JSON objects
-_BOOL_KEYS = {"headed", "decline", "overwrite", "tls_verify", "full_page"}
+_BOOL_KEYS = {"headed", "decline", "overwrite", "tls_verify", "full_page", "allow_fixture", "follow_redirects"}
+_INT_KEYS = {"body_offset", "body_length"}
+_ENUM_KEYS = {"shell": ["powershell", "cmd", "none"]}
 
 
 def _prop(key: str) -> dict:
+    if key == "argv":
+        return {"type": "array", "items": {"type": "string"},
+                "description": "program and arguments, run directly with shell 'none' (no quoting layer)"}
+    if key in _ENUM_KEYS:
+        return {"type": "string", "enum": _ENUM_KEYS[key], "description": key.replace("_", " ")}
+    if key in _INT_KEYS:
+        return {"type": "integer", "minimum": 0, "description": key.replace("_", " ")}
     if key in _OBJECT_KEYS:
         return {"type": "object", "description": key.replace("_", " ")}
     if key in _BOOL_KEYS:

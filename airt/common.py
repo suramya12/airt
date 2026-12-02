@@ -46,6 +46,16 @@ def _setting(env_name: str, key: str) -> str | None:
     return os.environ.get(env_name) or (load_config().get(key) or None)
 
 
+def tool_setting(tool: str, key: str, default="") -> str:
+    env_name = f"AIRT_{tool}_{key}".upper()
+    if env_name in os.environ:
+        return os.environ[env_name]
+    section = load_config().get(tool) or {}
+    if not isinstance(section, dict) or not isinstance(section.get(key, default), str):
+        raise OpError(f"invalid {tool}.{key} in config.yaml", "bad_config")
+    return section.get(key, default)
+
+
 def data_root() -> Path:
     val = _setting("AIRT_DATA_ROOT", "data_root")
     root = Path(os.path.expandvars(os.path.expanduser(val))) if val else default_data_root()

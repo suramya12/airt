@@ -10,6 +10,7 @@ import os
 import sys
 
 POPUP_TIMEOUT_S = 600
+POPUP_TITLE = "AIRT approval"      # fixed: handoff instructions tell computer control never to touch it
 
 
 class PresenceUnavailable(Exception):
@@ -75,7 +76,7 @@ class PopupProvider(TrustProvider):
             answer["v"] = value
             root.destroy()
 
-        root.title("AIRT approval needed")
+        root.title(POPUP_TITLE)
         root.attributes("-topmost", True)
         root.resizable(False, False)
         frame = tk.Frame(root, padx=16, pady=12)

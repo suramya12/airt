@@ -26,6 +26,8 @@ def profile_path(profile: str, project_dir: Path | None = None) -> Path:
 
 
 def load_profile(profile: str, project_dir: Path | None = None) -> dict:
+    if str(profile).strip().lower() == "none":
+        return {}
     d = yaml.safe_load(profile_path(profile, project_dir).read_text(encoding="utf-8")) or {}
     if isinstance(d.get("accounts"), dict):
         d = d["accounts"]
@@ -48,7 +50,7 @@ def _pointer(doc, pointer: str):
     return cur
 
 
-def _resolve_ref(ref: str) -> str:
+def _resolve_ref(ref: str, *, text_file=False) -> str:
     if ref.startswith("env:"):
         name = ref[4:]
         val = os.environ.get(name)
@@ -62,11 +64,20 @@ def _resolve_ref(ref: str) -> str:
         if root != path and root not in path.parents:
             raise OpError("file: credential refs must stay inside the kit", "bad_credentials")
         try:
-            val = _pointer(json.loads(path.read_text(encoding="utf-8")), pointer)
+            content = path.read_text(encoding="utf-8-sig")
+            if text_file and not pointer:
+                return content.strip()
+            val = _pointer(json.loads(content), pointer)
         except (OSError, ValueError, KeyError, IndexError):
             raise OpError(f"credential ref {ref} could not be resolved", "credentials_unresolved")
         return str(val)
     raise OpError("credential refs must start with env: or file:", "bad_credentials")
+
+
+def scanner_key(value: str) -> str:
+    key = _resolve_ref(value, text_file=True) if value.startswith(("env:", "file:")) else value
+    redact.register(key)
+    return key
 
 
 def resolve(profile_data: dict, alias: str) -> dict:

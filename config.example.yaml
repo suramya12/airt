@@ -9,3 +9,15 @@
 # Folder holding project definitions (engagement manifests, journeys, aliases,
 # credential profiles). Default: <kit>/projects.          Env: AIRT_PROJECTS_DIR
 # projects_dir: "C:/Security/airt-projects"
+
+# Scanner settings. Environment variables (AIRT_ZAP_ADDR, AIRT_ZAP_APIKEY, AIRT_BURP_ADDR,
+# AIRT_BURP_PROXY) override these values. apikey may be the key itself, "env:NAME" (an environment
+# variable) or "file:path" (a text file inside the kit folder, e.g. "file:secrets/zap.key").
+# zap:
+#   addr: "http://127.0.0.1:8081"
+#   apikey: "env:ZAP_API_KEY"
+# burp:
+#   addr: "http://127.0.0.1:1337"       # Burp Suite Professional REST API (Community has none)
+#   proxy: "http://127.0.0.1:8080"      # Burp proxy listener (doctor uses it to detect Burp)
+#   chain: true                         # send AIRT's traffic through Burp after AIRT's scope check
+#   ca_cert: "file:burp-ca.der"         # Burp's CA (DER or PEM); "file:" paths are relative to the kit folder

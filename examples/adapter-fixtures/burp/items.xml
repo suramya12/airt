@@ -1,0 +1,60 @@
+<?xml version="1.0"?>
+<items burpVersion="2024.1" exportTime="Mon Jan 01 00:00:00 UTC 2024">
+  <item>
+    <time>Mon Jan 01 00:00:00 UTC 2024</time>
+    <url><![CDATA[https://localhost:8443/account?id=7&tab=profile]]></url>
+    <host ip="127.0.0.1">localhost</host>
+    <port>8443</port>
+    <protocol>https</protocol>
+    <method><![CDATA[GET]]></method>
+    <path><![CDATA[/account?id=7&tab=profile]]></path>
+    <extension>null</extension>
+    <request base64="true"><![CDATA[R0VUIC9hY2NvdW50P2lkPTcmdGFiPXByb2ZpbGUgSFRUUC8xLjENCkhvc3Q6IGxvY2FsaG9zdDo4NDQzDQpDb29raWU6IHNpZD1GSVhUVVJFLUNPT0tJRS1WQUxVRS0wMDAxDQpBdXRob3JpemF0aW9uOiBCZWFyZXIgRklYVFVSRS1UT0tFTi0wMDAxDQpBY2NlcHQ6IHRleHQvaHRtbA0KDQo=]]></request>
+    <status>200</status>
+    <responselength>211</responselength>
+    <mimetype>HTML</mimetype>
+    <response base64="true"><![CDATA[SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LVR5cGU6IHRleHQvaHRtbDsgY2hhcnNldD11dGYtOA0KU2V0LUNvb2tpZTogc2lkPUZJWFRVUkUtQ09PS0lFLVZBTFVFLTAwMDI7IFBhdGg9LzsgU2VjdXJlDQpDb250ZW50LUxlbmd0aDogNzMNCg0KPGh0bWw+PGJvZHk+PGgxPllvdXIgYWNjb3VudDwvaDE+PHA+U2lnbmVkIGluIGFzIHVzZXItYTwvcD48L2JvZHk+PC9odG1sPg==]]></response>
+    <comment></comment>
+  </item>
+  <item>
+    <time>Mon Jan 01 00:00:00 UTC 2024</time>
+    <url><![CDATA[https://localhost:8443/login]]></url>
+    <host ip="127.0.0.1">localhost</host>
+    <port>8443</port>
+    <protocol>https</protocol>
+    <method><![CDATA[POST]]></method>
+    <path><![CDATA[/login]]></path>
+    <extension>null</extension>
+    <request base64="false"><![CDATA[POST /login HTTP/1.1
+Host: localhost:8443
+Content-Type: application/x-www-form-urlencoded
+Content-Length: 52
+
+username=user-a&password=placeholder&next=%2Faccount]]></request>
+    <status>302</status>
+    <responselength>61</responselength>
+    <mimetype></mimetype>
+    <response base64="false"><![CDATA[HTTP/1.1 302 Found
+Location: /account
+Content-Length: 0
+
+]]></response>
+    <comment></comment>
+  </item>
+  <item>
+    <time>Mon Jan 01 00:00:00 UTC 2024</time>
+    <url><![CDATA[http://evil.example.invalid/x]]></url>
+    <host ip="127.0.0.1">evil.example.invalid</host>
+    <port>80</port>
+    <protocol>http</protocol>
+    <method><![CDATA[GET]]></method>
+    <path><![CDATA[/x]]></path>
+    <extension>null</extension>
+    <request base64="true"><![CDATA[R0VUIC94IEhUVFAvMS4xDQpIb3N0OiBldmlsLmV4YW1wbGUuaW52YWxpZA0KDQo=]]></request>
+    <status>200</status>
+    <responselength>66</responselength>
+    <mimetype>text</mimetype>
+    <response base64="true"><![CDATA[SFRUUC8xLjEgMjAwIE9LDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW4NCkNvbnRlbnQtTGVuZ3RoOiAyDQoNCm9r]]></response>
+    <comment></comment>
+  </item>
+</items>

@@ -4,7 +4,7 @@ kind: live
 exposure: passive
 match:
   titles: ["Testing for Cookie without Secure Flag"]
-  aliases: []
+  aliases: ["Testing for Cookies Attributes: Secure flag"]
 taxonomy: {edition: "OWASP Top 10:2021", codes: [A02, A05]}
 prerequisites: [manifest.policies.session_cookie, {account_role: user}]
 journey: sign_in

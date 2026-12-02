@@ -1,6 +1,7 @@
 """Background run loop: single worker per run, heartbeat, pause/stop, interrupted-attempt recovery."""
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -57,6 +58,13 @@ def _log_path(run_id: str) -> Path:
     return p / f"{run_id}.log"
 
 
+def last_worker_error(store: Store, run_id: str):
+    row = store.conn.execute("SELECT type,payload_json FROM events WHERE run_id=? "
+                             "AND type IN ('worker.claimed','worker.crashed') ORDER BY id DESC LIMIT 1",
+                             (run_id,)).fetchone()
+    return json.loads(row["payload_json"]) if row and row["type"] == "worker.crashed" else None
+
+
 def spawn_worker(store: Store, run_id: str, headed: bool = False) -> dict:
     """Atomically claim the worker slot and start a detached worker. Idempotent."""
     status = store.get_run(run_id)["status"]
@@ -84,13 +92,32 @@ def spawn_worker(store: Store, run_id: str, headed: bool = False) -> dict:
         # child is the real worker, so the worker also accepts a claim made by its parent pid.
         store.conn.execute("INSERT OR REPLACE INTO workers(run_id,pid,heartbeat,started_at) VALUES (?,?,?,?)",
                            (run_id, proc.pid, time.time(), now_iso()))
-    return {"status": "started", "pid": proc.pid, "run_id": run_id}
+        attempt = store.emit(run_id, "worker.spawned", {"pid": proc.pid})
+    try:
+        rc = proc.wait(timeout=2)
+    except subprocess.TimeoutExpired:
+        row = store.conn.execute("SELECT pid FROM workers WHERE run_id=?", (run_id,)).fetchone()
+        return {"status": "started", "pid": row["pid"] if row else proc.pid, "run_id": run_id}
+    if rc == 0:
+        status = store.run_status(run_id)
+        return {"status": "idle" if status == "running" else status, "pid": proc.pid, "run_id": run_id}
+    with store.tx():
+        # A retry may have started while this caller was waiting. Inspect only this launch.
+        row = store.conn.execute("SELECT type,payload_json FROM events WHERE run_id=? AND id>? "
+                                 "AND type IN ('worker.crashed','worker.spawned') ORDER BY id LIMIT 1",
+                                 (run_id, attempt)).fetchone()
+        error = {"code": "worker_exit", "message": f"worker exited with code {rc}"}
+        if row and row["type"] == "worker.crashed":
+            error = json.loads(row["payload_json"])
+        elif not row:
+            store.emit(run_id, "worker.crashed", error)
+        store.conn.execute("DELETE FROM workers WHERE run_id=? AND pid=?", (run_id, proc.pid))
+    return {"status": "crashed", "error": error, "run_id": run_id, "pid": proc.pid}
 
 
 class Worker:
     def __init__(self, run_id: str, headed=False, until_idle=False):
         self.run_id, self.headed, self.until_idle = run_id, headed, until_idle
-        self._gated_checks = {cid for cid, c in mapping.load_checks().items() if c.get("decision")}
         self.store = Store(default_data_root())
         self.pending: dict[str, dict] = {}   # row_id -> in-memory state of a waiting row
         self._hb_stop = threading.Event()
@@ -114,6 +141,7 @@ class Worker:
                 raise OpError(f"another worker (pid {row['pid']}) holds run {self.run_id}", "already_running")
             s.conn.execute("INSERT OR REPLACE INTO workers(run_id,pid,heartbeat,started_at) VALUES (?,?,?,?)",
                            (self.run_id, os.getpid(), time.time(), now_iso()))
+            s.emit(self.run_id, "worker.claimed", {"pid": os.getpid()})
 
     def _heartbeat(self):
         conn = connect(default_data_root())
@@ -150,34 +178,45 @@ class Worker:
     def run(self) -> int:
         s = self.store
         run = s.get_run(self.run_id)
-        eng = s.get_engagement(run["engagement_id"])
-        scope = load_manifest(eng["manifest_path"])
-        if scope.digest != run["manifest_digest"]:
-            s.emit(self.run_id, "worker.refused", {"reason": "manifest changed since the run was created"})
-            self.log("refusing to run: manifest changed since the run was created")
-            return 2
         self.acquire()
-        threading.Thread(target=self._heartbeat, daemon=True).start()
         try:
+            eng = s.get_engagement(run["engagement_id"])
+            scope = load_manifest(eng["manifest_path"])
+            if scope.digest != run["manifest_digest"]:
+                reason = "manifest changed since the run was created"
+                s.emit(self.run_id, "worker.refused", {"reason": reason})
+                raise OpError(reason, "stale_manifest")
+            self._gated_checks = {cid for cid, c in mapping.load_checks().items() if c.get("decision")}
+            threading.Thread(target=self._heartbeat, daemon=True).start()
             return self._run(run, eng, scope)
+        except Exception as exc:
+            error = {"code": exc.code if isinstance(exc, OpError) else "worker_error",
+                     "message": redact.scrub(str(exc) or type(exc).__name__)}
+            s.emit(self.run_id, "worker.crashed", error)
+            self.log(f"worker error [{error['code']}]: {error['message']}")
+            return 2
         finally:
             self.release()
 
     def _run(self, run, eng, scope) -> int:
         s = self.store
         project_dir = projects_dir() / eng["project"]
-        journeys = load_journeys(project_dir)
-        profile = credentials.load_profile(eng["credential_profile"], project_dir)
-        secrets = credentials.resolve(profile, eng["account_alias"])
+        alias = run["account_alias"]
+        journeys, secrets = {}, {}
+        if alias:
+            journeys = load_journeys(project_dir)
+            profile = credentials.load_profile(run["credential_profile"], project_dir)
+            secrets = credentials.resolve(profile, alias)
         scope.requests_used = run["requests_used"]
         s.emit(self.run_id, "worker.started", {"pid": os.getpid(), "headed": self.headed,
                                                 "until_idle": self.until_idle})
         self.recover()
         if s.run_status(self.run_id) in ("created", "interrupted", "stopped"):
             s.set_run_status(self.run_id, "running", "worker started")
-        session = BrowserSession(s, scope, self.run_id, eng["id"], headless=not self.headed).start()
+        session = BrowserSession(s, scope, self.run_id, eng["id"], headless=not self.headed,
+                                 anonymous=not alias).start()
         cancel = lambda: s.run_status(self.run_id) == "stopping"  # noqa: E731
-        env_base = dict(scope=scope, session=session, secrets=secrets, account_alias=eng["account_alias"],
+        env_base = dict(scope=scope, session=session, secrets=secrets, account_alias=alias,
                         run_id=self.run_id, data_root=s.data_root, journeys=journeys, cancel_check=cancel)
         outcome = "idle"
         try:
@@ -362,5 +401,7 @@ def main_worker(run_id: str, headed=False, until_idle=False) -> int:
     try:
         return w.run()
     except OpError as e:
-        print(f"worker error [{e.code}]: {e}", flush=True)
+        w.log(f"worker error [{e.code}]: {e}")
         return 2
+    finally:
+        w.store.close()

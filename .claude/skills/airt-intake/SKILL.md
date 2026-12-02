@@ -23,6 +23,12 @@ Ask once, in one message, only for what is missing:
   approval, even under `auto`. Out-of-scope hosts, out-of-scope redirects, the window, budgets,
   and pause still stop you. Explain this before the analyst chooses; never pick `full` for them.
   (`--model-requests on` allows only the payloads, without shell.)
+- **Tools on this machine**: say what the analyst has. Burp Suite **Community** (proxy, Repeater, no
+  scanner; see `airt-burp-community`) or **Professional** (REST API, `burp_scan`); ZAP; newman. A tool
+  that is missing is not faked: its op fails with `tool_unavailable` and a `handoff_hint`.
+  If your client has **computer control** (screenshots, mouse, keyboard) in a controlled test
+  environment, say so: AIRT can hand GUI-only steps to it (`airt-computer-use`). Computer control never
+  touches the "AIRT approval" window and never types credentials.
 - Optional: allowed paths, denied paths, assessment window, allowed journeys, identity
   providers, request/time budgets.
 

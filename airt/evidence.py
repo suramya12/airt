@@ -47,5 +47,12 @@ def store_png(data_root, data: bytes, *, adapter: str, run_id: str, row_id: str)
             "adapter": adapter, "run_id": run_id, "row_id": row_id, "ts_utc": now_iso()}
 
 
+def store_image(data_root, data: bytes, ext: str, *, kind: str, adapter: str, run_id: str, row_id: str) -> dict:
+    """An image file kept as it came (png or jpg); kind is 'png' or 'jpeg'."""
+    sha, rel = _write(Path(data_root), data, ext)
+    return {"id": "EV-" + sha[:12], "sha256": sha, "path": rel, "kind": kind,
+            "adapter": adapter, "run_id": run_id, "row_id": row_id, "ts_utc": now_iso()}
+
+
 def read_json(data_root, rel_path: str) -> dict:
     return json.loads((Path(data_root) / rel_path).read_text(encoding="utf-8"))

@@ -11,11 +11,13 @@ plain Windows. See docs/TRUST-BOUNDARY.md.
 """
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
 
 from . import authz, evidence, redact
+from .adapters.burp import chain_active
 from .common import OpError, data_root
 from .ops import op
 from .proxy import ScopeProxy
@@ -37,10 +39,41 @@ def _env(proxy_url: str) -> dict:
     return env
 
 
-def _argv(command: str) -> list[str]:
+SHELLS = ("powershell", "cmd", "none")
+
+
+def _argv(command: str):
+    """Process arguments for a command string. `cmd` returns one raw string: cmd.exe has its own
+    quoting rules, so the list-to-command-line conversion must not add a second layer."""
     if sys.platform == "win32":
         return ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", command]
     return ["/bin/sh", "-c", command]
+
+
+def _launch(shell, command, argv):
+    """What to pass to Popen, and the text recorded as the command. shell=None: platform default."""
+    if shell == "none":
+        return argv, subprocess.list2cmdline(argv)
+    if shell == "cmd":
+        if sys.platform != "win32":
+            raise OpError("shell 'cmd' is only available on Windows", "bad_input")
+        return f'cmd.exe /d /s /c "{command}"', command
+    if shell == "powershell" and sys.platform != "win32":
+        raise OpError("shell 'powershell' is only available on Windows; omit shell to use /bin/sh", "bad_input")
+    return _argv(command), command
+
+
+def _argv_list(argv) -> list[str]:
+    if isinstance(argv, str):
+        try:
+            argv = json.loads(argv)
+        except ValueError as e:
+            raise OpError(f"argv must be a JSON array of strings: {e}", "bad_input")
+    if not isinstance(argv, list) or not argv or not all(isinstance(a, str) for a in argv) or not argv[0].strip():
+        raise OpError("argv must be a non-empty JSON array of strings (program first)", "bad_input")
+    if sum(len(a) for a in argv) > 8000 or any("\x00" in a for a in argv):
+        raise OpError("argv is too long (8000 characters) or contains a NUL byte", "bad_input")
+    return argv
 
 
 def _kill_tree(p: subprocess.Popen) -> None:
@@ -56,13 +89,15 @@ def _excerpt(text: str) -> tuple[str, bool]:
     return text[:HEAD] + f"\n... [{len(text) - HEAD - TAIL} characters omitted] ...\n" + text[-TAIL:], True
 
 
-@op(("run_id", "command"), ("purpose", "timeout_s", "row_id"),
+@op(("run_id",), ("command", "purpose", "timeout_s", "row_id", "shell", "argv"),
     "AUTONOMOUS MODE. Run a shell command or pentest tool (PowerShell on Windows, sh elsewhere) "
-    "in the run's work folder. HTTP(S) traffic goes through AIRT's scope proxy: out-of-scope hosts "
+    "in the run's work folder. shell is powershell (default on Windows), cmd, or none: with none, argv "
+    "(a JSON array of strings, program first) runs directly with no shell and no quoting layer; command "
+    "is then not used. HTTP(S) traffic goes through AIRT's scope proxy: out-of-scope hosts "
     "and redirects are refused (403, X-AIRT-Blocked). Use proxy-aware tools; tell TLS tools to accept "
     "the target's certificate if the manifest disables TLS verification. Returns exit code and output.",
     exposure="active")
-def run_shell(run_id, command, purpose=None, timeout_s=None, row_id=None):
+def run_shell(run_id, command=None, purpose=None, timeout_s=None, row_id=None, shell=None, argv=None):
     store = Store(data_root())
     try:
         run = store.get_run(run_id)
@@ -80,9 +115,20 @@ def run_shell(run_id, command, purpose=None, timeout_s=None, row_id=None):
         ok, why = scope.check_window()
         if not ok:
             raise OpError(why, "out_of_window")
-        command = str(command).strip()
-        if not command or len(command) > 8000:
-            raise OpError("command must be 1 to 8000 characters", "bad_input")
+        shell = None if shell in (None, "") else str(shell).strip().lower()
+        if shell is not None and shell not in SHELLS:
+            raise OpError(f"shell must be one of {list(SHELLS)}", "bad_input")
+        if shell == "none":
+            if command not in (None, ""):
+                raise OpError("shell 'none' runs argv; do not pass command", "bad_input")
+            argv = _argv_list(argv)
+            command = subprocess.list2cmdline(argv)
+        else:
+            if argv not in (None, "", []):
+                raise OpError("argv needs shell 'none'", "bad_input")
+            command = str(command or "").strip()
+            if not command or len(command) > 8000:
+                raise OpError("command must be 1 to 8000 characters", "bad_input")
         if redact.contains(command):
             raise OpError("command contains a registered secret; AIRT will not run it", "secret_in_request")
         au = scope.autonomy
@@ -107,8 +153,10 @@ def run_shell(run_id, command, purpose=None, timeout_s=None, row_id=None):
 
         mr = scope.budgets.get("max_requests")
         left = None if mr is None else max(0, int(mr) - int(run["requests_used"]))
-        with ScopeProxy(scope, on_event=log, max_requests=left) as px:
-            p = subprocess.Popen(_argv(command), cwd=str(work), env=_env(px.url), stdin=subprocess.DEVNULL,
+        burp = chain_active()          # Burp chaining: the scope proxy still checks first
+        with ScopeProxy(scope, on_event=log, max_requests=left, upstream=burp["proxy"] if burp else None) as px:
+            popen_args, command = _launch(shell, command, argv)
+            p = subprocess.Popen(popen_args, cwd=str(work), env=_env(px.url), stdin=subprocess.DEVNULL,
                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             timed_out = False
             try:
@@ -119,10 +167,11 @@ def run_shell(run_id, command, purpose=None, timeout_s=None, row_id=None):
                 out, _ = p.communicate()
         text = redact.scrub((out or b"").decode("utf-8", "replace"))
         excerpt, truncated = _excerpt(text)
-        observation = {"command": command, "purpose": purpose or "", "exit_code": p.returncode,
+        observation = {"command": command, "shell": shell or "default", "purpose": purpose or "",
+                       "exit_code": p.returncode,
                        "timed_out": timed_out, "timeout_s": timeout, "output": excerpt,
                        "output_chars": len(text), "output_truncated": truncated, "work_dir": str(work),
-                       "proxy": {"allowed": px.allowed, "blocked": px.blocked[:50]}}
+                       "proxy": {"allowed": px.allowed, "blocked": px.blocked[:50]}, "via_burp": bool(burp)}
         rec = evidence.store_json(store.data_root, observation, adapter="run_shell", run_id=run_id,
                                   row_id=row_id or "", environment=scope.environment, build=run["build"],
                                   account_alias="anonymous", extra={"author": "model"})
@@ -136,7 +185,7 @@ def run_shell(run_id, command, purpose=None, timeout_s=None, row_id=None):
                                              "purpose": (purpose or "")[:200]})
         return {"run_id": run_id, "evidence_id": rec["id"], "exit_code": p.returncode, "timed_out": timed_out,
                 "output": excerpt, "output_truncated": truncated, "work_dir": str(work),
-                "proxy": {"allowed": px.allowed, "blocked": px.blocked[:20]},
+                "proxy": {"allowed": px.allowed, "blocked": px.blocked[:20]}, "via_burp": bool(burp),
                 "budget": {"used": used + 1, "max": au["max_shell_commands"]}}
     finally:
         store.close()

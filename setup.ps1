@@ -1,7 +1,29 @@
 # AIRT one-time setup (Windows). Needs Python 3.11+ and internet access for the first run
 # (Python packages from PyPI and the Playwright Chromium build). Safe to re-run.
+#   -NoIntegrate  skip `airt integrate` (it writes only project files: .mcp.json and .claude\skills;
+#                 it never edits your global Claude Code or Codex configuration).
+#   -Portable     keep everything in the kit folder: Chromium in .browsers, engagement data in
+#                 .data (written to config.yaml as data_root if absent), no pip cache.
+# Environment equivalents: AIRT_NO_INTEGRATE=1, AIRT_PORTABLE=1.
+param(
+    [switch]$NoIntegrate,
+    [switch]$Portable
+)
 $ErrorActionPreference = 'Stop'
 $kit = Split-Path -Parent $MyInvocation.MyCommand.Path
+if ($env:AIRT_NO_INTEGRATE -eq '1') { $NoIntegrate = $true }
+if ($env:AIRT_PORTABLE -eq '1') { $Portable = $true }
+if ($Portable) {
+    $env:PLAYWRIGHT_BROWSERS_PATH = Join-Path $kit '.browsers'
+    $env:PIP_NO_CACHE_DIR = '1'
+    $cfg = Join-Path $kit 'config.yaml'
+    $hasRoot = (Test-Path -LiteralPath $cfg) -and (Select-String -LiteralPath $cfg -Pattern '^\s*data_root\s*:' -Quiet)
+    if (-not $hasRoot) {
+        $line = 'data_root: "' + ((Join-Path $kit '.data') -replace '\\', '/') + '"'
+        [System.IO.File]::AppendAllText($cfg, $line + "`n", (New-Object System.Text.UTF8Encoding($false)))
+        Write-Output "Portable: data_root set to $kit\.data in config.yaml"
+    }
+}
 
 function Find-Python {
     foreach ($c in @(@('py', '-3'), @('python'), @('python3'))) {
@@ -35,7 +57,11 @@ if ($env:AIRT_NO_API -ne '1') {
 Write-Output 'Installing the Playwright Chromium browser (one-time download)'
 & $py -m playwright install chromium
 if ($LASTEXITCODE -ne 0) { Write-Error 'playwright install failed' }
-Write-Output 'Wiring into Claude Code and Codex'
-& (Join-Path $kit 'airt.ps1') integrate
+if ($NoIntegrate) {
+    Write-Output 'Skipping integrate (-NoIntegrate). Run .\airt.ps1 integrate later to write .mcp.json and .claude\skills.'
+} else {
+    Write-Output 'Wiring into Claude Code and Codex (project files only)'
+    & (Join-Path $kit 'airt.ps1') integrate
+}
 Write-Output 'Running doctor'
 & (Join-Path $kit 'airt.ps1') doctor

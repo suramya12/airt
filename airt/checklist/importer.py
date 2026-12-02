@@ -18,6 +18,8 @@ DEFAULT_MAP = {
     "status": "Status (Pass/Fail/In progress)",
     "observation": "Observation",
 }
+# Used only when the default column is absent and the caller gave no column_map entry for it.
+FALLBACK_COLUMNS = {"title": ("test", "test case", "testcase", "title"), "category": ("category",)}
 _CODE = re.compile(r"\((A\d{2})\)")
 
 csv.field_size_limit(50_000_000)
@@ -123,6 +125,9 @@ def _normalize(header: list[str], body, column_map: dict | None) -> list[dict]:
     keys = _keys(header, width)
     norm = {(h or "").strip().casefold(): keys[i] for i, h in reversed(list(enumerate(header)))}
     resolved = {logical: norm.get(str(src).strip().casefold()) for logical, src in mapping.items()}
+    for logical, alternatives in FALLBACK_COLUMNS.items():       # e.g. the WSTG sheet: ID,Category,Test,Description
+        if resolved[logical] is None and logical not in (column_map or {}):
+            resolved[logical] = next((norm[a] for a in alternatives if a in norm), None)
     if resolved["title"] is None:
         raise OpError(
             f"checklist has no title column (looked for '{mapping['title']}'); pass column_map",

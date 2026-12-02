@@ -5,12 +5,14 @@ import argparse
 import json
 import os
 import sys
+from pathlib import Path
 
 from . import ops, redact
-from .common import OpError
+from .common import OpError, data_root, projects_dir
 
-JSON_KEYS = {"column_map"}
-FLAG_KEYS = {"headed", "decline"}
+JSON_KEYS = {"column_map", "argv"}
+FLAG_KEYS = {"headed", "decline", "allow_fixture", "follow_redirects"}
+MAX_ARG_FILE = 1024 * 1024
 
 
 def _emit(obj, code=0):
@@ -23,8 +25,35 @@ def _error(msg, code="error"):
     return _emit({"error": redact.scrub(str(msg)), "code": code}, 2)
 
 
-def _parse_op_args(tokens: list[str]) -> dict:
+def _read_arg_file(path: str) -> str:
+    """UTF-8 text of an @file / --args-file argument. AIRT's own data and credential folders are
+    refused so a file reference cannot carry them into a request or command."""
+    try:
+        p = Path(path).expanduser().resolve()
+        for root in (data_root().resolve(), projects_dir().resolve()):
+            if p == root or root in p.parents:
+                if root == data_root().resolve() or "credentials" in p.relative_to(root).parts:
+                    raise OpError("argument files cannot come from AIRT's data or credential folders", "bad_input")
+        if p.stat().st_size > MAX_ARG_FILE:
+            raise OpError(f"argument file is larger than {MAX_ARG_FILE} bytes", "bad_input")
+        return p.read_text(encoding="utf-8-sig")
+    except (OSError, ValueError) as exc:
+        raise OpError(f"cannot read UTF-8 argument file '{path}': {exc}", "bad_input") from exc
+
+
+def _split_header(text: str) -> tuple[str, str]:
+    name, sep, value = text.partition(":")
+    if not sep or not name.strip():
+        raise OpError("--header needs 'Name: value'", "bad_input")
+    return name.strip(), value.strip()
+
+
+def _parse_op_args(tokens: list[str], op_name: str = "") -> dict:
+    """--key value pairs. A value `@path` is replaced by that UTF-8 file's content (`@@x` is the
+    literal `@x`); --args-file F / --args-json J (or `-` for stdin) load a JSON object of inputs;
+    --header 'Name: value' is repeatable and fills the headers object."""
     args: dict = {}
+    header_lines: list[str] = []
     i = 0
     while i < len(tokens):
         t = tokens[i]
@@ -32,30 +61,48 @@ def _parse_op_args(tokens: list[str]) -> dict:
             raise OpError(f"unexpected argument '{t}'; inputs are --key value", "bad_input")
         key = t[2:].replace("-", "_")
         nxt = tokens[i + 1] if i + 1 < len(tokens) else None
+        if key in FLAG_KEYS and (nxt is None or nxt.startswith("--")):
+            args[key] = True
+            i += 1
+            continue
+        if nxt is None:
+            raise OpError(f"{t} needs a value", "bad_input")
+        i += 2
+        if key == "args_file":
+            nxt, key = _read_arg_file(nxt), "args_json"
+        elif key == "args_json" and nxt == "-":
+            nxt = sys.stdin.read()
+        elif nxt.startswith("@@"):
+            nxt = nxt[1:]
+        elif nxt.startswith("@"):
+            nxt = _read_arg_file(nxt[1:])
         if key == "args_json":
-            if nxt is None:
-                raise OpError("--args-json needs a JSON object", "bad_input")
             try:
                 extra = json.loads(nxt)
             except ValueError as e:
-                raise OpError(f"--args-json is not valid JSON: {e}", "bad_input")
+                raise OpError(f"{t} is not valid JSON: {e}", "bad_input")
             if not isinstance(extra, dict):
-                raise OpError("--args-json must be a JSON object", "bad_input")
+                raise OpError(f"{t} must be a JSON object", "bad_input")
             args.update(extra)
-            i += 2
-        elif key in FLAG_KEYS and (nxt is None or nxt.startswith("--")):
-            args[key] = True
-            i += 1
+        elif key == "header":
+            header_lines.append(nxt)
         else:
-            if nxt is None:
-                raise OpError(f"--{key.replace('_', '-')} needs a value", "bad_input")
             if key in JSON_KEYS:
                 try:
                     nxt = json.loads(nxt)
                 except ValueError as e:
                     raise OpError(f"--{key.replace('_', '-')} must be JSON: {e}", "bad_input")
             args[key] = nxt
-            i += 2
+    if header_lines:
+        headers = args.get("headers") or {}
+        if isinstance(headers, str):
+            try:
+                headers = json.loads(headers)
+            except ValueError as e:
+                raise OpError(f"--headers must be a JSON object: {e}", "bad_input")
+        if not isinstance(headers, dict):
+            raise OpError("--headers must be a JSON object", "bad_input")
+        args["headers"] = {**headers, **dict(_split_header(h) for h in header_lines)}
     return args
 
 
@@ -102,7 +149,7 @@ def main(argv=None) -> int:
         if name == "chat":                     # terminal chat over the Anthropic API
             from .chat import main as chat_main
             return chat_main()
-        result = ops.call(name, _parse_op_args(rest))
+        result = ops.call(name, _parse_op_args(rest, name))
         # An unconfirmed decision is not a success: exit 2 so scripts cannot mistake it for an approval.
         return _emit(result, 2 if name == "decide" and result.get("status") == "pending" else 0)
     except OpError as e:

@@ -5,6 +5,10 @@ Shell commands and pentest tools run in autonomous mode get HTTP_PROXY/HTTPS_PRO
   redirect out of scope are passed back unchanged, but the next request to that place is refused.
 - HTTPS (CONNECT): only host:port is visible without decrypting, so the check is the origin.
   Paths inside an allowed origin are not visible here (documented limit).
+- Upstream mode (`upstream="http://127.0.0.1:8080"`, used when Burp chaining is on): the scope check
+  below still runs first; only a request that passes is handed on. CONNECT is forwarded as CONNECT to
+  the upstream proxy and absolute-URI HTTP requests are forwarded to it, so the analyst sees them in
+  Burp's history. A request that fails the check never reaches the upstream.
 - Everything else, and any refusal, gets a 403 with an X-AIRT-Blocked header; every decision is
   logged as an event. Tools that ignore proxy settings bypass this (documented limit on Windows).
 """
@@ -17,6 +21,7 @@ import threading
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlsplit
 
+from .common import OpError
 from .scope import origin_of
 
 TUNNEL_IDLE_S = 120
@@ -28,8 +33,10 @@ class _Server(socketserver.ThreadingMixIn, socketserver.TCPServer):
 
 
 class ScopeProxy:
-    def __init__(self, scope, on_event=None, max_requests: int | None = None):
+    def __init__(self, scope, on_event=None, max_requests: int | None = None, upstream: str | None = None):
         self.scope, self.on_event = scope, on_event or (lambda kind, data: None)
+        up = urlsplit(upstream) if upstream else None
+        self.upstream = (up.hostname, up.port or 8080) if up else None
         self.max_requests, self.count = max_requests, 0
         self.allowed, self.blocked = 0, []
         self._lock = threading.Lock()
@@ -60,10 +67,15 @@ class ScopeProxy:
                 if not ok:
                     return self._deny(self.path, why)
                 try:
-                    up = socket.create_connection((host.strip("[]"), int(port or 443)), timeout=15)
+                    up = socket.create_connection(proxy.upstream or (host.strip("[]"), int(port or 443)),
+                                                  timeout=15)
+                    if proxy.upstream:
+                        _upstream_connect(up, self.path)
                 except OSError as e:
                     return self._deny(self.path, f"upstream unreachable ({type(e).__name__})")
-                proxy._record(True, "CONNECT", self.path, "in scope (origin)")
+                except OpError as e:
+                    return self._deny(self.path, str(e))
+                proxy._record(True, "CONNECT", self.path, "in scope (origin)" + (", via upstream proxy" if proxy.upstream else ""))
                 self.send_response(200, "Connection Established")
                 self.end_headers()
                 self.close_connection = True
@@ -78,11 +90,11 @@ class ScopeProxy:
                     return self._deny(url, why)
                 p = urlsplit(url)
                 try:
-                    up = socket.create_connection((p.hostname, p.port or 80), timeout=15)
+                    up = socket.create_connection(proxy.upstream or (p.hostname, p.port or 80), timeout=15)
                 except OSError as e:
                     return self._deny(url, f"upstream unreachable ({type(e).__name__})")
-                proxy._record(True, self.command, url, "in scope")
-                path = (p.path or "/") + (f"?{p.query}" if p.query else "")
+                proxy._record(True, self.command, url, "in scope" + (", via upstream proxy" if proxy.upstream else ""))
+                path = url if proxy.upstream else (p.path or "/") + (f"?{p.query}" if p.query else "")
                 n = int(self.headers.get("Content-Length") or 0)
                 body = self.rfile.read(n) if n else b""
                 lines = [f"{self.command} {path} HTTP/1.1"]
@@ -134,6 +146,21 @@ class ScopeProxy:
     def __exit__(self, *exc):
         self._srv.shutdown()
         self._srv.server_close()
+
+
+def _upstream_connect(up: socket.socket, target: str) -> None:
+    """Ask the upstream proxy for a tunnel to host:port; OpError if it does not answer 200."""
+    up.sendall(f"CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n".encode("latin-1"))
+    head = b""
+    while not head.endswith(b"\r\n\r\n") and len(head) < 8192:
+        ch = up.recv(1)
+        if not ch:
+            break
+        head += ch
+    parts = head.split(b" ", 2)
+    if len(parts) < 2 or parts[1] != b"200":
+        up.close()
+        raise OpError(f"upstream proxy refused the tunnel ({parts[1].decode('latin-1') if len(parts) > 1 else 'no answer'})")
 
 
 def _pipe(a: socket.socket, b: socket.socket) -> None:

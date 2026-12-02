@@ -11,3 +11,7 @@ dist/
 config.yaml
 .mcp.json
 .claude/settings.local.json
+.browsers/
+.data/
+.pt/
+.codex-specs/

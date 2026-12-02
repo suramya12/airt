@@ -41,7 +41,9 @@ if listed), a per-run request budget, no Cookie/Authorization/Host/hop-by-hop he
 caps, refusal of registered secrets, and nothing while the run is paused or stopped. Each
 request and response is stored as evidence and in the hash-chained log. The risk you accept:
 text on the target or in a checklist can steer what the model sends inside those limits.
-Requests go out without a session, so signed-in surfaces are not reachable this way.
+Requests go out without a session unless the model names one. `session_from_account` signs in
+with AIRT's own browser journey and keeps the cookies in a host-side jar; the model sees cookie
+names and flags, never values, and still cannot set Cookie or Authorization headers.
 
 **Autonomous mode (opt-in, `autonomy: full`).** One manifest toggle, offered at intake and off
 by default. The run-level popup then says the model may also run shell commands and pentest
@@ -62,6 +64,15 @@ What you accept with autonomous mode on plain Windows:
 - The command runs as your OS user, so it can read what you can read. Keep credential files
   outside folders the session can reach, and run AIRT under a separate low-privilege user for
   client engagements.
+
+**Burp chaining.** With `burp.chain: true`, AIRT checks scope first and then sends its own
+traffic through Burp's proxy, so Burp sees only in-scope requests. If Burp doesn't answer,
+AIRT sends direct and says so (`burp_chain_note`).
+
+**Computer control.** AIRT never drives the screen. `request_handoff` gives the orchestrator a
+GUI step with fixed rules: in-scope pages and the named tool only, never touch the window titled
+"AIRT approval", never type secrets. Code can't enforce what a computer-control client clicks;
+the popup still needs the analyst's own click on their desktop.
 
 The model can trigger either popup but cannot click it. **Only approve a popup you expected,
 after reading it.**

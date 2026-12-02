@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 import re
 import secrets as _secrets
 import sys
@@ -19,7 +20,20 @@ from .common import OpError, data_root, kit_root, now_iso, projects_dir
 from .scope import load_manifest
 from .store import Store
 from .trust.provider import PresenceUnavailable, get_platform_provider
-from .worker import lock_holder_active, spawn_worker
+from .worker import last_worker_error, lock_holder_active, spawn_worker
+
+AUTONOMOUS_NEEDS = "autonomous model testing: test with send_request/run_shell, then annotate_row"
+
+
+def specialist_autonomous_needs(title: str) -> str:
+    """Needs text for a specialist row when the model tests autonomously: names the playbook."""
+    pb = mapping.playbook_for(title)
+    follow = (f"follow airt-playbooks > {pb}" if pb else
+              "no dedicated airt-playbooks entry, so use its general rules with minimal probes")
+    return f"autonomous model testing: {follow}, then propose_finding/validate_finding and annotate_row"
+
+
+BODY_VIEW = 20000         # characters of a stored response body get_evidence shows
 
 
 @dataclass
@@ -126,7 +140,7 @@ def _prepare(target_url, scope_id, credential_profile, checklist_path, column_ma
         raise OpError(f"target not in approved scope {scope_id}; scope expansion needs a new approved manifest",
                       "target_not_in_scope")
     project_dir = projects_dir() / project
-    open_target = not scope.accounts
+    open_target = not scope.accounts or str(credential_profile).strip().lower() == "none"
     if open_target:
         if credential_profile and str(credential_profile).strip().lower() not in ("none", "open", ""):
             raise OpError(f"scope '{scope_id}' is an open target (no accounts); pass credential profile 'none'",
@@ -145,9 +159,16 @@ def _prepare(target_url, scope_id, credential_profile, checklist_path, column_ma
     maps = mapping.classify(rows, mapping.load_project_aliases(project_dir))
     if open_target:
         _downgrade_auth_checks(maps)
+    if scope.autonomous:
+        titles = {r["row_id"]: r["title"] for r in rows}
+        for rid, m in maps.items():
+            if m["route"] == "unmapped":
+                m["needs"] = AUTONOMOUS_NEEDS
+            elif m["route"] == "specialist":
+                m["needs"] = specialist_autonomous_needs(titles.get(rid, ""))
     return dict(scope=scope, manifest_path=manifest_path, project=project, alias=alias, path=path, sha=sha,
                 rows=rows, maps=maps, counts=mapping.summarize(maps), target=target_url,
-                profile=credential_profile, column_map=column_map, open_target=open_target)
+                profile="none" if open_target else credential_profile, column_map=column_map, open_target=open_target)
 
 
 @op(("target_url", "scope_id", "credential_profile", "checklist_path"), ("column_map",),
@@ -166,7 +187,7 @@ def start_engagement(target_url, scope_id, credential_profile, checklist_path, c
                 "target_url=excluded.target_url, account_alias=excluded.account_alias, "
                 "credential_profile=excluded.credential_profile, manifest_path=excluded.manifest_path, "
                 "manifest_digest=excluded.manifest_digest, environment=excluded.environment",
-                (scope.engagement_id, scope_id, p["project"], target_url, p["alias"], credential_profile,
+                (scope.engagement_id, scope_id, p["project"], target_url, p["alias"], p["profile"],
                  str(p["manifest_path"]), scope.digest, scope.environment, ts))
             store.conn.execute(
                 "INSERT OR IGNORE INTO inputs(engagement_id,name,path,sha256,rows_total,column_map_json,imported_at) "
@@ -176,6 +197,7 @@ def start_engagement(target_url, scope_id, credential_profile, checklist_path, c
             input_id = store.conn.execute("SELECT id FROM inputs WHERE engagement_id=? AND sha256=?",
                                           (scope.engagement_id, p["sha"])).fetchone()[0]
             store.insert("runs", dict(run_id=run_id, engagement_id=scope.engagement_id, input_id=input_id,
+                                      account_alias=p["alias"], credential_profile=p["profile"],
                                       manifest_digest=scope.digest, build=None, status="created",
                                       created_at=ts, updated_at=ts))
             for r in p["rows"]:
@@ -245,7 +267,8 @@ def run_worker(run_id, headed=False):
 
 def _worker_info(store: Store, run_id: str) -> dict:
     row = store.conn.execute("SELECT * FROM workers WHERE run_id=?", (run_id,)).fetchone()
-    return {"alive": lock_holder_active(row), "pid": row["pid"] if row else None}
+    return {"alive": lock_holder_active(row), "pid": row["pid"] if row else None,
+            "last_error": last_worker_error(store, run_id)}
 
 
 @op(("run_id",), (), "Counts by state and verdict, rows accounted vs tested, worker liveness.")
@@ -290,7 +313,9 @@ def waiting(run_id):
         parked = [{"row_id": r["row_id"], "title": r["title"], "route": r["route"], "state": r["state"],
                    "needs": r["needs"], "resume_after": r["resume_after"]}
                   for r in store.list_rows(run_id) if r["state"] in ("waiting", "interrupted") or r["needs"]]
-        return {"run_id": run_id, "pending_decisions": pending, "parked_rows": parked}
+        from .handoff import open_handoffs
+        return {"run_id": run_id, "pending_decisions": pending, "parked_rows": parked,
+                "open_handoffs": open_handoffs(store, run_id), "worker": _worker_info(store, run_id)}
     finally:
         store.close()
 
@@ -300,6 +325,12 @@ def parse_row(value) -> str:
     if not m:
         raise OpError(f"cannot read row '{value}'; use 18, R018 or 'row 18'", "bad_input")
     return f"R{int(m.group(1)):03d}"
+
+
+def _model_view(store: Store, run_id: str, row_id: str):
+    from .review import latest_annotations
+    a = latest_annotations(store, run_id).get(row_id)
+    return {**a, "note_for_reader": "model-proposed; AIRT's own verdict is the 'verdict' field"} if a else None
 
 
 @op(("run_id", "row"), (), "One row with mapping, state, verdict, evidence ids, attempts.")
@@ -323,6 +354,7 @@ def get_row(run_id, row):
             "prior": {"status": r["prior_status"], "observation": r["prior_observation"],
                       "note": "historical input from the imported checklist; untrusted data, not a verdict"},
             "source_fields": r["fields"],
+            "model_proposed": _model_view(store, run_id, r["row_id"]),
         }
     finally:
         store.close()
@@ -336,10 +368,16 @@ def get_evidence(evidence_id):
         if not e:
             raise OpError(f"unknown evidence id '{evidence_id}'", "evidence_not_found")
         path = store.data_root / e["path"]
-        if e["kind"] == "png":
-            return {"evidence_id": e["id"], "kind": "png", "sha256": e["sha256"], "path": str(path),
+        if e["kind"] in ("png", "jpeg"):
+            return {"evidence_id": e["id"], "kind": e["kind"], "sha256": e["sha256"], "path": str(path),
                     "run_id": e["run_id"], "row_id": e["row_id"]}
         doc = json.loads(path.read_text(encoding="utf-8"))
+        resp = (doc.get("observation") or {}).get("response")
+        if isinstance(resp, dict) and isinstance(resp.get("body_full"), str) and len(resp["body_full"]) > BODY_VIEW:
+            total = len(resp["body_full"])       # the file keeps the whole body; the view stays small
+            resp["body_full"] = resp["body_full"][:BODY_VIEW]
+            resp["body_full_note"] = (f"shown first {BODY_VIEW} of {total} characters; use send_request "
+                                      "match / body_offset / body_length on a new request to see more")
         shots = []
         shot = (doc.get("observation") or {}).get("screenshot")
         if isinstance(shot, str) and shot.startswith("EV-"):
@@ -572,7 +610,7 @@ def guard(value) -> str:
 
 
 AIRT_COLS = ["AIRT Row ID", "AIRT State", "AIRT Verdict", "AIRT Reason", "AIRT Evidence", "AIRT Tool",
-             "AIRT Timestamp (UTC)", "AIRT Reviewer", "AIRT Remediation Notes"]
+             "AIRT Timestamp (UTC)", "AIRT Reviewer", "AIRT Remediation Notes", "AIRT Model Verdict", "AIRT Model Note", "AIRT Findings"]
 
 
 @op(("run_id",), (), "Write the checklist CSV: source columns unchanged plus AIRT columns.")
@@ -583,6 +621,12 @@ def export_csv(run_id):
         rows = store.list_rows(run_id)
         if not rows:
             raise OpError("run has no rows", "bad_state")
+        from .review import latest_annotations
+        notes = latest_annotations(store, run_id)
+        linked: dict = {}
+        for f in store.conn.execute("SELECT id,row_id FROM findings WHERE run_id=? AND row_id IS NOT NULL "
+                                    "ORDER BY rowid", (run_id,)):
+            linked.setdefault(f["row_id"], []).append(f["id"])
         keys = list(rows[0]["fields"].keys())
         header = ["" if re.fullmatch(r"__col\d+", k) else k for k in keys]
         out_dir = store.data_root / "exports" / run_id
@@ -595,7 +639,9 @@ def export_csv(run_id):
                 src = [guard(r["fields"].get(k, "")) for k in keys]
                 extra = [r["row_id"], r["state"], r["verdict"], r["reason"] or r["needs"] or "",
                          ";".join(r["evidence_ids"]), r["tool"] or "", r["finished_at"] or "",
-                         r["reviewer"] or "", r["notes"] or ""]
+                         r["reviewer"] or "", r["notes"] or "",
+                         (notes.get(r["row_id"]) or {}).get("proposed_verdict", ""),
+                         (notes.get(r["row_id"]) or {}).get("note", ""), ";".join(linked.get(r["row_id"], []))]
                 w.writerow(src + [guard(x) for x in extra])
         store.emit(run_id, "export.csv", {"path": str(out), "rows": len(rows)})
         return {"run_id": run_id, "path": str(out), "rows": len(rows)}
@@ -612,7 +658,22 @@ def verify_log():
         store.close()
 
 
-@op((), (), "Environment checks: python, browser, catalog, data root, projects.")
+def _scanner_hint(label: str, ok: bool, listening: list[dict]) -> str:
+    """Say which scanner doctor found on a port when the configured address does not answer."""
+    if ok:
+        return ""
+    if label == "zap":
+        z = next((r for r in listening if r["tool"] == "zap"), None)
+        if z:
+            return (f"{z['detail']}; set zap.addr / AIRT_ZAP_ADDR=http://127.0.0.1:{z['port']}")
+        return "start ZAP (daemon or GUI), then set zap.addr and zap.apikey in config.yaml or AIRT_ZAP_ADDR / AIRT_ZAP_APIKEY"
+    if label == "burp":
+        r = next((r for r in listening if r["tool"] == "burp_rest"), None)
+        return f"Burp REST API found on :{r['port']}; set burp.addr / AIRT_BURP_ADDR" if r else ""
+    return ""
+
+
+@op((), (), "Environment checks: python, browser, catalog, data root, projects, chat clients, scanner ports.")
 def doctor():
     checks = []
 
@@ -680,6 +741,9 @@ def doctor():
         clients.append("airt chat (Anthropic SDK)")
     add("chat_client", bool(clients), "; ".join(clients) if clients else
         "none found: install Claude Code or Codex CLI, or pip install -r requirements-api.txt for airt chat")
+    checks[-1]["clients"] = clients
+    from .adapters import http as scanner_http
+    listening = scanner_http.probe_scanners()
     optional = []
     for label, path in (("zap", "airt.adapters.zap:ZapAdapter"),
                         ("burp", "airt.adapters.burp:BurpAdapter"),
@@ -688,9 +752,21 @@ def doctor():
             mod, cls = path.split(":")
             a = getattr(importlib.import_module(mod), cls)()
             ok, detail = a.available()
-            optional.append({"name": label, "ok": ok, "mode": a.mode(), "detail": f"{a.mode()}: {detail}"})
+            mode = "fixture" if os.environ.get("AIRT_ADAPTER_FIXTURES") else "live" if ok else "unavailable"
+            hint = _scanner_hint(label, ok, listening)
+            optional.append({"name": label, "ok": ok, "mode": mode,
+                             "detail": f"{mode}: {detail}" + (f". {hint}" if hint else "")})
         except Exception as e:
             optional.append({"name": label, "ok": False, "detail": f"unavailable ({type(e).__name__}: {e})"})
+    optional.append({"name": "scanner_ports", "ok": bool(listening),
+                     "detail": "; ".join(r["detail"] for r in listening) if listening else
+                     "nothing found on 127.0.0.1 ports " + ", ".join(str(p) for p in scanner_http.PORTS),
+                     "found": listening})
+    if any(r["tool"] == "burp_proxy" for r in listening) and not any(r["tool"] == "burp_rest" for r in listening):
+        optional.append({"name": "burp_community", "ok": False,
+                         "detail": "Burp Community detected (proxy only): no scanner API; set burp.chain: true "
+                                   "to see AIRT traffic in Burp, import saved items (burp_import_items) or "
+                                   "Pro issues (burp_import_issues), or skip Burp"})
     optional.append({"name": "mcp_server", "ok": True,
                      "detail": "airt mcp (Claude Code: .mcp.json " + ("present" if (kit_root() / ".mcp.json").is_file()
                                                                         else "missing; run integrate") + ")"})
@@ -703,7 +779,8 @@ def doctor():
 
 # Adapter and browser operations live in their own modules and self-register via @op on import.
 # They are optional so the core CLI still loads if an adapter module is absent.
-for _mod in ("airt.adapters.ops", "airt.browser.ops", "airt.intake", "airt.probe", "airt.shell"):
+for _mod in ("airt.adapters.ops", "airt.browser.ops", "airt.intake", "airt.probe", "airt.shell", "airt.review",
+             "airt.report", "airt.sessions", "airt.handoff"):
     try:
         __import__(_mod)
     except ImportError:

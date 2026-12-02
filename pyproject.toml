@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "airt"
-version = "0.4.0"
+version = "0.5.0"
 description = "Chat-operated web security assessment harness: typed ops, scope enforcement, human-approved active testing"
 readme = "README.md"
 license = "MIT"

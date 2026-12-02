@@ -6,6 +6,7 @@ from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 
 from .. import evidence, redact
+from ..adapters.burp import chain_active
 from ..scope import Scope
 from ..store import Store
 
@@ -92,11 +93,13 @@ class ManagedContext:
 
 class BrowserSession:
     def __init__(self, store: Store, scope: Scope, run_id: str | None, engagement_id: str,
-                 headless: bool = True):
+                 headless: bool = True, *, anonymous: bool = False):
         self.store, self.scope, self.run_id = store, scope, run_id
         self.engagement_id, self.headless = engagement_id, headless
+        self.anonymous = anonymous
         self._pw = None
         self._ctxs: dict[str, ManagedContext] = {}
+        self.via_burp, self.tls_note = False, None
 
     def start(self):
         from playwright.sync_api import sync_playwright
@@ -112,17 +115,32 @@ class BrowserSession:
 
     def profile_dir(self, purpose: str) -> Path:
         safe = lambda s: re.sub(r"[^A-Za-z0-9._-]", "_", s)  # noqa: E731
-        return self.store.data_root / "profiles" / safe(self.engagement_id) / safe(purpose)
+        root = self.store.data_root / "profiles" / safe(self.engagement_id)
+        if self.anonymous:
+            root = root / "anonymous" / safe(self.run_id)
+        return root / safe(purpose)
 
     def context(self, purpose: str) -> ManagedContext:
         if purpose in self._ctxs:
             return self._ctxs[purpose]
         udir = self.profile_dir(purpose)
         udir.mkdir(parents=True, exist_ok=True)
+        burp = chain_active()      # Burp chaining: the scope router below still gates every request first
+        ignore = not self.scope.tls_verify
+        extra = {}
+        if burp:
+            extra["proxy"] = {"server": burp["proxy"], "bypass": "<-loopback>"}   # loopback targets too
+            if not burp["ca_cert"]:
+                ignore = True
+            if ignore:
+                self.tls_note = ("browser traffic goes through Burp and certificate errors are ignored because "
+                                 + ("the manifest sets tls.verify: false" if not self.scope.tls_verify
+                                    else "burp.ca_cert is missing"))
+        self.via_burp = bool(burp)
         ctx = self._pw.chromium.launch_persistent_context(
             str(udir), headless=self.headless,
-            ignore_https_errors=not self.scope.tls_verify,
-            service_workers="block", accept_downloads=False,
+            ignore_https_errors=ignore,
+            service_workers="block", accept_downloads=False, **extra,
         )
         mc = ManagedContext(self, purpose, ctx)
         ctx.route("**/*", lambda route, request: self._route(route, request, mc))

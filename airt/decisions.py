@@ -86,12 +86,11 @@ def create_proposal(store: Store, run, row, scope, now: datetime | None = None) 
     tpl = (mapping.load_checks().get(row["check_id"]) or {}).get("decision")
     if not tpl:
         raise OpError(f"check '{row['check_id']}' has no decision block", "no_decision_required")
-    eng = store.get_engagement(run["engagement_id"])
     ttl = float(((scope.data.get("decisions") or {}).get("ttl_minutes")) or DEFAULT_TTL_MINUTES)
     expires = now + timedelta(minutes=ttl)
     if scope.window:
         expires = min(expires, scope.window[1])
-    fields = dict(account_alias=eng["account_alias"], environment=scope.environment)
+    fields = dict(account_alias=run["account_alias"], environment=scope.environment)
     d = {
         "id": "D-" + secrets.token_hex(5), "run_id": run["run_id"], "row_id": row["row_id"], "kind": "action",
         "status": "pending", "created_at": iso(now), "check_id": row["check_id"],

@@ -42,7 +42,7 @@ def _human_op(line: str) -> str:
                  for x in shlex.split(line[len("/airt"):].strip(), posix=False)]
         if not parts:
             return "usage: /airt <op> --key value ..."
-        return json.dumps(ops.call(parts[0], _parse_op_args(parts[1:])), ensure_ascii=False, indent=1)
+        return json.dumps(ops.call(parts[0], _parse_op_args(parts[1:], parts[0])), ensure_ascii=False, indent=1)
     except OpError as e:
         return json.dumps({"error": redact.scrub(str(e)), "code": e.code})
 

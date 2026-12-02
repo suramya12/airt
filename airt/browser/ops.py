@@ -20,6 +20,11 @@ def _title(page) -> str:
         return ""
 
 
+def _via(session) -> dict:
+    """Whether this browser's traffic went through Burp (and why certificate errors are ignored, if so)."""
+    return {"via_burp": session.via_burp, **({"burp_tls_note": session.tls_note} if session.tls_note else {})}
+
+
 def _register_cookies(mc) -> None:
     try:
         mc.cookies()          # registers session cookie values so scrub() covers them
@@ -35,7 +40,7 @@ def browser_navigate(run_id, path="/"):
         resp = explore.go(page, url)
         _register_cookies(mc)
         out = {"final_url": explore.clean(safe_url(page.url), 500),
-               "status": resp.status if resp else None, "title": _title(page)}
+               "status": resp.status if resp else None, "title": _title(page), **_via(session)}
         store.emit(run_id, "browser.navigate", {"url": safe_url(url), **out})
         return redact.scrub(out)
 
@@ -53,7 +58,7 @@ def browser_crawl(run_id, start_path="/", max_pages=explore.DEFAULT_PAGES):
         mc, page = explore.fresh_page(session)
         res = explore.crawl(page, scope, url, n)
         _register_cookies(mc)
-        res = redact.scrub(res)
+        res = redact.scrub({**res, **_via(session)})
         store.emit(run_id, "browser.crawl", {"start": safe_url(url), "max_pages": n,
                                              "pages_visited": res["pages_visited"],
                                              "urls": len(res["in_scope_urls"]), "forms": len(res["forms"])})
@@ -71,7 +76,7 @@ def browser_extract(run_id, path="/", what="text"):
         mc, page = explore.fresh_page(session)
         explore.go(page, url)
         _register_cookies(mc)
-        out = {"url": explore.clean(safe_url(page.url), 500), "what": what, "title": _title(page)}
+        out = {"url": explore.clean(safe_url(page.url), 500), "what": what, "title": _title(page), **_via(session)}
         if what == "text":
             text = redact.scrub(page.inner_text("body"))
             out["truncated"] = len(text) > explore.TEXT_LIMIT
@@ -105,7 +110,7 @@ def browser_screenshot(run_id, path="/", full_page=False):
             page.set_viewport_size({"width": 1280, "height": min(page.evaluate("document.body.scrollHeight") or 800, 6000)})
         rec, why = safe_screenshot(page, store.data_root, run_id, "browser_screenshot")
         out = {"url": explore.clean(safe_url(page.url), 500), "status": resp.status if resp else None,
-               "title": _title(page)}
+               "title": _title(page), **_via(session)}
         if rec:
             _save_evidence(store, rec)
             out.update(evidence_id=rec["id"], png_path=str(store.data_root / rec["path"]))
@@ -169,7 +174,7 @@ def browser_attack_surface(run_id, path="/"):
         except Exception:
             cookies = []
         out = {"url": explore.clean(safe_url(page.url), 500), "status": resp.status if resp else None,
-               "title": _title(page), "security_headers": {k: hdrs.get(k) for k in sec}, "cookies": cookies,
+               "title": _title(page), **_via(session), "security_headers": {k: hdrs.get(k) for k in sec}, "cookies": cookies,
                **surface}
         store.emit(run_id, "browser.attack_surface", {"url": safe_url(url), "forms": len(surface["forms"]),
                                                       "endpoints": len(surface["endpoints"])})
@@ -191,6 +196,6 @@ def browser_interact(run_id, steps_json):
         except Exception:
             final = None
         out = {"ok": all(r["ok"] for r in results) and len(results) == len(steps),
-               "steps": results, "final_url": final}
+               "steps": results, "final_url": final, **_via(session)}
         store.emit(run_id, "browser.interact", {"steps": len(steps), "ok": out["ok"], "final_url": final})
         return redact.scrub(out)

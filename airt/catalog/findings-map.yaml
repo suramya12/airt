@@ -7,6 +7,10 @@ by_tool_ref:
   "10010": cookie-httponly      # Cookie No HttpOnly Flag
   "10011": cookie-secure        # Cookie Without Secure Flag
   "10015": cache-control        # Incomplete or No Cache-control Header
+  "10049": cache-control        # Storable and Cacheable Content
+  # Passive plugins with no catalog check yet, deliberately unmapped (they stay visible as candidate
+  # findings; map them here when a check covers them): 10020 X-Frame-Options, 10021 X-Content-Type-Options,
+  # 10036 Server header leak, 10037 X-Powered-By leak, 10038 / 10055 CSP, 10054 cookie SameSite, 10202 anti-CSRF.
   # --- Burp issue type ids
   "burp-5247137": hsts          # Strict transport security not enforced
   "burp-5243392": cookie-secure # TLS cookie without secure flag set

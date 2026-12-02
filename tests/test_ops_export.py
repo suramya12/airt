@@ -77,7 +77,8 @@ def test_export_csv_guard_and_columns(workspace):
     assert len(out) == len(src)
     assert out[0][:7] == src[0]                         # incl. trailing-space header and empty header
     assert out[0][7:] == ["AIRT Row ID", "AIRT State", "AIRT Verdict", "AIRT Reason", "AIRT Evidence",
-                          "AIRT Tool", "AIRT Timestamp (UTC)", "AIRT Reviewer", "AIRT Remediation Notes"]
+                          "AIRT Tool", "AIRT Timestamp (UTC)", "AIRT Reviewer", "AIRT Remediation Notes",
+                           "AIRT Model Verdict", "AIRT Model Note", "AIRT Findings"]
     for s_row, o_row in zip(src[1:], out[1:]):
         for sc, oc in zip(s_row, o_row[:7]):
             assert oc == ("'" + sc if sc and sc[0] in GUARD else sc)

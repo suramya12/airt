@@ -1,9 +1,8 @@
 """Adapter base + fixture plumbing.
 
 An adapter wraps one external tool behind typed methods. It never takes untyped input from the
-model and never runs a shell command the model composed. When the tool is absent or
-AIRT_ADAPTER_FIXTURES points at a directory, the adapter reads a recorded response instead of
-touching the network, so the base workflow and the whole test suite run with no tool installed.
+model and never runs a shell command the model composed. Recorded responses require explicit
+opt-in, either for the operation or through AIRT_ADAPTER_FIXTURES.
 """
 from __future__ import annotations
 
@@ -16,7 +15,7 @@ from ..common import OpError
 
 def fixture_dir() -> Path | None:
     d = os.environ.get("AIRT_ADAPTER_FIXTURES")
-    if d:
+    if d and d.lower() not in ("1", "true"):
         return Path(d)
     env = Path(__file__).resolve().parent.parent.parent / "examples" / "adapter-fixtures"
     return env if env.is_dir() else None
@@ -42,6 +41,12 @@ class Adapter:
         """Probe only; never scans. (reachable_or_installed, human-readable detail)."""
         return False, "not implemented"
 
-    def mode(self) -> str:
-        ok, _ = self.available()
-        return "live" if ok else "fixture"
+    def mode(self, allow_fixture=False) -> str:
+        if os.environ.get("AIRT_ADAPTER_FIXTURES"):
+            return "fixture"
+        ok, detail = self.available()
+        if ok:
+            return "live"
+        if allow_fixture is True or str(allow_fixture).lower() == "true":
+            return "fixture"
+        raise OpError(detail, "tool_unavailable")

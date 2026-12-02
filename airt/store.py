@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS inputs(
 CREATE TABLE IF NOT EXISTS runs(
   run_id TEXT PRIMARY KEY, engagement_id TEXT NOT NULL REFERENCES engagements(id),
   input_id INTEGER REFERENCES inputs(id), manifest_digest TEXT, build TEXT, status TEXT NOT NULL,
-  requests_used INTEGER NOT NULL DEFAULT 0, created_at TEXT, updated_at TEXT);
+  requests_used INTEGER NOT NULL DEFAULT 0, created_at TEXT, updated_at TEXT,
+  account_alias TEXT, credential_profile TEXT);
 CREATE TABLE IF NOT EXISTS rows(
   run_id TEXT NOT NULL REFERENCES runs(run_id), row_id TEXT NOT NULL, source_index INTEGER,
   title TEXT, route TEXT, check_id TEXT, check_version INTEGER,
@@ -49,11 +50,21 @@ CREATE TABLE IF NOT EXISTS findings(
   id TEXT PRIMARY KEY, run_id TEXT, source TEXT, adapter TEXT, live_or_fixture TEXT, tool_ref TEXT,
   title TEXT, severity TEXT, cwe TEXT, url TEXT, evidence_id TEXT, row_id TEXT, confidence TEXT,
   created_at TEXT);
+CREATE TABLE IF NOT EXISTS row_annotations(
+  run_id TEXT NOT NULL, row_id TEXT NOT NULL, proposed_verdict TEXT NOT NULL, evidence_ids TEXT NOT NULL DEFAULT '[]',
+  note TEXT, author TEXT, created_at TEXT NOT NULL);
+CREATE TRIGGER IF NOT EXISTS row_annotations_no_update BEFORE UPDATE ON row_annotations
+  BEGIN SELECT RAISE(ABORT, 'row annotations are append-only'); END;
+CREATE TRIGGER IF NOT EXISTS row_annotations_no_delete BEFORE DELETE ON row_annotations
+  BEGIN SELECT RAISE(ABORT, 'row annotations are append-only'); END;
 CREATE TABLE IF NOT EXISTS events(
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts_utc TEXT NOT NULL, run_id TEXT, type TEXT NOT NULL,
   payload_json TEXT NOT NULL, prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS workers(
   run_id TEXT PRIMARY KEY, pid INTEGER, heartbeat REAL, started_at TEXT);
+CREATE TABLE IF NOT EXISTS zap_alert_keys(
+  run_id TEXT NOT NULL, mode TEXT NOT NULL, digest TEXT NOT NULL,
+  finding_id TEXT NOT NULL REFERENCES findings(id), PRIMARY KEY(run_id,mode,digest));
 CREATE TRIGGER IF NOT EXISTS events_no_update BEFORE UPDATE ON events
   BEGIN SELECT RAISE(ABORT, 'events are append-only'); END;
 CREATE TRIGGER IF NOT EXISTS events_no_delete BEFORE DELETE ON events
@@ -64,6 +75,13 @@ CREATE TRIGGER IF NOT EXISTS events_no_delete BEFORE DELETE ON events
 DECISION_COLS = ("check_id", "action", "account_alias", "environment", "manifest_digest", "reason",
                  "effect_if_declined", "expires_at", "nonce", "approved_digest", "approved_via",
                  "approver_os_user")
+
+# Columns added to `findings` after the first schema (model-recorded findings, review state).
+FINDING_COLS = (("source_kind", "TEXT DEFAULT 'tool'"), ("review_status", "TEXT DEFAULT 'proposed'"),
+                ("cvss_vector", "TEXT"), ("owasp", "TEXT"), ("param", "TEXT"), ("description", "TEXT"),
+                ("reproduction", "TEXT"), ("evidence_ids", "TEXT"), ("validation_evidence", "TEXT"),
+                ("duplicate_of", "TEXT"), ("triage_note", "TEXT"), ("reviewer", "TEXT"), ("reviewed_at", "TEXT"),
+                ("likely_false_positive", "TEXT"))
 
 ROW_COLS = {"state", "verdict", "reason", "needs", "evidence_ids", "reviewer", "notes", "tool",
             "finished_at", "resume_after", "attempts_n"}
@@ -85,10 +103,25 @@ class Store:
         self.data_root.mkdir(parents=True, exist_ok=True)
         self.conn = connect(self.data_root)
         self.conn.executescript(SCHEMA)
-        self._migrate()
         self._depth = 0
+        self._migrate()
 
     def _migrate(self):
+        if "credential_profile" not in {r[1] for r in self.conn.execute("PRAGMA table_info(runs)")}:
+            with self.tx():
+                if "credential_profile" not in {r[1] for r in self.conn.execute("PRAGMA table_info(runs)")}:
+                    self.conn.execute("ALTER TABLE runs ADD COLUMN credential_profile TEXT")
+                    self.conn.execute("ALTER TABLE runs ADD COLUMN account_alias TEXT")
+                    self.conn.execute("UPDATE runs SET (credential_profile, account_alias) = "
+                                      "(SELECT credential_profile, account_alias FROM engagements "
+                                      "WHERE engagements.id = runs.engagement_id)")
+        have = {r[1] for r in self.conn.execute("PRAGMA table_info(findings)")}
+        for col, decl in FINDING_COLS:
+            if col not in have:
+                try:
+                    self.conn.execute(f"ALTER TABLE findings ADD COLUMN {col} {decl}")
+                except sqlite3.OperationalError:  # another process added it first
+                    pass
         have = {r[1] for r in self.conn.execute("PRAGMA table_info(decisions)")}
         for col in DECISION_COLS:
             if col not in have:

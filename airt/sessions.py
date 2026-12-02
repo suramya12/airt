@@ -1,0 +1,208 @@
+"""Session jars: signed-in testing without ever showing cookie values to the model.
+
+A jar is a cookie store kept per run and name at <data_root>/sessions/<run_id>/<name>.json, with
+http.cookiejar semantics (domain, path, secure, expiry). `send_request` / `validate_finding` take
+`session` and AIRT adds the matching cookies and keeps Set-Cookie answers. Values are registered
+with the redaction registry whenever a jar is loaded or changed, so they are scrubbed from op
+output and evidence; ops show names, flags and expiry only. `session_from_account` fills a jar
+`account:<alias>` from AIRT's own browser sign-in journey for that account.
+"""
+from __future__ import annotations
+
+import http.cookiejar
+import json
+import os
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+
+from . import credentials, redact
+from .common import OpError, data_root, projects_dir
+from .ops import op
+from .scope import load_manifest
+from .store import Store
+
+NAME_RE = re.compile(r"[A-Za-z0-9_.:-]{1,40}")
+MIN_SECRET = 4                      # cookie values shorter than this are not worth (or safe) scrubbing
+_FIELDS = ("version", "name", "value", "port", "port_specified", "domain", "domain_specified",
+           "domain_initial_dot", "path", "path_specified", "secure", "expires", "discard", "comment",
+           "comment_url", "rfc2109")
+
+
+def check_name(name) -> str:
+    name = str(name or "").strip()
+    if not NAME_RE.fullmatch(name) or set(name) <= {"."}:
+        raise OpError("session must be 1 to 40 characters from A-Z a-z 0-9 _ . : -", "bad_input")
+    return name
+
+
+def _file(store: Store, run_id: str, name: str) -> Path:
+    # ':' is not a safe file name character on Windows (alternate data streams); the prefix keeps
+    # device names such as CON out of play. Names cannot contain '%', so the encoding is one-to-one.
+    return store.data_root / "sessions" / run_id / f"s_{name.replace(':', '%3A')}.json"
+
+
+def _name_from_file(p: Path) -> str:
+    return p.stem[2:].replace("%3A", ":")
+
+
+class Jar:
+    def __init__(self, store: Store, run_id: str, name: str):
+        self.name, self.path = name, _file(store, run_id, name)
+        self.jar = http.cookiejar.CookieJar()
+        if self.path.is_file():
+            try:
+                for rec in json.loads(self.path.read_text(encoding="utf-8")):
+                    rest = rec.pop("rest", {}) or {}
+                    self.jar.set_cookie(http.cookiejar.Cookie(**rec, rest=rest))
+            except (OSError, ValueError, TypeError, KeyError):
+                raise OpError(f"session '{name}' could not be read; clear it with session_clear", "bad_session")
+        self.jar.clear_expired_cookies()
+        self.register()
+
+    def register(self) -> None:
+        for c in self.jar:
+            if c.value and len(c.value) >= MIN_SECRET:
+                redact.register(c.value)
+
+    def save(self) -> None:
+        self.register()
+        self.jar.clear_expired_cookies()
+        recs = []
+        for c in self.jar:
+            rec = {k: getattr(c, k) for k in _FIELDS}
+            rec["rest"] = dict(getattr(c, "_rest", {}) or {})
+            recs.append(rec)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(recs), encoding="utf-8")
+        os.replace(tmp, self.path)
+
+    def describe(self) -> dict:
+        cookies = []
+        for c in self.jar:
+            exp = (datetime.fromtimestamp(c.expires, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                   if c.expires else None)
+            cookies.append({"name": c.name, "domain": c.domain.removesuffix(".local"), "path": c.path,
+                            "secure": bool(c.secure),
+                            "http_only": c.has_nonstandard_attr("HttpOnly") or "httponly" in
+                            {k.lower() for k in getattr(c, "_rest", {})},
+                            "expires": exp, "session_cookie": not c.expires})
+        return {"session": self.name, "cookies": cookies}
+
+
+def open_jar(store: Store, run_id: str, name) -> Jar:
+    return Jar(store, run_id, check_name(name))
+
+
+def _make_cookie(c: dict) -> http.cookiejar.Cookie:
+    """A Playwright cookie dict -> http.cookiejar.Cookie (host-only unless the domain starts with a dot)."""
+    domain = str(c["domain"])
+    initial_dot = domain.startswith(".")
+    bare = domain.lstrip(".")
+    if not initial_dot and "." not in bare and not re.fullmatch(r"[\d.]+|\[?[0-9a-fA-F:]+\]?", bare):
+        domain = bare + ".local"                    # http.cookiejar's own name for dotless hosts
+    exp = c.get("expires")
+    exp = int(exp) if isinstance(exp, (int, float)) and exp > 0 else None
+    rest = {"HttpOnly": None} if c.get("httpOnly") else {}
+    if c.get("sameSite"):
+        rest["SameSite"] = str(c["sameSite"])
+    return http.cookiejar.Cookie(0, c["name"], c["value"], None, False, domain, initial_dot, initial_dot,
+                                 c.get("path") or "/", True, bool(c.get("secure")), exp, exp is None,
+                                 None, None, rest)
+
+
+def _in_scope_host(scope, domain: str) -> bool:
+    d = domain.lstrip(".").lower()
+    hosts = {o.split("://", 1)[1].rsplit(":", 1)[0].strip("[]") for o in scope.origins}
+    return any(h == d or h.endswith("." + d) for h in hosts)
+
+
+@op(("run_id",), (), "List this run's session jars: names, cookie names, domains, flags and expiry. "
+                     "Cookie values are never shown.")
+def session_list(run_id):
+    store = Store(data_root())
+    try:
+        store.get_run(run_id)
+        folder = store.data_root / "sessions" / run_id
+        sessions = [Jar(store, run_id, _name_from_file(p)).describe()
+                    for p in sorted(folder.glob("s_*.json"))] if folder.is_dir() else []
+        return {"run_id": run_id, "sessions": sessions,
+                "how_to_use": "pass session=<name> to send_request or validate_finding"}
+    finally:
+        store.close()
+
+
+@op(("run_id",), ("session",), "Delete one session jar (session=<name>) or all of this run's jars.")
+def session_clear(run_id, session=None):
+    store = Store(data_root())
+    try:
+        store.get_run(run_id)
+        folder = store.data_root / "sessions" / run_id
+        if session in (None, ""):
+            files = sorted(folder.glob("s_*.json")) if folder.is_dir() else []
+        else:
+            f = _file(store, run_id, check_name(session))
+            files = [f] if f.is_file() else []
+        removed = [_name_from_file(f) for f in files]
+        for f in files:
+            f.unlink()
+        store.emit(run_id, "session.cleared", {"sessions": removed})
+        return {"run_id": run_id, "cleared": removed}
+    finally:
+        store.close()
+
+
+@op(("run_id", "account"), (),
+    "Sign in as a manifest account (alias) with AIRT's own browser journey and keep its in-scope cookies "
+    "in the session jar `account:<alias>`, so send_request can test as that user. Credentials are resolved "
+    "by AIRT; you never see them or the cookie values.", exposure="active")
+def session_from_account(run_id, account):
+    from .adapters.burp import chain_active
+    from .browser.adapter import BrowserSession
+    from .browser.journeys import load_journeys, run_journey
+    from .handoff import handoff_hint
+    store = Store(data_root())
+    try:
+        run = store.get_run(run_id)
+        eng = store.get_engagement(run["engagement_id"])
+        scope = load_manifest(eng["manifest_path"])
+        account = str(account).strip()
+        if account not in scope.accounts:
+            raise OpError(f"account '{account}' is not in the manifest; accounts: {sorted(scope.accounts)}", "bad_input")
+        if run["status"] in ("paused", "stopping", "stopped"):
+            raise OpError(f"run {run_id} is {run['status']}; nothing is sent until it is resumed", "run_not_active")
+        ok, why = scope.check_window()
+        if not ok:
+            raise OpError(why, "out_of_window")
+        project_dir = projects_dir() / eng["project"]
+        secrets = credentials.resolve(credentials.load_profile(run["credential_profile"], project_dir), account)
+        journeys = load_journeys(project_dir)
+        scope.requests_used = run["requests_used"]
+        with BrowserSession(store, scope, run_id, eng["id"], headless=True) as bs:
+            mc = bs.context(f"session_{account}")
+            mc.reset()
+            res = run_journey(mc.new_page(), scope, "sign_in", journeys, secrets)
+            cookies = [c for c in mc.cookies() if _in_scope_host(scope, str(c.get("domain", "")))]
+        if not res.ok or not cookies:
+            reason = res.error or "sign-in finished without any in-scope cookie"
+            raise OpError(redact.scrub(f"sign-in for '{account}' did not produce a session: {reason}. "
+                                       "If the page asks for MFA or a CAPTCHA, hand it to the analyst. ")
+                          + handoff_hint(run_id, "browser",
+                                         f"Tell the analyst that sign-in as {account} needs MFA or a CAPTCHA "
+                                         "in the visible browser; do not type any code yourself.", "text"),
+                          "sign_in_failed")
+        name = f"account:{account}"
+        jar = open_jar(store, run_id, name)
+        for c in list(jar.jar):
+            jar.jar.clear(c.domain, c.path, c.name)
+        for c in cookies:
+            jar.jar.set_cookie(_make_cookie(c))
+        jar.save()
+        desc = jar.describe()
+        store.emit(run_id, "session.created", {"session": name, "cookies": [c["name"] for c in desc["cookies"]]})
+        return {"run_id": run_id, **desc, "via_burp": bool(chain_active()),
+                "note": f"use session={name} with send_request; cookie values stay inside AIRT"}
+    finally:
+        store.close()
+

@@ -52,17 +52,17 @@ def open_session(run_id: str, want_secrets=False):
         scope = load_manifest(eng["manifest_path"])
         scope.requests_used = run["requests_used"]
         secrets: dict = {}
-        if want_secrets and eng["account_alias"]:
+        if want_secrets and run["account_alias"]:
             try:
                 project_dir = projects_dir() / eng["project"]
-                profile = credentials.load_profile(eng["credential_profile"], project_dir)
-                secrets = credentials.resolve(profile, eng["account_alias"])
+                profile = credentials.load_profile(run["credential_profile"], project_dir)
+                secrets = credentials.resolve(profile, run["account_alias"])
             except OpError:
                 if want_secrets is True:
                     raise
         elif want_secrets is True:
             raise OpError("this engagement has no account, so no credential is available", "no_credentials")
-        session = BrowserSession(store, scope, run_id, eng["id"]).start()
+        session = BrowserSession(store, scope, run_id, eng["id"], anonymous=not run["account_alias"]).start()
         yield store, scope, session, secrets
     finally:
         if session:
@@ -79,6 +79,9 @@ def fresh_page(session: BrowserSession):
 def resolve_url(scope, path: str | None) -> str:
     """Absolute URL for a path (default '/'); OpError out_of_scope if it is not allowed."""
     path = (path or "/").strip()
+    if re.match(r"^[A-Za-z]:[\\/]", path) and re.search(r"git|msys|mingw", path, re.I):
+        raise OpError("looks like Git Bash path conversion turned '/x' into a Windows path; "
+                      "run from PowerShell or set MSYS_NO_PATHCONV=1", "msys_path_conversion")
     url = urljoin(scope.primary_origin + "/", path)
     ok, reason = scope.check_url(url)
     if not ok:
@@ -231,6 +234,8 @@ def run_steps(page, scope, steps: list[dict], secrets: dict) -> list[dict]:
                 page.wait_for_function("t => document.body.innerText.includes(t)", arg=s["value"])
             out.append({"step": i, "action": a, "detail": clean(detail), "ok": True})
         except Exception as e:
+            if isinstance(e, OpError) and e.code == "msys_path_conversion":
+                raise
             msg = e.args[0] if isinstance(e, OpError) and e.args else \
                 f"{type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}"
             out.append({"step": i, "action": a, "detail": clean(detail), "ok": False, "error": clean(msg, 300)})

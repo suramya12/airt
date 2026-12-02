@@ -7,12 +7,17 @@ to checklist rows by catalog/findings-map.yaml; unmapped findings stay visible f
 """
 from __future__ import annotations
 
-from .. import findings
-from ..common import OpError, data_root
+import json
+import time
+from urllib.parse import urlsplit
+
+from .. import evidence, findings
+from ..common import OpError, data_root, sha256_bytes
+from ..handoff import hint_on_unavailable
 from ..ops import op
 from ..scope import load_manifest
 from ..store import Store
-from .burp import BurpAdapter
+from .burp import BurpAdapter, parse_items_xml
 from .postman import PostmanAdapter
 from .zap import ZapAdapter, normalize_alert
 
@@ -25,63 +30,138 @@ def _run_scope(store: Store, run_id: str):
 
 
 def _record_alerts(store, run_id, adapter_name, mode, alerts, scope) -> dict:
-    recorded, dropped, mapped = 0, 0, 0
-    for a in alerts:
-        na = normalize_alert(a)
-        f = findings.record_finding(store, run_id, source="tool", adapter=adapter_name,
-                                    live_or_fixture=mode, scope=scope, **na)
-        if f.get("dropped"):
-            dropped += 1
-            continue
-        recorded += 1
-        if f.get("row_id"):
-            mapped += 1
-    return {"findings": recorded, "mapped_to_rows": mapped, "out_of_scope_dropped": dropped}
+    recorded, dropped, duplicates, mapped = 0, 0, 0, 0
+    with store.tx():
+        for a in alerts:
+            na = normalize_alert(a)
+            digest = sha256_bytes(json.dumps(a, sort_keys=True, separators=(",", ":")).encode())
+            if scope.check_url(na["url"])[0] and store.conn.execute(
+                    "SELECT 1 FROM zap_alert_keys WHERE run_id=? AND mode=? AND digest=?",
+                    (run_id, mode, digest)).fetchone():
+                duplicates += 1
+                continue
+            f = findings.record_finding(store, run_id, source="tool", adapter=adapter_name,
+                                        live_or_fixture=mode, scope=scope, merge_duplicates=True, **na)
+            if f.get("dropped"):
+                dropped += 1
+                continue
+            if f.get("merged"):                       # same CWE/title + URL path + param as an earlier finding
+                store.insert("zap_alert_keys", dict(run_id=run_id, mode=mode, digest=digest,
+                                                    finding_id=f["duplicate_of"]), replace=True)
+                duplicates += 1
+                continue
+            store.insert("zap_alert_keys", dict(run_id=run_id, mode=mode, digest=digest, finding_id=f["id"]))
+            recorded += 1
+            if f.get("row_id"):
+                mapped += 1
+    return {"source_alerts": len(alerts), "findings": recorded, "duplicates_merged": duplicates,
+            "mapped_to_rows": mapped, "out_of_scope_dropped": dropped}
 
 
-# ------------------------------------------------------------------ ZAP
-@op(("run_id",), (), "Crawl the approved target with ZAP's spider (passive discovery).", exposure="passive")
-def zap_spider(run_id):
+ZAP_TASK = ("In the ZAP desktop app, run the scan or spider the analyst asked for on the in-scope target only, then "
+            "export the report (Report > Generate Report, JSON) into the drop folder.")
+BURP_TASK = ("Burp Community has no scanner. In Burp, use Proxy history for in-scope pages only, select the items "
+             "that matter, choose Save items and save the XML into the drop folder; or test one request in Repeater "
+             "and save a screenshot there.")
+NEWMAN_TASK = ("newman is not installed. In Postman, run the collection against the in-scope target only and export "
+               "the run results (JSON) into the drop folder.")
+DEFAULT_MAX_MINUTES = 30      # ZAP scan cap when the manifest sets no budgets.max_minutes
+
+
+def _scan_guard(store: Store, run_id: str, scope):
+    """Refuse to start while the run is not active or out of window; return a callable that gives the
+    reason to stop a running ZAP scan (pause/stop, window, max_minutes) or None."""
+    if store.run_status(run_id) in ("paused", "stopping", "stopped"):
+        raise OpError(f"run {run_id} is {store.run_status(run_id)}; no scan starts until it is resumed",
+                      "run_not_active")
+    ok, why = scope.check_window()
+    if not ok:
+        raise OpError(why, "out_of_window")
+    cap_s = float(scope.budgets.get("max_minutes") or DEFAULT_MAX_MINUTES) * 60
+    t0 = time.monotonic()
+
+    def should_stop():
+        status = store.run_status(run_id)
+        if status in ("paused", "stopping", "stopped"):
+            return f"run {status}"
+        ok, why = scope.check_window()
+        if not ok:
+            return why
+        if time.monotonic() - t0 > cap_s:
+            return "max_minutes budget exhausted"
+        return None
+    return should_stop
+
+
+@op(("run_id",), ("allow_fixture",),
+    "Start a ZAP spider on the approved target inside an AIRT-made ZAP context (manifest origins and "
+    "paths), wait for it, and count the in-scope URLs it found. ZAP's own traffic does not pass AIRT's "
+    "scope proxy or request budget; the context keeps it in scope.", exposure="passive")
+def zap_spider(run_id, allow_fixture=False):
     store = Store(data_root())
     try:
         run, eng, scope = _run_scope(store, run_id)
         zap = ZapAdapter()
-        mode = zap.mode()
-        res = zap.spider(scope.origins[0], mode)
-        urls = [u for u in res.get("urls", res.get("results", [])) if scope.check_url(u)[0]]
-        store.emit(run_id, "zap.spider", {"mode": mode, "urls": len(urls)})
-        return {"run_id": run_id, "adapter": "zap", "mode": mode, "in_scope_urls": len(urls)}
+        with hint_on_unavailable(run_id, "zap", ZAP_TASK):
+            mode = zap.mode(allow_fixture)
+        ctx = stopped = None
+        if mode == "live":
+            should_stop = _scan_guard(store, run_id, scope)
+            ctx = zap.ensure_context(run_id, scope)
+            store.emit(run_id, "zap.context", {"name": ctx["name"], "include": ctx["include"],
+                                               "exclude": ctx["exclude"]})
+        res = zap.spider(scope.primary_origin, mode, ctx, should_stop if mode == "live" else None)
+        stopped = res.get("stopped")
+        results = res.get("urls", res.get("results", []))
+        urls = [u for u in results if scope.check_url(u)[0]]
+        store.emit(run_id, "zap.spider", {"mode": mode, "urls": len(urls), "stopped": stopped})
+        return {"run_id": run_id, "adapter": "zap", "mode": mode, "in_scope_urls": len(urls),
+                "scan_started": mode == "live", "stopped_reason": stopped,
+                "context": ctx["name"] if ctx else None, "source_alerts": 0, "findings": 0,
+                "duplicates_merged": 0, "out_of_scope_dropped": len(results) - len(urls)}
     finally:
         store.close()
 
 
-@op(("run_id",), (), "Read ZAP's passive alerts for the target and record them as findings.",
+@op(("run_id",), ("allow_fixture",), "Read ZAP's passive alerts for the target and record them as findings.",
     exposure="passive")
-def zap_passive_read(run_id):
+def zap_passive_read(run_id, allow_fixture=False):
     store = Store(data_root())
     try:
         run, eng, scope = _run_scope(store, run_id)
         zap = ZapAdapter()
-        mode = zap.mode()
-        alerts = zap.passive_alerts(scope.origins[0], mode).get("alerts", [])
+        with hint_on_unavailable(run_id, "zap", ZAP_TASK):
+            mode = zap.mode(allow_fixture)
+        alerts = zap.passive_alerts(scope.primary_origin, mode).get("alerts", [])
         out = _record_alerts(store, run_id, "zap", mode, alerts, scope)
+        store.emit(run_id, "zap.passive_read", {"mode": mode, **out})
         return {"run_id": run_id, "adapter": "zap", "mode": mode, **out}
     finally:
         store.close()
 
 
-@op(("run_id",), (), "Run a ZAP active scan against the approved target (sends attack traffic).",
-    exposure="active")
-def zap_active_scan(run_id):
+@op(("run_id",), ("allow_fixture",),
+    "Start a ZAP active scan (sends attack traffic) on the approved target inside an AIRT-made ZAP "
+    "context, wait for it, and import its alerts as findings. ZAP's own traffic does not pass AIRT's "
+    "scope proxy or request budget; the context keeps it in scope.", exposure="active")
+def zap_active_scan(run_id, allow_fixture=False):
     store = Store(data_root())
     try:
         run, eng, scope = _run_scope(store, run_id)
         zap = ZapAdapter()
-        mode = zap.mode()
-        alerts = zap.active_alerts(scope.origins[0], mode).get("alerts", [])
-        out = _record_alerts(store, run_id, "zap", mode, alerts, scope)
-        store.emit(run_id, "zap.active_scan", {"mode": mode, **out})
-        return {"run_id": run_id, "adapter": "zap", "mode": mode, **out}
+        with hint_on_unavailable(run_id, "zap", ZAP_TASK):
+            mode = zap.mode(allow_fixture)
+        ctx = should_stop = None
+        if mode == "live":
+            should_stop = _scan_guard(store, run_id, scope)
+            ctx = zap.ensure_context(run_id, scope)
+            store.emit(run_id, "zap.context", {"name": ctx["name"], "include": ctx["include"],
+                                               "exclude": ctx["exclude"]})
+        res = zap.active_alerts(scope.primary_origin, mode, ctx, should_stop)
+        out = _record_alerts(store, run_id, "zap", mode, res.get("alerts", []), scope)
+        store.emit(run_id, "zap.active_scan", {"mode": mode, "stopped": res.get("stopped"), **out})
+        return {"run_id": run_id, "adapter": "zap", "mode": mode, "scan_started": mode == "live",
+                "stopped_reason": res.get("stopped"), "context": ctx["name"] if ctx else None, **out}
     finally:
         store.close()
 
@@ -104,17 +184,33 @@ def zap_import_report(run_id, report_path):
         store.close()
 
 
-@op(("run_id",), (), "List findings recorded for a run, with provenance and row links.")
-def list_findings(run_id):
+@op(("run_id",), ("status", "severity", "source_kind"),
+    "List findings recorded for a run, with provenance, review status and row links. Filters: status "
+    "(proposed, validated, model_false_positive, confirmed, false_positive, duplicate), severity, "
+    "source_kind (tool, model, analyst). Duplicates are listed under the finding they repeat.")
+def list_findings(run_id, status=None, severity=None, source_kind=None):
     store = Store(data_root())
     try:
         store.get_run(run_id)
-        fs = findings.list_findings(store, run_id)
-        return {"run_id": run_id, "count": len(fs),
-                "findings": [{"finding_id": f["id"], "source": f["source"], "adapter": f["adapter"],
-                              "live_or_fixture": f["live_or_fixture"], "title": f["title"],
-                              "severity": f["severity"], "cwe": f["cwe"], "tool_ref": f["tool_ref"],
-                              "row_id": f["row_id"], "url": f["url"]} for f in fs]}
+        views = [findings.finding_view(f) for f in findings.list_findings(store, run_id)]
+        counts: dict = {}
+        for v in views:
+            counts[v["review_status"]] = counts.get(v["review_status"], 0) + 1
+        want = {k: str(v).strip().lower() for k, v in (("review_status", status), ("severity", severity),
+                                                       ("source_kind", source_kind)) if v not in (None, "")}
+        keep = [v for v in views if all(str(v[k]).strip().lower() == w for k, w in want.items())]
+        if "review_status" in want:                                   # asked for a status: flat list
+            return {"run_id": run_id, "count": len(keep), "counts_by_status": counts, "findings": keep}
+        originals = [v for v in keep if v["review_status"] != "duplicate"]
+        by_id = {v["finding_id"]: v for v in originals}
+        for v in originals:
+            v["duplicates"] = []
+        loose = []
+        for v in keep:
+            if v["review_status"] == "duplicate":
+                (by_id[v["duplicate_of"]]["duplicates"] if v["duplicate_of"] in by_id else loose).append(v)
+        return {"run_id": run_id, "count": len(originals) + len(loose), "counts_by_status": counts,
+                "findings": originals + loose}
     finally:
         store.close()
 
@@ -122,17 +218,21 @@ def list_findings(run_id):
 # ------------------------------------------------------------------ Burp / Postman
 def _record_findings(store, run_id, adapter_name, mode, normalized, scope, source) -> dict:
     """Record already-normalized finding dicts (tool_ref/title/severity/cwe/url/confidence)."""
-    recorded, dropped, mapped = 0, 0, 0
-    for n in normalized:
-        f = findings.record_finding(store, run_id, source=source, adapter=adapter_name,
-                                    live_or_fixture=mode, scope=scope, **n)
-        if f.get("dropped"):
-            dropped += 1
-            continue
-        recorded += 1
-        if f.get("row_id"):
-            mapped += 1
-    return {"findings": recorded, "mapped_to_rows": mapped, "out_of_scope_dropped": dropped}
+    recorded, dropped, duplicates, mapped = 0, 0, 0, 0
+    with store.tx():
+        for n in normalized:
+            f = findings.record_finding(store, run_id, source=source, adapter=adapter_name,
+                                        live_or_fixture=mode, scope=scope, merge_duplicates=True, **n)
+            if f.get("dropped"):
+                dropped += 1
+            elif f.get("merged"):
+                duplicates += 1
+            else:
+                recorded += 1
+                if f.get("row_id"):
+                    mapped += 1
+    return {"source_alerts": len(normalized), "findings": recorded, "duplicates_merged": duplicates,
+            "mapped_to_rows": mapped, "out_of_scope_dropped": dropped}
 
 
 @op(("run_id", "issues_path"), (), "Import a saved Burp issue-export XML (offline, no licence) and record findings.",
@@ -153,14 +253,70 @@ def burp_import_issues(run_id, issues_path):
         store.close()
 
 
-@op(("run_id",), (), "Run a Burp scan against the approved target (sends attack traffic).", exposure="active")
-def burp_scan(run_id):
+LIST_CAP = 200
+MAX_ITEMS_FILE = 50 * 1024 * 1024
+
+
+def import_items(store: Store, run, scope, data: bytes, source: str) -> dict:
+    """Record the in-scope items of a Burp 'Save items' export as traffic evidence (one per item)."""
+    run_id = run["run_id"]
+    parsed, total = parse_items_xml(data)
+    listed, dropped = [], 0
+    for it in parsed:
+        if not it["url"] or not scope.check_url(it["url"])[0]:
+            dropped += 1
+            continue
+        observation = {"source": "burp_items", "imported_via": source,
+                       "request": {"method": it["method"], "url": it["url"], **it["request"]},
+                       "response": {"status": it["status"], "length": it["length"], "mime": it["mime"],
+                                    **it["response"]}}
+        rec = evidence.store_json(store.data_root, observation, adapter="burp_items", run_id=run_id, row_id="",
+                                  environment=scope.environment, build=run["build"], account_alias="anonymous",
+                                  extra={"author": "imported"})
+        with store.tx():
+            store.insert("evidence", {k: rec[k] for k in ("id", "sha256", "path", "kind", "adapter", "run_id",
+                                                          "row_id", "ts_utc")}, replace=True)
+        p = urlsplit(it["url"])
+        listed.append({"evidence_id": rec["id"], "method": it["method"], "path": p.path or "/",
+                       "status": it["status"], "length": it["length"], "params": it["params"]})
+    over = max(0, total - len(parsed))
+    store.emit(run_id, "burp.import_items", {"via": source, "items": total, "imported": len(listed),
+                                             "dropped_out_of_scope": dropped, "over_cap": over})
+    return {"run_id": run_id, "adapter": "burp", "mode": "import", "items_in_file": total,
+            "imported": len(listed), "dropped_out_of_scope": dropped, "items_over_cap_ignored": over,
+            "items": listed[:LIST_CAP], "list_truncated": len(listed) > LIST_CAP,
+            "note": "imported traffic is evidence, not a verdict; build your own requests with send_request"}
+
+
+@op(("run_id", "items_path"), (),
+    "Import a Burp 'Save items' XML (Proxy > HTTP history or Target > Site map; base64 or plain; Community "
+    "can export it). In-scope items become traffic evidence (headers and bodies up to 256 KB, cookie and "
+    "Authorization values withheld); out-of-scope items are dropped and counted. Returns a compact list "
+    "(evidence id, method, path, status, length, parameter names) to pick targets from.", exposure="passive")
+def burp_import_items(run_id, items_path):
+    store = Store(data_root())
+    try:
+        run, eng, scope = _run_scope(store, run_id)
+        from pathlib import Path
+        p = Path(items_path)
+        if not p.is_file():
+            raise OpError(f"items file not found: {items_path}", "bad_input")
+        if p.stat().st_size > MAX_ITEMS_FILE:
+            raise OpError(f"items file is larger than {MAX_ITEMS_FILE} bytes", "bad_input")
+        return import_items(store, run, scope, p.read_bytes(), "file")
+    finally:
+        store.close()
+
+
+@op(("run_id",), ("allow_fixture",), "Run a Burp scan against the approved target (sends attack traffic).", exposure="active")
+def burp_scan(run_id, allow_fixture=False):
     store = Store(data_root())
     try:
         run, eng, scope = _run_scope(store, run_id)
         burp = BurpAdapter()
-        mode = burp.mode()
-        issues = burp.scan(scope.origins[0], mode).get("issues", [])
+        with hint_on_unavailable(run_id, "burp", BURP_TASK):
+            mode = burp.mode(allow_fixture)
+        issues = burp.scan(scope.primary_origin, mode).get("issues", [])
         out = _record_findings(store, run_id, "burp", mode, issues, scope, "tool")
         store.emit(run_id, "burp.scan", {"mode": mode, **out})
         return {"run_id": run_id, "adapter": "burp", "mode": mode, **out}
@@ -168,14 +324,15 @@ def burp_scan(run_id):
         store.close()
 
 
-@op(("run_id", "collection_path"), (), "Run a Postman collection with newman and record failed assertions as findings.",
+@op(("run_id", "collection_path"), ("allow_fixture",), "Run a Postman collection with newman and record failed assertions as findings.",
     exposure="active")
-def newman_run(run_id, collection_path):
+def newman_run(run_id, collection_path, allow_fixture=False):
     store = Store(data_root())
     try:
         run, eng, scope = _run_scope(store, run_id)
         pm = PostmanAdapter()
-        mode = pm.mode()
+        with hint_on_unavailable(run_id, "other", NEWMAN_TASK):
+            mode = pm.mode(allow_fixture)
         report = pm.run_collection(collection_path, mode)
         out = _record_findings(store, run_id, "postman", mode, PostmanAdapter.parse_report(report), scope, "tool")
         store.emit(run_id, "newman.run", {"mode": mode, **out})

@@ -35,6 +35,17 @@ def _title_list(name: str) -> tuple[str, tuple[str, ...]]:
     return d.get("needs", ""), tuple(normalize_title(t) for t in d.get("titles", []))
 
 
+# keyword in a normalized specialist title -> heading in the airt-playbooks skill
+PLAYBOOKS = (("nosql", None), ("sql injection", "SQL injection"), ("xss", "Reflected/stored XSS"),
+             ("local file inclusion", "Path traversal / LFI"), ("remote file inclusion", "Path traversal / LFI"),
+             ("ssrf", "SSRF"))
+
+
+def playbook_for(title: str) -> str | None:
+    n = normalize_title(title)
+    return next((name for key, name in PLAYBOOKS if key in n), None)     # NoSQL is not SQL: no playbook
+
+
 def load_project_aliases(project_dir: Path) -> dict:
     f = Path(project_dir) / "aliases.yaml"
     if not f.is_file():

@@ -1,6 +1,6 @@
 # AIRT build status
 
-Updated 2026-12-02. v0.4.0. Resume work from "Next" below.
+Updated 2026-12-02. v0.5.0. Resume work from "Next" below.
 
 Tested on: Windows 11 Home (build 26300), Python 3.12.10, Playwright 1.49.1 (Chromium 1148),
 Codex CLI 0.172.0. macOS and Linux: launchers and setup.sh written, **untested**.
@@ -43,7 +43,13 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 | **Model-written requests** (`send_request`): off by default; popup required even under `auto`; scope, redirect, method, header, budget, pause limits; evidence + log | live (demo app) | tests/test_send_request.py (4) |
 | **Autonomous mode** (`autonomy: full`): one toggle + one popup (even under `auto`); `run_shell` via scope proxy; out-of-scope hosts and 2-hop redirect blocked; no inherited env secrets; timeout kill; pause; budget | live (demo app, Windows PowerShell) | tests/test_autonomy.py (5) |
 | **UI**: `browser_screenshot` (PNG evidence), `browser_attack_surface` (forms, params, scripts, endpoints, cookie flags, headers) | live (demo app) | tests/test_autonomy.py |
-| **ZAP** spider / passive read / active scan / report import; findings scoped + row-mapped | fixture | tests/test_adapters_zap.py (3) |
+| **ZAP** spider / active scan start + poll in an AIRT context, passive read, import; `zap_auth_failed`, no silent fixtures | fake ZAP server | tests/test_zap_live.py, test_adapters_zap.py |
+| **Findings**: propose, validate by replay + control, triage, recheck scanner leads, dedupe, analyst-only review | live (demo app) | tests/test_review_report.py |
+| **Report**: build_report md/html/json/sarif, coverage adds up, fixture warning, HTML escaping | fixture + demo | tests/test_review_report.py |
+| **Signed-in send_request**: session jars, `session_from_account` on demo user-a, no cookie values in output | live (demo app) | tests/test_sessions_burp_handoff.py |
+| **Burp Community**: chaining for send_request, run_shell, browser; out-of-scope never reaches Burp; `burp_import_items` | fake upstream proxy | tests/test_sessions_burp_handoff.py |
+| **Computer-control handoff**: request/submit, drop-folder only, PNG/JPEG/Burp XML/ZAP JSON ingest, popup title fixed | unit | tests/test_sessions_burp_handoff.py |
+| Open target end to end via worker; worker crash surfaces in status; `@file`, `--args-file`, `--header`, `shell: none` | live (demo app) | tests/test_worker_startup.py, test_p1_misc.py |
 | **Burp** issue import + scan; HSTS/TLS-cookie mapped, offsite dropped | fixture | tests/test_adapters_burp.py (6 w/ postman) |
 | **Postman/newman** run; failed assertions recorded (unmapped, no CWE) | fixture | tests/test_adapters_postman.py |
 | **Browser** navigate / crawl / extract (passive) + interact (active) | live (demo app) | tests/test_browser.py (4) |
@@ -57,9 +63,9 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 
 ## Honest limitations
 
-- **Adapters are fixture-tested only.** No live ZAP daemon, Burp REST, or newman run has been
-  exercised. The live code paths (`_live_scan`, REST polling) are sketched, not verified. The
-  analyst runs the first live scans.
+- **Adapters are tested against fake servers.** No real ZAP daemon, Burp, or newman run has been
+  exercised. Burp chaining was tested against a fake upstream proxy, not real Burp or its CA. ZAP
+  XML reports from a handoff are stored as text evidence (the importer reads JSON).
 - **Approval is a desktop popup, not a cryptographic identity.** AIRT and the model run as the
   same OS user, so a model with write access to the data folder could write an approval record
   directly (fails the spec's "runtime identity alone cannot authorize" bar). Accepted for a
@@ -74,8 +80,10 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 - `run_shell` on plain Windows: proxy-ignoring programs are not blocked, HTTPS paths are not
   visible to the proxy (origin-level check only), commands run as the analyst's OS user. See
   docs/TRUST-BOUNDARY.md. No real pentest tool (sqlmap, ffuf, nuclei) has been run through it yet.
-- `send_request` goes out without the account's session (unauthenticated only) and sets no
-  verdict; the model reports what the response shows.
+- `run_shell` gets no session; signed-in payloads go through `send_request`. The worker's own
+  sign-in check gives no MFA/CAPTCHA handoff hint.
+- Eight ZAP passive plugins (10020, 10021, 10036, 10037, 10038, 10054, 10055, 10202) have no
+  matching catalog check, so they don't link to rows.
 
 ## Next (in order)
 
@@ -83,11 +91,11 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
    against the demo or an authorized target; confirm findings map and scope-drop as in fixtures.
 2. Re-run the Codex test end to end after the usage limit resets (worker, "what is waiting on
    me?", evidence for a row, pause/resume, authorize active testing).
-3. Exports beyond CSV (findings.json, events.jsonl, HTML report) and a `compare` op across runs — not built; skills do not reference them.
+3. A `compare` op across runs; events.jsonl export.
 4. Triage catalog for remaining checklist titles; specialist result import.
 5. Stronger approval path (org channel or OS key signature) for non-demo use; manifest signing.
 6. Verify `airt mcp` inside Claude Code and Codex, and one live `airt chat` session.
-7. Signed-in `send_request`: attach the account's session host-side (model never sees it).
+7. Catalog checks for CSP, X-Frame-Options, X-Content-Type-Options, server banners, SameSite.
 8. Live run of sqlmap / ffuf / nuclei through `run_shell` against the demo app.
 9. Optional sealed runner (WSL or container with egress only via the proxy) for a hard network
    boundary on shell traffic.

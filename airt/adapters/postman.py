@@ -1,6 +1,6 @@
 """Postman/Newman adapter. Runs a validated collection file through the newman CLI and extracts
-failed assertions from its JSON report. When newman is absent or AIRT_ADAPTER_FIXTURES is set, a
-recorded report is used instead. The newman command is fixed; only a validated file path is
+failed assertions from its JSON report. A recorded report requires explicit fixture opt-in.
+The newman command is fixed; only a validated file path is
 interpolated, never model text. newman_run is an active op (it sends the collection's requests).
 """
 from __future__ import annotations
@@ -35,7 +35,7 @@ class PostmanAdapter(Adapter):
             return False, "fixture mode (AIRT_ADAPTER_FIXTURES set)"
         exe = shutil.which("newman")
         if not exe:
-            return False, "newman not installed"
+            return False, "newman not installed; npm i -g newman. A Postman collection is needed."
         try:
             r = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=10)
         except Exception as e:
