@@ -153,6 +153,6 @@ def main(argv=None) -> int:
                                 "for another project folder run: airt integrate --into <folder>"},
         "codex": {"reads": "AGENTS.md and .agents/skills automatically",
                   "optional_mcp": subprocess.list2cmdline(codex)},
-        "api": "airt chat  (needs ANTHROPIC_API_KEY or `ant auth login`)",
+        "api": "airt chat: any provider (start --builtin opens the setup wizard), or ANTHROPIC_API_KEY",
     }, indent=1))
     return 0

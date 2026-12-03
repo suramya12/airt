@@ -1,0 +1,52 @@
+openrouter:
+  label: OpenRouter
+  base_url: https://openrouter.ai/api/v1
+  env: OPENROUTER_API_KEY
+  headers: {HTTP-Referer: 'http://localhost', X-Title: AIRT}
+  docs: https://openrouter.ai/docs/api/reference/authentication
+  header_docs: https://openrouter.ai/docs/app-attribution
+anthropic:
+  label: Anthropic
+  base_url: https://api.anthropic.com/v1
+  env: ANTHROPIC_API_KEY
+  headers: {anthropic-version: '2023-06-01'}
+  docs: https://platform.claude.com/docs/en/api/messages/create
+  header_docs: https://platform.claude.com/docs/en/api/versioning
+  auth_docs: https://platform.claude.com/docs/en/api/overview
+openai:
+  label: OpenAI
+  base_url: https://api.openai.com/v1
+  env: OPENAI_API_KEY
+  docs: https://developers.openai.com/api/docs/quickstart
+gemini:
+  label: Google Gemini
+  base_url: https://generativelanguage.googleapis.com/v1beta/openai
+  env: GEMINI_API_KEY
+  docs: https://ai.google.dev/gemini-api/docs/openai
+groq:
+  label: Groq
+  base_url: https://api.groq.com/openai/v1
+  env: GROQ_API_KEY
+  docs: https://console.groq.com/docs/openai
+deepseek:
+  label: DeepSeek
+  base_url: https://api.deepseek.com
+  env: DEEPSEEK_API_KEY
+  docs: https://api-docs.deepseek.com/
+mistral:
+  label: Mistral
+  base_url: https://api.mistral.ai/v1
+  env: MISTRAL_API_KEY
+  docs: https://docs.mistral.ai/api/endpoint/chat
+ollama:
+  label: Ollama
+  base_url: http://localhost:11434/v1
+  docs: https://docs.ollama.com/api/openai-compatibility
+lmstudio:
+  label: LM Studio
+  base_url: http://localhost:1234/v1
+  docs: https://lmstudio.ai/docs/developer/openai-compat
+other:
+  label: Other (OpenAI-compatible)
+  base_url: ''
+  env: AIRT_OTHER_API_KEY

@@ -5,7 +5,7 @@
 **A guarded harness for AI-driven web penetration testing.**
 The model does the testing. AIRT enforces scope, depth and proof, and you approve what matters.
 
-![version](https://img.shields.io/badge/version-1.1.1-1E3A5F)
+![version](https://img.shields.io/badge/version-1.1.2-1E3A5F)
 ![license](https://img.shields.io/badge/license-MIT-2DA44E)
 ![python](https://img.shields.io/badge/python-3.11%2B-0969DA)
 ![tests](https://img.shields.io/badge/tests-459%20passing%20offline-2DA44E)
@@ -251,7 +251,9 @@ line that `integrate` prints, remove it with `codex mcp remove airt`.
 
 ## Pick your chat client
 
-Run `.\airt.ps1` (or `./airt.sh`) with no arguments. It lists Claude Code, Codex, and the
+Run `.\airt.ps1` in PowerShell (or `./airt.sh`) with no arguments. From **cmd**, or when PowerShell's execution
+policy blocks scripts, use `.\airt.cmd` instead: it takes the same arguments. (In cmd, `.\airt.ps1` opens the file in
+Notepad instead of running it.) It lists Claude Code, Codex, and the
 built-in chat, marks which are installed, remembers your pick, and starts it.
 `.\airt.ps1 start --menu` asks again; `.\airt.ps1 start --builtin` (or `ui`) goes straight to the
 built-in chat.

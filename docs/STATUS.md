@@ -1,6 +1,6 @@
 # AIRT build status
 
-Updated 2026-12-03. v1.1.1 (docs: README revamp, ARCHITECTURE.md, new diagrams). Resume work from "Next" below.
+Updated 2026-12-03. v1.1.2 (airt.cmd launcher; ships the chat page and provider presets the 1.1.1 kit was missing). Resume work from "Next" below.
 
 Tested on: Windows 11 Home (build 26300), Python 3.12.10, Playwright 1.49.1 (Chromium 1148),
 Codex CLI 0.172.0. macOS and Linux: launchers and setup.sh written, **untested**.

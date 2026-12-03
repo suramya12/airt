@@ -12,6 +12,7 @@ import hashlib
 import json
 import re
 import sys
+import subprocess
 import zipfile
 from pathlib import Path
 
@@ -21,10 +22,10 @@ from airt import __version__  # noqa: E402
 
 ALLOW = [
     "AGENTS.md", "CLAUDE.md", "README.md", "LICENSE", ".gitignore", ".gitattributes",
-    "requirements-api.txt", ".claude/settings.json", ".claude/skills/*/SKILL.md", "docs/img/*", "airt.ps1", "airt.sh", "setup.ps1", "setup.sh",
+    "requirements-api.txt", ".claude/settings.json", ".claude/skills/*/SKILL.md", "docs/img/*", "airt.ps1", "airt.cmd", "airt.sh", "setup.ps1", "setup.sh",
     "requirements.lock", "pyproject.toml", "config.example.yaml", "docker-compose.yml",
     ".agents/skills/*/SKILL.md",
-    "airt/**/*.py", "airt/catalog/**/*.yaml",
+    "airt/**/*.py", "airt/**/*.yaml", "airt/**/*.html", "airt/**/*.md",
     "demo/app.py", "demo/seed.json",
     "projects/demo/**/*.yaml",
     "examples/*",
@@ -82,9 +83,18 @@ def main() -> int:
     a = ap.parse_args()
     files = collect()
     problems = check_leaks(files)
-    for must in ("AGENTS.md", "airt.ps1", "airt.sh", "setup.ps1", "setup.sh", "requirements.lock"):
+    for must in ("AGENTS.md", "airt.ps1", "airt.cmd", "airt.sh", "setup.ps1", "setup.sh", "requirements.lock"):
         if must not in files:
             problems.append(f"required file missing: {must}")
+    # Every git-tracked file of the package and the runner must ship (a missing data file breaks the kit).
+    try:
+        tracked = subprocess.run(["git", "ls-files", "airt", "runner"], cwd=ROOT, capture_output=True,
+                                 text=True, check=True).stdout.split()
+    except (OSError, subprocess.CalledProcessError):
+        tracked = []
+    for rel in tracked:
+        if "__pycache__" not in rel and rel not in files:
+            problems.append(f"tracked package file not shipped: {rel}")
     if not any(f.startswith(".agents/skills/") for f in files):
         problems.append("no skills collected")
     if problems:

@@ -876,7 +876,7 @@ def doctor():
                                "airt integrate --into <folder>"})
     has_sdk = importlib.util.find_spec("anthropic") is not None
     optional.append({"name": "api_chat", "ok": has_sdk,
-                     "detail": "airt chat (needs ANTHROPIC_API_KEY or ant auth login)" if has_sdk
+                     "detail": "airt chat (any provider: run start --builtin for the setup wizard; or ANTHROPIC_API_KEY)" if has_sdk
                      else "pip install -r requirements-api.txt"})
     return {"ok": all(c["ok"] for c in checks), "version": __version__, "checks": checks, "optional": optional}
 

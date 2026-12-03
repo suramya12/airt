@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AIRT · Chat</title>
+<style>
+:root{color-scheme:light;--ink:#192e33;--dim:#51666a;--line:#c9d5d3;--teal:#00665d;--paper:#f6f8f6;font:16px/1.5 "Inter","Segoe UI",sans-serif;color:var(--ink);background:var(--paper)}
+*{box-sizing:border-box}body{margin:0}button,input,select,textarea{font:inherit;color:inherit}button,input,select,textarea{border:1px solid var(--line);border-radius:5px;background:white;padding:.52rem .72rem}button{cursor:pointer;font-weight:600}button:hover{border-color:var(--teal)}button:disabled{opacity:.55;cursor:default}button.primary{background:var(--teal);border-color:var(--teal);color:white}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid #4eaea2;outline-offset:2px}h1,h2,h3,p{margin:0}h1{font-size:clamp(1.55rem,2.8vw,2.2rem);letter-spacing:-.04em}h2{font-size:1.15rem}h3,label{font-weight:650;font-size:.9rem}header{border-bottom:1px solid var(--line);background:white;padding:1rem clamp(1rem,4vw,4rem);display:flex;align-items:center;gap:1rem}header strong{font:700 1.3rem "IBM Plex Mono",Consolas,monospace;letter-spacing:.09em}header span{color:var(--dim);font-size:.9rem;flex:1}main{max-width:90rem;margin:auto;display:grid;grid-template-columns:minmax(0,1fr) minmax(17rem,23rem);padding:2.2rem clamp(1rem,4vw,4rem);gap:clamp(1rem,4vw,4rem)}section,aside,form,fieldset{min-width:0}aside{border-left:1px solid var(--line);padding-left:1.5rem}aside h2{margin-bottom:.9rem}label{display:block;margin:.8rem 0 .3rem}input,select,textarea{width:100%;min-width:0}textarea{resize:vertical;min-height:4.5rem}.bar{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;margin-top:.75rem}.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.5rem}.break{border-top:1px solid var(--line);margin-top:1.5rem;padding-top:1.5rem}#thread{min-height:14rem;max-height:58vh;overflow:auto;margin:1.5rem 0;padding:0 .5rem 0 0}article,details{padding:.8rem 0;border-bottom:1px solid var(--line)}article p,.note,pre{white-space:pre-wrap;overflow-wrap:anywhere}article h3{color:var(--teal);margin-bottom:.25rem}summary{cursor:pointer;font-weight:600}pre,code{font: .85rem/1.5 "IBM Plex Mono",Consolas,monospace}pre{max-height:18rem;overflow:auto}.note,.muted{color:var(--dim);font-size:.9rem}.note{margin-top:.7rem}.error{color:#9a301f}img{max-width:100%;height:auto}.empty{padding:2rem 0;color:var(--dim)}dialog{color:var(--ink);border:1px solid var(--line);border-radius:9px;background:#fff;width:min(31rem,94vw);padding:1.6rem;box-shadow:0 16px 72px #192e3328}dialog::backdrop{background:#263d4170}dialog h2{font-size:1.55rem;letter-spacing:-.03em}fieldset{padding:0;border:0;margin:.5rem 0}fieldset label:first-child{margin-top:.4rem}#budget,#runSummary{font-variant-numeric:tabular-nums}.raw{max-height:14rem;overflow:auto}button.link{background:transparent;border:0;padding:.35rem;color:var(--teal)}[hidden]{display:none!important}
+@media(max-width:740px){main{grid-template-columns:1fr;padding-top:1.4rem}aside{border-left:0;border-top:1px solid var(--line);padding:1.2rem 0 0}#thread{min-height:8rem;max-height:45vh}header{gap:.7rem}header span{overflow-wrap:anywhere}}
+</style>
+<header><strong>AIRT</strong><span id="providerTag">Local chat</span><button id="settings">Settings</button></header>
+<main>
+<section aria-labelledby="heading"><h1 id="heading">AIRT chat</h1>
+<div id="thread" role="log" aria-live="polite"><p class="empty">Ask about a finding, checklist row, or evidence ID.</p></div>
+<div id="workers" aria-live="polite" hidden></div>
+<form id="composer"><label for="question">Message</label><textarea id="question" required maxlength="32000"></textarea>
+<div class="bar"><button class="primary" id="send">Send message</button><span class="muted" id="budget"></span></div></form>
+<p id="notice" class="note" role="status"></p></section>
+<aside><h2>Session</h2><label for="historyList">Saved chats</label><select id="historyList"><option value="">New conversation</option></select>
+<label for="run">Run for a new chat</label><div class="row"><select id="run"></select><button id="newChat">New chat</button></div>
+<div class="break"><h2>Run evidence</h2><p class="note" id="runSummary">Choose a run to see its status and coverage.</p>
+<div class="bar" id="actions"><button data-op="status">Status</button><button data-op="waiting">Waiting</button><button data-op="build_report">Build report</button><button data-op="open_folder">Open report folder</button></div>
+<pre class="raw" id="panel"></pre></div></aside></main>
+<dialog id="wizard" aria-labelledby="settingsTitle"><form id="prefs"><h2 id="settingsTitle">Chat settings</h2>
+<fieldset><label for="provider">Provider</label><select id="provider"></select>
+<div id="custom"><label for="base">Base URL</label><input type="url" id="base" placeholder="https://host.example/v1"></div>
+<div id="credential"><label for="key">API key</label><input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="Enter a key or use a saved key"><p class="note" id="keyHint"></p></div>
+<div class="bar"><button type="button" id="test">Test key &amp; list models</button><button type="button" class="link" id="remove">Remove key</button></div>
+<label for="model">Model ID</label><input id="model" list="models" required autocomplete="off" placeholder="Search models or enter an ID"><datalist id="models"></datalist>
+<p class="note" id="modelInfo"></p></fieldset><p class="note" id="prefsNote" role="status"></p>
+<div class="bar"><button class="primary">Save settings</button><button id="cancel" type="button">Close</button></div></form></dialog>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const token = sessionStorage.getItem("airt-token");
+let state, chatId = "", chatRun = "", modelList = [], live = null, busy = false;
+function el(tag, text, cls) {
+  const n = document.createElement(tag);
+  if (text != null) n.textContent = text;
+  if (cls) n.className = cls;
+  return n;
+}
+async function request(path, body) {
+  const opts = {headers: {Authorization: "Bearer " + token}};
+  if (body !== undefined) Object.assign(opts, {method: "POST", body: JSON.stringify(body),
+    headers: {...opts.headers, "Content-Type": "application/json"}});
+  const r = await fetch(path, opts);
+  if (!r.ok) throw new Error((await r.json()).error || ("HTTP " + r.status));
+  return r;
+}
+async function api(path, body) { return (await request(path, body)).json(); }
+function message(id, text, error=false) {
+  $(id).textContent = text;
+  $(id).classList.toggle("error", error);
+}
+function reportError(e) { message($("wizard").open ? "prefsNote" : "notice", e.message, true); }
+function on(id, event, fn) {
+  $(id).addEventListener(event, e => { e.preventDefault(); Promise.resolve().then(() => fn(e)).catch(reportError); });
+}
+function option(id, label) { const o = el("option", label); o.value = id; return o; }
+function lock(on) {
+  busy = on;
+  for (const id of ["send","question","settings","newChat","historyList","run"]) $(id).disabled = on;
+  for (const b of $("actions").children) b.disabled = on || !chatRun;
+}
+function settingsFields() {
+  return {provider: $("provider").value, base_url: $("base").value, model: $("model").value, key: $("key").value};
+}
+function chooseProvider(model="", base="") {
+  const id = $("provider").value, p = state.presets[id];
+  $("base").value = base || p.base_url;
+  $("base").required = id === "other";
+  $("custom").hidden = id !== "other";
+  $("credential").hidden = !p.env;
+  $("key").value = ""; $("remove").hidden = !p.env || !state.keychain;
+  $("keyHint").textContent = state.keychain ? "Saved in the OS keychain." : "No OS keychain available. Set " + (p.env || "") + " before starting AIRT.";
+  $("test").textContent = p.env ? "Test key & list models" : "List models";
+  $("model").value = model;
+  modelList = []; $("models").replaceChildren(); message("prefsNote",""); message("modelInfo","");
+}
+function showSettings() {
+  $("provider").value = state.chat.provider || "openrouter";
+  chooseProvider(state.chat.model, state.chat.base_url);
+  $("wizard").showModal(); $("provider").focus();
+}
+function describeModel(m) {
+  return [m.context != null && (m.context.toLocaleString() + " context tokens"),
+    m.prompt != null && ("$" + m.prompt + " input / 1M"), m.completion != null && ("$" + m.completion + " output / 1M")].filter(Boolean).join(" · ");
+}
+async function refresh() {
+  state = await api("/state");
+  $("providerTag").textContent = state.chat.model ? state.presets[state.chat.provider].label + " / " + state.chat.model : "Local chat";
+  $("provider").replaceChildren(...Object.entries(state.presets).map(([id,p]) => option(id,p.label)));
+  const selected = $("run").value;
+  $("run").replaceChildren(option("", "General chat"), ...state.runs.map(r => option(r,r)));
+  $("run").value = selected;
+  $("historyList").replaceChildren(option("","New conversation"), ...state.chats.map(c =>
+    option(c.id,(c.run_id || "General chat") + " · " + new Date(c.created).toLocaleString())));
+  $("historyList").value = chatId;
+}
+function article(speaker, text) {
+  const a = el("article"); a.append(el("h3",speaker),el("p",text)); $("thread").append(a);
+  return a.lastChild;
+}
+async function screenshot(parent, id) {
+  const r = await request("/evidence/"+chatId+"/"+encodeURIComponent(id));
+  const img = el("img"); img.alt = "Evidence " + id;
+  const url = URL.createObjectURL(await r.blob());
+  img.onload = img.onerror = () => URL.revokeObjectURL(url);
+  img.src = url; parent.append(img);
+}
+function display(e) {
+  $("thread").querySelector(".empty")?.remove();
+  if (e.type === "delta") {
+    if (!live) live = article("AIRT","");
+    live.append(document.createTextNode(e.text));
+  } else if (e.type === "assistant") {
+    if (live) live.textContent = e.text; else article("AIRT",e.text);
+    live = null;
+  } else if (e.type === "user") article("You",e.text);
+  else if (e.type === "tool") {
+    const d = el("details"); d.append(el("summary", e.name + (e.result.error ? " · " + e.result.error : " · result")));
+    d.append(el("pre",JSON.stringify({arguments:e.args, result:e.result},null,2)));
+    $("thread").append(d);
+    if (e.result.kind === "png" && e.result.evidence_id) screenshot($("thread"),e.result.evidence_id).catch(reportError);
+  } else if (e.type === "workers") showWorkers(e.workers);
+  else if (e.text) $("thread").append(el("p",e.text,e.type === "error" ? "note error" : "note"));
+  if (e.manual) {
+    const m = el("div",null,"bar"), copy = el("button","Copy command");
+    copy.onclick = () => navigator.clipboard.writeText(e.manual).catch(reportError);
+    m.append(el("p","Run this yourself: "+e.manual),copy); $("thread").append(m);
+  }
+  $("thread").scrollTop = $("thread").scrollHeight;
+}
+function budget(records) {
+  const all = records.filter(r => r.usage).map(r => r.usage);
+  if (!all.length) { $("budget").textContent = ""; return; }
+  const total = k => all.every(u => u[k] != null) ? all.reduce((a,u) => a + u[k], 0) : null;
+  const tokens = total("total_tokens"), cost = total("cost");
+  $("budget").textContent = [tokens == null ? "Token usage unavailable" : tokens.toLocaleString()+" tokens",
+    cost == null ? "" : "$"+cost.toFixed(5)].filter(Boolean).join(" · ");
+}
+function showWorkers(list) {
+  const box = $("workers"); box.replaceChildren(); box.hidden = !list?.length;
+  for (const w of list || []) box.append(el("p", "Worker " + w.classes.join(", ") + " · " + w.state + " · " + w.steps + " steps · " +
+    (w.last_tool || "no tool yet") + " · " + (w.tokens == null ? "usage unavailable" : w.tokens.toLocaleString() + " tokens" +
+    (w.cost == null ? "" : " · $" + w.cost.toFixed(5))), "muted"));
+}
+async function runSpend() {
+  showWorkers(); if (!chatId) return;
+  const s = await api("/spend/" + chatId); showWorkers(s.workers);
+  const r = s.spend; if (!r) return;
+  const cap = (v, f) => v == null ? "" : " of " + f(v);
+  const line = "Run: " + (r.tokens == null ? "tokens unavailable" : r.tokens.toLocaleString() + cap(r.max_tokens_per_run, v => Number(v).toLocaleString()) + " tokens") +
+    " · " + (r.usd == null ? "cost unavailable" : "$" + r.usd.toFixed(5) + cap(r.max_usd_per_run, v => "$" + v));
+  $("budget").textContent = [$("budget").textContent, line].filter(Boolean).join(" · ");
+}
+async function panel(action) { return api("/panel",{id:chatId,action}); }
+async function summary() {
+  $("panel").textContent = "";
+  if (!chatRun) { message("runSummary","Choose a run to see its status and coverage."); return; }
+  const [s,c,f] = await Promise.all(["status","coverage_status","list_findings"].map(panel));
+  message("runSummary", chatRun+"\n"+s.run_status+" · "+s.rows_tested+"/"+s.rows_total+" rows tested · "+
+    s.rows_accounted+" accounted\nCoverage "+(c.complete ? "complete" : "incomplete")+" · "+
+    (c.cells?.by_status?.open || 0)+" open of "+(c.cells?.total || 0)+" cells\n"+
+    (Object.entries(f.counts_by_status || {}).map(([k,v]) => v+" "+k).join(", ") || "0 findings"));
+}
+async function selectChat(id) {
+  chatId = id; live = null; $("thread").replaceChildren(); $("historyList").value = id;
+  const records = id ? await api("/sessions/"+id) : [];
+  chatRun = records[0]?.run_id || "";
+  for (const r of records) for (const e of r.events || []) display(e);
+  if (!$("thread").children.length) $("thread").append(el("p","Ask about a finding, checklist row, or evidence ID.","empty"));
+  budget(records); await runSpend(); await summary(); lock(busy);
+}
+async function createChat() {
+  const c = await api("/sessions",{run_id:$("run").value}); await refresh(); await selectChat(c.id);
+}
+on("settings","click",showSettings);
+on("cancel","click",() => $("wizard").close());
+$("wizard").addEventListener("close",() => { $("key").value = ""; });
+on("provider","change",() => chooseProvider());
+on("model","input",() => { const m=modelList.find(x => x.id === $("model").value); message("modelInfo",m ? describeModel(m) : ""); });
+on("test","click",async () => {
+  $("test").disabled=true; message("prefsNote","Loading models…");
+  try {
+    const res=await api("/models",settingsFields()); modelList=res.models;
+    $("models").replaceChildren(...modelList.map(m => option(m.id, describeModel(m) || m.id)));
+    message("prefsNote",modelList.length+" models listed. Enter a model ID to select it."); $("model").focus();
+  } finally { $("test").disabled=false; }
+});
+on("remove","click",async () => { const res=await api("/remove-key",{provider:$("provider").value}); $("key").value=""; message("prefsNote",res.message); });
+on("prefs","submit",async () => {
+  await api("/settings",settingsFields()); $("key").value=""; $("wizard").close(); await refresh(); $("question").focus();
+});
+on("newChat","click",createChat);
+on("historyList","change",() => selectChat($("historyList").value));
+for (const b of $("actions").children) b.onclick=async () => {
+  try { $("panel").textContent=JSON.stringify(await panel(b.dataset.op),null,2); } catch(e) { reportError(e); }
+};
+on("composer","submit",async () => {
+  if (busy) return;
+  if (!state.chat.model) { showSettings(); return; }
+  const text=$("question").value.trim(); if (!text) return;
+  lock(true); live=null; message("notice","Contacting "+state.presets[state.chat.provider].label+"…");
+  try {
+    if (!chatId) await createChat();
+    const r=await request("/chat",{id:chatId,text});
+    $("question").value="";
+    const reader=r.body.pipeThrough(new TextDecoderStream()).getReader();
+    let tail="";
+    for (;;) {
+      const {value,done}=await reader.read(); if (done) break;
+      const lines=(tail+value).split("\n"); tail=lines.pop();
+      for (const line of lines) if (line) display(JSON.parse(line));
+    }
+    if (tail.trim()) display(JSON.parse(tail));
+    budget(await api("/sessions/"+chatId)); await runSpend(); await summary(); message("notice","");
+  } finally { live=null; lock(false); $("question").focus(); }
+});
+refresh().then(async () => { await selectChat(""); if (!state.chat.model) showSettings(); }).catch(reportError);
+</script>
+</html>
