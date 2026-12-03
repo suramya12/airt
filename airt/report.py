@@ -15,7 +15,7 @@ import re
 import uuid
 from pathlib import Path
 
-from . import __version__, auditlog, coverage as coverage_engine, findings
+from . import __version__, auditlog, coverage as coverage_engine, critique, findings
 from .common import OpError, data_root, now_iso
 from .evidence import checked_bytes
 from .ops import _truthy, op
@@ -53,6 +53,10 @@ SCHEMA_DOC = {
     "findings[].screenshots": "[{evidence_id, caption}] report figures (PNG evidence).",
     "findings[].likely_false_positive": "reason text from recheck_scanner_findings, or null.",
     "findings[].duplicate_of": "id of the finding this one repeats, or null.",
+    "findings[].chained_from": "ids of the findings this one builds on (escalation chain); chain_from / chain_to "
+                               "give [{finding_id, title}] both ways.",
+    "findings[].reviewer_checks": "[{gate, name, result PASS|FAIL, reason}] AIRT's critique gates G1-G9 for the "
+                                  "finding (model findings only); review_notes holds the reviewer's notes.",
     "findings[].cvss_score": "CVSS 3.1 base score computed from cvss_vector (or the stored score of a 4.0 "
                              "vector), or null.",
     "coverage": "Checklist rows by outcome; the parts add up to total.",
@@ -184,7 +188,7 @@ def _count(store: Store, run_id: str, type_: str) -> int:
     return store.conn.execute("SELECT COUNT(*) FROM events WHERE run_id=? AND type=?", (run_id, type_)).fetchone()[0]
 
 
-def _finding_entry(store: Store, f: dict, out_dir: Path, warnings: set) -> dict:
+def _finding_entry(store: Store, f: dict, out_dir: Path, warnings: set, checks: dict | None = None) -> dict:
     v = findings.finding_view(f)
     score, version = None, None
     if v["cvss_vector"] and str(v["cvss_vector"]).startswith("CVSS:4.0/"):
@@ -212,6 +216,7 @@ def _finding_entry(store: Store, f: dict, out_dir: Path, warnings: set) -> dict:
             "integrity_warnings": bad, "retest": f.get("retest"), "retest_note": f.get("retest_note"),
             "remediation_status": remediation_status(store, f["id"]),
             "instances": insts,
+            "reviewer_checks": list(((checks or {}).get(f["id"]) or {}).get("gates") or []),
             "cvss_score": score, "cvss_version": version,
             "cvss_severity": cvss_severity(score) if score is not None and version == "3.1" else None,
             "created_at": f["created_at"]}
@@ -234,7 +239,13 @@ def collect(store: Store, run_id: str, out_dir: Path | None = None) -> dict:
     rows = store.list_rows(run_id)
     notes = latest_annotations(store, run_id)
     warnings = set()
-    entries = [_finding_entry(store, f, out_dir, warnings) for f in findings.list_findings(store, run_id)]
+    checks = critique.evaluate_run(store, run_id, ("proposed", "validated", "confirmed"))
+    entries = [_finding_entry(store, f, out_dir, warnings, checks) for f in findings.list_findings(store, run_id)]
+    by_id = {e["finding_id"]: e for e in entries}
+    for e in entries:          # chains: what this finding builds on, and what builds on it
+        e["chain_from"] = [{"finding_id": i, "title": by_id[i]["title"]} for i in e["chained_from"] if i in by_id]
+        e["chain_to"] = [{"finding_id": o["finding_id"], "title": o["title"]} for o in entries
+                         if e["finding_id"] in o["chained_from"]]
     scanner = _events(store, run_id, SCANNER_EVENTS)
     fixture_why = []
     if any(e["live_or_fixture"] == "fixture" for e in entries):
@@ -344,6 +355,8 @@ def prepare(store: Store, d: dict, final: bool, retest_of=None) -> tuple[dict, d
             "vector_text": vec or "Not provided", "observation": e["observation"], "impact": e["impact"],
             "scenario": e["scenario"], "remediation": e["remediation"], "references": refs,
             "integrity_warnings": e["integrity_warnings"], "retest": e["retest"], "retest_note": e["retest_note"],
+            "reviewer_checks": e["reviewer_checks"], "review_notes": e["review_notes"],
+            "chain_from": e["chain_from"], "chain_to": e["chain_to"],
             "figures": figs, "instances": insts, "evidence_ids": [r["id"] for r in e["evidence"]],
             "cvss_sort": e["cvss_score"]})
     counts: dict = {}
@@ -418,6 +431,16 @@ def _md_finding(e: dict, dups: dict) -> list[str]:
         out.append(f"- Figure: {_md(s.get('caption') or s['evidence_id'])} ({s['evidence_id']})")
     if e["references"]:
         out += ["- References:"] + [f"  - {_md(r['title'])}: {_md(r['url'])}" for r in e["references"]]
+    if e["chain_from"] or e["chain_to"]:
+        out.append("- Chain: " + "; ".join(
+            [f"builds on {c['finding_id']} {_md(c['title'])}" for c in e["chain_from"]]
+            + [f"leads to {c['finding_id']} {_md(c['title'])}" for c in e["chain_to"]]))
+    if e["reviewer_checks"]:
+        bad = [g for g in e["reviewer_checks"] if g["result"] == "FAIL"]
+        out.append(f"- Reviewer checks: {len(e['reviewer_checks']) - len(bad)}/{len(e['reviewer_checks'])} passed")
+        out += [f"  - {g['gate']} FAIL: {_md(g['reason'])}" for g in bad]
+    for n in e["review_notes"]:
+        out.append(f"- Review note ({_md(n.get('author'))}): {_md(n.get('text'))}")
     if e["triage_note"]:
         out.append(f"- Triage note: {_md(e['triage_note'])}")
     if e["reviewer"]:

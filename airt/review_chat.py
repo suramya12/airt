@@ -7,7 +7,7 @@ from contextlib import closing, contextmanager
 
 from . import bridge, ops, redact, review_skills
 from .common import OpError, data_root, load_config, now_iso
-from .providers.client import Provider, number
+from .providers.client import Provider, number, rate_limited
 from .store import Store
 
 RUN_ID = re.compile(r"RUN-[A-Za-z0-9-]{1,80}\Z")
@@ -32,6 +32,40 @@ def evidence_record(run_id, evidence_id):
 def tool_specs():
     """Same model-visible op set as the MCP/stdio path (Claude Code, Codex). human_only ops are never listed."""
     return bridge.tool_specs()
+
+
+# What the reviewer conversation may call: reads, the critique, report-field edits and an escalation lead.
+# It has no validate_finding, triage_finding, review_finding, send_request or record_coverage.
+REVIEWER_TOOLS = ("authz_status", "coverage_status", "critique_findings", "get_evidence", "get_row", "list_findings",
+                  "list_retests", "lookup_reference", "propose_finding", "proxy_traffic", "read_skill", "session_list",
+                  "status", "update_finding", "verify_evidence", "waiting", "worker_traces")
+
+
+def reviewer_specs():
+    allowed = set(REVIEWER_TOOLS) & set(ops.model_callable_ops())
+    return [s for s in tool_specs() if s["name"] in allowed]
+
+
+def model_config(config, entry):
+    """Chat settings for a model entry of `reviewer_model` / `fallback_models`: a model id on the same provider,
+    or {provider, model, base_url} for another saved provider. None when the entry is unusable."""
+    if isinstance(entry, str) and entry.strip():
+        return {**config, "model": entry.strip()}
+    if isinstance(entry, dict) and str(entry.get("model") or "").strip():
+        prov = str(entry.get("provider") or config.get("provider") or "")
+        base = entry.get("base_url") or (config.get("base_url", "") if prov == config.get("provider") else "")
+        return {"provider": prov, "base_url": base, "model": str(entry["model"]).strip()}
+    return None
+
+
+def fallback_configs(config):
+    raw = config.get("fallback_models") or []
+    raw = [raw] if isinstance(raw, (str, dict)) else list(raw) if isinstance(raw, (list, tuple)) else []
+    return [c for c in (model_config(config, e) for e in raw[:5]) if c]
+
+
+def model_label(config):
+    return f"{config.get('provider', '?')}/{config.get('model', '?')}"
 
 
 def review_op(run_id, name, args):
@@ -70,15 +104,16 @@ def chat_path(chat_id):
     return path
 
 
-def new_chat(run_id="", parent="", classes=None):
-    """A new transcript. A worker's transcript carries `parent` (the coordinator chat) and its owned classes."""
+def new_chat(run_id="", parent="", classes=None, role=None):
+    """A new transcript. A worker transcript carries `parent` (the coordinator chat) and its owned classes;
+    the reviewer transcript carries role "reviewer"."""
     if run_id and (not isinstance(run_id, str) or not RUN_ID.fullmatch(run_id) or run_id not in runs()):
         raise OpError("Select an existing run.", "bad_input")
     chat_id = uuid.uuid4().hex
     head = {"type": "session", "id": chat_id, "run_id": run_id, "created": now_iso()}
     if parent:
         chat_path(parent)
-        head.update(parent=parent, worker={"classes": list(classes or [])})
+        head.update(parent=parent, worker={"classes": list(classes or []), **({"role": role} if role else {})})
     with (chat_dir() / (chat_id + ".jsonl")).open("x", encoding="utf-8") as f:
         f.write(json.dumps(head) + "\n")
     return chat_id
@@ -249,7 +284,7 @@ def _foreign_classes(args, owned):
     return sorted(named - set(owned) - {""})
 
 
-def _tool_result(call, run_id, owned=None):
+def _tool_result(call, run_id, owned=None, role=None):
     try:
         args = json.loads(call["arguments"])
         if not isinstance(args, dict):
@@ -258,6 +293,16 @@ def _tool_result(call, run_id, owned=None):
         args, ok, result = {}, False, {"error": "Tool arguments must be a JSON object.", "code": "bad_arguments"}
     else:
         try:
+            if role == "reviewer":
+                if call["name"] not in REVIEWER_TOOLS:
+                    raise OpError(f"Refused: the reviewer cannot use {call['name']}. It reads, runs critique_findings "
+                                  "and writes review notes; it cannot validate, confirm, send requests or close "
+                                  "coverage.", "not_reviewer_tool")
+                if call["name"] == "propose_finding" and not args.get("chained_from"):
+                    raise OpError("Refused: the reviewer may only record an escalation lead, which needs "
+                                  "chained_from (the finding ids it builds on).", "reviewer_restricted")
+                if call["name"] == "update_finding":
+                    args = {**args, "review_author": "reviewer"}
             foreign = _foreign_classes(args, owned) if owned is not None and call["name"] == "record_coverage" else []
             if foreign:
                 # A worker may only close cells of its own classes; refused before the op runs.
@@ -288,10 +333,15 @@ def _turn(chat_id, text, emit, streaming, worker=None):
     config = load_config().get("chat") or {}
     if not config.get("model"):
         raise OpError("Choose a provider and model in Settings.", "setup_required")
-    provider = Provider(config)
+    reviewer = bool(worker and worker.get("role") == "reviewer")
+    worker_mode = bool(worker) and not reviewer
+    first_config = (model_config(config, config.get("reviewer_model")) or config) if reviewer else config
+    chain = [first_config, *fallback_configs(config)]       # models to try, in order, on a rate limit
+    providers = {0: Provider(first_config)}
+    current = 0
     records = transcript(chat_id)
     run_id = records[0]["run_id"]
-    owned = list(worker["classes"]) if worker else None
+    owned = list(worker["classes"]) if worker_mode else None
     from .chat import gate, system_prompt
     system = (system_prompt().replace("`/airt authorize_active --run-id <RUN>`",
                                       "`.\airt.ps1 authorize_active --run-id <RUN>` in their own terminal")
@@ -301,6 +351,13 @@ def _turn(chat_id, text, emit, streaming, worker=None):
     manual = f".\airt.ps1 authorize_active --run-id {run_id}" if run_id else ""
     if manual:
         system += f"\nThe command the analyst runs themselves to approve this run is {manual}."
+    if reviewer:
+        system += ("\n\nYou are the reviewer of this run. The parallel workers have finished. Run critique_findings. "
+                   "For every finding with a FAIL, read it (list_findings, get_evidence) and write one review_note "
+                   "with update_finding that names what is weak and the single action that fixes it; fix report "
+                   "fields yourself when the evidence is there. You cannot validate, confirm, triage, send requests "
+                   "or close coverage. propose_finding is only for recording an escalation lead and needs "
+                   "chained_from. Finish with a two-line summary.")
     if owned is not None:
         system += (f"\n\nYou are one of several parallel workers on this run. You own only these classes: "
                    f"{', '.join(owned)}; record_coverage only for them. Other workers own the other classes: do not "
@@ -313,7 +370,7 @@ def _turn(chat_id, text, emit, streaming, worker=None):
                    "owns which class, or approvals. Read worker_traces before choosing your next test. You may use a "
                    "lead to test your own classes, and you may propose findings that chain issues (propose_finding "
                    "with all the evidence IDs).")
-    specs = tool_specs()
+    specs = reviewer_specs() if reviewer else tool_specs()
     history = [m for r in records for m in r.get("messages", [])]
     connected = True
 
@@ -346,10 +403,15 @@ def _turn(chat_id, text, emit, streaming, worker=None):
         if stop:
             record({"events": [{"type": "system", "text": stop}]})
             return "budget"
-        if worker:
+        if worker_mode:
             why = chat_workers.worker_stop(run_id, owned, worker)
             if why:
                 record({"events": [{"type": "system", "text": f"Worker finished: {why}."}]})
+                return why
+        if reviewer:
+            why = chat_workers.reviewer_stop(run_id, worker)
+            if why:
+                record({"events": [{"type": "system", "text": f"Reviewer stopped: {why}."}]})
                 return why
         pending = ""
 
@@ -361,14 +423,35 @@ def _turn(chat_id, text, emit, streaming, worker=None):
 
         turn_id = uuid.uuid4().hex
         record({"begin": turn_id})
-        try:
-            message, usage = provider.reply(system, history, specs, on_text if streaming else None)
-        except OpError as exc:
-            # A broken response can still have incurred usage. A configured cap must fail closed.
-            known = {"total_tokens": 0, "cost": 0} if exc.code == "missing_key" else {}
-            _append(chat_id, {"end": turn_id, "usage": known, "events": [
-                {"type": "system", "text": "Provider request failed."}]})
-            raise
+        while True:
+            try:
+                message, usage = providers[current].reply(system, history, specs, on_text if streaming else None)
+                break
+            except OpError as exc:
+                nxt = None
+                if rate_limited(exc):
+                    for j in range(current + 1, len(chain)):        # the next model that can be set up
+                        try:
+                            providers[j] = providers.get(j) or Provider(chain[j])
+                        except OpError:
+                            continue
+                        nxt = j
+                        break
+                if nxt is not None:
+                    # A rate-limited request was refused before any model work: it cost nothing. The switch lasts
+                    # for the rest of this turn; every model's usage lands in this transcript, so caps count them all.
+                    note = (f"Rate limited by {model_label(chain[current])}; switching to "
+                            f"{model_label(chain[nxt])} for this turn.")
+                    record({"end": turn_id, "usage": {"total_tokens": 0, "cost": 0},
+                            "model": model_label(chain[current]), "events": [{"type": "system", "text": note}]})
+                    current, turn_id = nxt, uuid.uuid4().hex
+                    record({"begin": turn_id})
+                    continue
+                # A broken response can still have incurred usage. A configured cap must fail closed.
+                known = {"total_tokens": 0, "cost": 0} if exc.code == "missing_key" else {}
+                _append(chat_id, {"end": turn_id, "usage": known, "events": [
+                    {"type": "system", "text": "Provider request failed."}]})
+                raise
         if pending:
             publish({"type": "delta", "text": redact.scrub(pending)})
         messages, events = [message], []
@@ -377,14 +460,17 @@ def _turn(chat_id, text, emit, streaming, worker=None):
             if manual and manual in message["content"]:
                 events.append({"type": "manual", "manual": manual})
         for call in message["calls"]:
-            result, card = _tool_result(call, run_id, owned)
+            result, card = _tool_result(call, run_id, owned, "reviewer" if reviewer else None)
             messages.append(result)
             events.append(card)
         record({"end": turn_id, "ts": now_iso(), "messages": messages, "events": events, "usage": {
-            "total_tokens": number(usage.get("total_tokens")), "cost": number(usage.get("cost"))}})
+            "total_tokens": number(usage.get("total_tokens")), "cost": number(usage.get("cost"))},
+            "model": model_label(chain[current])})
         if message["calls"]:
             continue
-        if worker:
+        if reviewer:
+            return "end"                       # one pass: the reviewer is done when it stops calling tools
+        if worker_mode:
             # A worker is done when its own classes have no open cells; otherwise send it back, within the same
             # no-progress limits as the coordinator.
             why = chat_workers.worker_stop(run_id, owned, worker)
@@ -409,6 +495,9 @@ def _turn(chat_id, text, emit, streaming, worker=None):
             if ran:
                 rounds += 1
                 summary = ran["summary"] + " "
+                rev = chat_workers.run_reviewer(chat_id, run_id, config, record, lambda: not connected)
+                if rev:
+                    summary += rev["summary"] + " "
                 d = gate()
                 if not d or not d.get("block"):
                     record({"events": [{"type": "system", "text": ran["summary"]}]})

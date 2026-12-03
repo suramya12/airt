@@ -142,7 +142,8 @@ def test_record_coverage_rules(workspace):
     run_id = go(ws)
     crawl(run_id, url=ws.target + "/page?content=c")
     sid = surface_id(ws, run_id, "/search")
-    ev = send(run_id, ws.target + "/search?q=hello", test_class="sqli", test_param="q")["evidence_id"]
+    fams = [f["id"] for f in coverage.class_families("sqli")][:coverage.min_families("sqli")]
+    ev = send(run_id, ws.target + "/search?q=hello", test_class="sqli", test_param="q", test_family=fams[0])["evidence_id"]
     other = send(run_id, ws.target + "/item?id=1")["evidence_id"]
 
     def cell(**kw):
@@ -156,6 +157,10 @@ def test_record_coverage_rules(workspace):
     assert code(lambda: rec(cell(status="vulnerable", evidence_ids=[ev]))) == "bad_coverage"        # no finding
     assert code(lambda: rec(cell(status="not_applicable", note="no"))) == "bad_coverage"             # short note
     assert code(lambda: rec(cell(status="blocked", note="it just failed somehow"))) == "bad_coverage"
+    if len(fams) > 1:                                          # one family is not enough (P10 depth floor)
+        assert code(lambda: rec(cell(status="tested_clean", evidence_ids=[ev]))) == "depth_not_met"
+    for fam in fams[1:]:
+        ev = send(run_id, ws.target + "/search?q=hello", test_class="sqli", test_param="q", test_family=fam)["evidence_id"]
     with pytest.raises(OpError) as e:                                                    # names the bad index
         rec(cell(status="tested_clean", evidence_ids=[ev]), cell(status="tested_clean", evidence_ids=[other]))
     assert "cells[1]" in str(e.value)

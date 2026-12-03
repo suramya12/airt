@@ -5,7 +5,7 @@ import zipfile
 
 import pytest
 
-from airt import bridge, ops, retest
+from airt import bridge, coverage, ops, retest
 from airt.common import OpError
 from airt.store import Store
 from airt.trust.provider import TrustProvider
@@ -295,7 +295,8 @@ def test_compare_runs_matches_templated_paths_and_refuses_other_clients(workspac
     for method, path in (("GET", "/profile/12"), ("GET", "/gone"), ("GET", "/both"),
                          ("GET", "/user/3f2b8c1e-1111-4222-8333-444455556666")):
         ops.call("add_surface", {"run_id": run_a, "method": method, "path": path})
-    tested = send(run_a, ws.target + "/search?q=hello", test_class="sqli", test_param="q")
+    for fam in [f["id"] for f in coverage.class_families("sqli")][:coverage.min_families("sqli")]:     # depth floor
+        tested = send(run_a, ws.target + "/search?q=hello", test_class="sqli", test_param="q", test_family=fam)
     sid = row(ws, "SELECT id FROM surface WHERE run_id=? AND path_template='/search'", run_a)[0]["id"]
     ops.call("record_coverage", {"run_id": run_a, "cells": [
         {"surface_id": sid, "param": "q", "vuln_class": "sqli", "status": "tested_clean",

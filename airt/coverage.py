@@ -45,12 +45,102 @@ def rules() -> dict:
     return yaml.safe_load((CATALOG / "coverage-rules.yaml").read_text(encoding="utf-8")) or {}
 
 
+# Classes AIRT itself creates cells for (workflows, access matrix). They are added when the rules file lacks them,
+# so these ops work with any rules file.
+BUILTIN_CLASSES = {
+    "business_logic": {
+        "families": [{"id": "step_skip", "name": "Step skipping"}, {"id": "step_reorder", "name": "Step reordering"},
+                     {"id": "replay", "name": "Replay"}, {"id": "parallel", "name": "Parallel requests (race)"},
+                     {"id": "parameter_tamper", "name": "Parameter tampering (price, quantity, currency, negative)"},
+                     {"id": "identity_swap", "name": "Identity swap"}, {"id": "state_rollback", "name": "State rollback"},
+                     {"id": "time_shift", "name": "Time shift"}],
+        "min_families": 4},
+    "access_control_matrix": {"families": [], "min_families": 0},
+}
+
+
+def _fam_list(raw) -> list[dict]:
+    out = []
+    for f in raw or []:
+        if isinstance(f, str):
+            f = {"id": f}
+        if isinstance(f, dict) and str(f.get("id") or "").strip():
+            fid = str(f["id"]).strip()
+            out.append({"id": fid, "name": str(f.get("name") or fid.replace("_", " "))})
+    return out
+
+
+def class_entries() -> dict[str, dict]:
+    """vuln class -> {families: [{id, name}], min_families}. The rules file lists classes as plain names or as
+    entries with `families` and `min_families` (a list of objects, or a mapping name -> object); a top-level
+    `families:` / `min_families:` mapping keyed by class is read too. A class without families has no depth floor."""
+    R, raw, out = rules(), rules().get("classes") or [], {}
+    pairs = []
+    if isinstance(raw, dict):
+        pairs = [(str(k), v if isinstance(v, dict) else {}) for k, v in raw.items()]
+    else:
+        for item in raw:
+            if isinstance(item, dict):
+                name = item.get("id") or item.get("class") or item.get("name")
+                if name is None and len(item) == 1:
+                    name, item = next(iter(item.items()))
+                    item = item if isinstance(item, dict) else {}
+                if name:
+                    pairs.append((str(name), item))
+            elif item:
+                pairs.append((str(item), {}))
+    top_f, top_m = R.get("families") or {}, R.get("min_families") or {}
+    for name, e in pairs:
+        fams = _fam_list(e.get("families") if e.get("families") is not None else
+                         (top_f.get(name) if isinstance(top_f, dict) else None))
+        mf = e.get("min_families", top_m.get(name) if isinstance(top_m, dict) else None)
+        try:
+            mf = int(mf) if mf is not None else (3 if fams else 1)
+        except (TypeError, ValueError):
+            mf = 3 if fams else 1
+        out[name] = {"families": fams, "min_families": max(0, min(mf, len(fams))) if fams else 0}
+    for name, e in BUILTIN_CLASSES.items():
+        out.setdefault(name, {"families": list(e["families"]), "min_families": e["min_families"]})
+    return out
+
+
 def class_order() -> list[str]:
-    return list(rules().get("classes") or [])
+    return list(class_entries())
+
+
+def class_families(vuln_class: str) -> list[dict]:
+    return list((class_entries().get(vuln_class) or {}).get("families") or [])
+
+
+def min_families(vuln_class: str) -> int:
+    return int((class_entries().get(vuln_class) or {}).get("min_families") or 0)
+
+
+def check_family(vuln_class, family) -> str | None:
+    """The validated family id, or None when no family was given. OpError(bad_input) for an unknown one."""
+    if family in (None, ""):
+        return None
+    fam, cls = str(family).strip(), str(vuln_class or "").strip()
+    if not cls:
+        raise OpError("test_family needs test_class (the class whose families it names)", "bad_input")
+    ids = [f["id"] for f in class_families(cls)]
+    if fam not in ids:
+        raise OpError(f"test_family '{fam}' is not a family of {cls}; use one of {ids}" if ids else
+                      f"class {cls} has no families; leave test_family out", "bad_input")
+    return fam
 
 
 def playbook_name(vuln_class: str) -> str | None:
     return (rules().get("playbooks") or {}).get(vuln_class)
+
+
+def playbook_skill(vuln_class: str) -> str:
+    """The per-class playbook skill (.agents/skills/airt-pb-<class>): the rules' `playbooks:` entry when it names a
+    skill, else airt-pb-<class with hyphens>."""
+    named = (rules().get("playbooks") or {}).get(vuln_class)
+    if named and str(named).startswith("airt-"):
+        return str(named)
+    return "airt-pb-" + str(vuln_class).replace("_", "-")
 
 
 _UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
@@ -136,6 +226,9 @@ def cells_for(method: str, template: str, params: list[dict]) -> list[tuple[str,
             cells += [(n, c) for c in R.get("url_cells", [])]
         if low in R.get("file_names", []):
             cells += [(n, c) for c in R.get("file_cells", [])]
+        for rule in R.get("param_name_cells") or []:            # 1.1: classes by parameter name
+            if low in [str(x).lower() for x in rule.get("names") or []]:
+                cells += [(n, c) for c in rule.get("classes") or []]
     if m in R.get("state_changing_methods", []):
         cells += [("*", c) for c in R.get("state_changing_cells", [])]
     if any(p.get("type_hint") == "password" for p in params) or re.search(R.get("login_path_pattern", "$^"), template):
@@ -143,7 +236,15 @@ def cells_for(method: str, template: str, params: list[dict]) -> list[tuple[str,
     if any(p.get("type_hint") == "file" for p in params):
         cells += [("*", c) for c in R.get("file_input_cells", [])]
     cells += [("*", c) for c in R.get("every_surface_cells", [])]
-    return list(dict.fromkeys(cells))
+    for rule in R.get("path_cells") or []:                       # 1.1: classes by path pattern
+        try:
+            hit = re.search(str(rule.get("pattern") or "$^"), template)
+        except re.error:
+            hit = None
+        if hit:
+            cells += [("*", c) for c in rule.get("classes") or []]
+    known = set(class_order())
+    return [c for c in dict.fromkeys(cells) if c[1] in known]
 
 
 def ensure_cells(store: Store, run_id: str, sid: str, method: str, template: str, params: list[dict]) -> int:
@@ -238,37 +339,145 @@ def _body_params(body) -> list[dict]:
             for k, v in parse_qsl(text, keep_blank_values=True)[:60]]
 
 
+_WF_PARAM = re.compile(r"(WF\d+)\.A\d+\Z")
+
+
 def note_request(store: Store, scope, run_id: str, method: str, url: str, body, evidence_id: str,
-                 test_class: str | None = None, test_param: str | None = None) -> dict:
+                 test_class: str | None = None, test_param: str | None = None, test_family: str | None = None,
+                 session: str | None = None) -> dict:
     """Called after every send_request: the URL joins the surface; test_class/test_param attach the
-    request's evidence to that cell (the status stays open until record_coverage)."""
+    request's evidence to that cell (the status stays open until record_coverage). test_family also records
+    which payload family the request tried (the depth floor of record_coverage counts them). A business_logic
+    request whose test_param is a workflow assumption (WF1.A2) attaches to that workflow's cell."""
     params = query_params(url) + _body_params(body)
     cls = str(test_class).strip() if test_class not in (None, "") else None
     if cls and cls not in class_order():
         raise OpError(f"test_class must be one of {class_order()}", "bad_input")
+    fam = check_family(cls, test_family)
     tp = str(test_param).strip() if test_param not in (None, "") else None
-    if tp and tp != "*" and not any(p["name"] == tp for p in params):
+    wf = None
+    if cls == "business_logic" and tp and _WF_PARAM.fullmatch(tp):
+        wf = store.conn.execute("SELECT surface_id FROM workflows WHERE run_id=? AND id=?",
+                                (run_id, _WF_PARAM.fullmatch(tp).group(1))).fetchone()
+    if tp and tp != "*" and not wf and not any(p["name"] == tp for p in params):
         params.append({"name": redact.scrub(tp)[:80], "location": "query" if method.upper() in ("GET", "HEAD", "DELETE")
                        else "body", "type_hint": "text"})
     sid, new = register_surface(store, scope, run_id, method, url, params, "send_request",
                                 example=blank_query(url))
     out = {"surface_id": sid, "new_cells": new}
     if sid and cls:
+        cell_sid = wf["surface_id"] if wf else sid
         cell_param = tp or "*"
         with store.tx():
             store.conn.execute("INSERT OR IGNORE INTO coverage(run_id,surface_id,param,vuln_class,status,"
                                "evidence_ids,updated_at) VALUES (?,?,?,?,'open','[]',?)",
-                               (run_id, sid, cell_param, cls, now_iso()))
+                               (run_id, cell_sid, cell_param, cls, now_iso()))
             r = store.conn.execute("SELECT evidence_ids FROM coverage WHERE run_id=? AND surface_id=? AND param=? "
-                                   "AND vuln_class=?", (run_id, sid, cell_param, cls)).fetchone()
+                                   "AND vuln_class=?", (run_id, cell_sid, cell_param, cls)).fetchone()
             ev = json.loads(r["evidence_ids"] or "[]")
             if evidence_id not in ev:
                 store.conn.execute("UPDATE coverage SET evidence_ids=?, updated_at=? WHERE run_id=? AND surface_id=? "
                                    "AND param=? AND vuln_class=?",
-                                   (json.dumps(ev + [evidence_id]), now_iso(), run_id, sid, cell_param, cls))
-        out["cell"] = {"param": cell_param, "vuln_class": cls, "status": "open",
+                                   (json.dumps(ev + [evidence_id]), now_iso(), run_id, cell_sid, cell_param, cls))
+            if fam:
+                store.conn.execute(
+                    "INSERT OR IGNORE INTO coverage_attempts(run_id,surface_id,param,vuln_class,family,evidence_id,"
+                    "session,source,ts) VALUES (?,?,?,?,?,?,?,'send_request',?)",
+                    (run_id, cell_sid, cell_param, cls, fam, evidence_id, session or None, now_iso()))
+        out["cell"] = {"param": cell_param, "vuln_class": cls, "status": "open", "surface_id": cell_sid,
                        "note": "evidence attached; call record_coverage to close the cell"}
+        if fam:
+            out["cell"]["family"] = fam
+            d = depth_state(store, run_id, cell_sid, cell_param, cls)
+            out["cell"]["depth"] = {"min_families": d["min"], "tried": d["tried"], "missing": d["missing"]}
     return out
+
+
+# ------------------------------------------------------------------ depth floors
+def tool_families(tool: str, vuln_class: str) -> list[str]:
+    """Family ids a toolbelt tool covers for a class, as its catalog entry declares them (`families:` is a list
+    applied to each of the tool's `classes`, or a mapping class -> list)."""
+    try:
+        from . import toolbelt
+        entry = toolbelt.catalog().get(str(tool).strip().lower()) or {}
+    except Exception:
+        return []
+    fams = entry.get("families")
+    if isinstance(fams, dict):
+        fams = fams.get(vuln_class)
+    elif entry.get("classes") and vuln_class not in entry["classes"]:
+        fams = None
+    own = {f["id"] for f in class_families(vuln_class)}
+    return [str(f) for f in (fams or []) if str(f) in own]
+
+
+def _shell_tool(store: Store, evidence_id: str) -> str | None:
+    from . import evidence as evidence_store
+    r = store.conn.execute("SELECT path,kind,adapter FROM evidence WHERE id=?", (evidence_id,)).fetchone()
+    if not r or r["kind"] != "json" or r["adapter"] != "run_shell":
+        return None
+    try:
+        doc = evidence_store.read_json(store.data_root, r["path"])
+    except (OSError, ValueError):
+        return None
+    return ((doc.get("observation") or {}).get("toolbelt") or {}).get("tool")
+
+
+def record_tool_attempts(store: Store, run_id: str, tool: str, urls, evidence_id: str) -> int:
+    """An imported tool run (import_tool_output): every surface its URLs match gets the families the tool's
+    catalog entry declares, for each class of the tool. Counts for all parameters of that surface."""
+    n = 0
+    try:
+        from . import toolbelt
+        entry = toolbelt.catalog().get(tool) or {}
+    except Exception:
+        return 0
+    for cls in entry.get("classes") or []:
+        fams = tool_families(tool, cls)
+        for u in urls if fams else ():
+            try:
+                tmpl = path_template(urlsplit(u).path)
+            except ValueError:
+                continue
+            for srf in store.conn.execute("SELECT id FROM surface WHERE run_id=? AND path_template=?", (run_id, tmpl)).fetchall():
+                for f in fams:
+                    n += store.conn.execute(
+                        "INSERT OR IGNORE INTO coverage_attempts(run_id,surface_id,param,vuln_class,family,evidence_id,"
+                        "session,source,ts) VALUES (?,?,?,?,?,?,NULL,'tool',?)",
+                        (run_id, srf["id"], "*", cls, f, evidence_id, now_iso())).rowcount
+    return n
+
+
+def depth_state(store: Store, run_id: str, surface_id: str, param: str, vuln_class: str, evidence_ids=()) -> dict:
+    """{min, tried, missing, met, families}: the payload families requested at this surface, parameter and class.
+    Imported tool runs count for every parameter; run_shell evidence of a toolbelt tool counts as the families
+    its catalog entry declares."""
+    fams = [f["id"] for f in class_families(vuln_class)]
+    if not fams:
+        return {"families": [], "min": 0, "tried": [], "missing": [], "met": True}
+    tried = {r[0] for r in store.conn.execute(
+        "SELECT DISTINCT family FROM coverage_attempts WHERE run_id=? AND surface_id=? AND vuln_class=? "
+        "AND (param=? OR source='tool')", (run_id, surface_id, vuln_class, param))}
+    for ev in evidence_ids:
+        tool = _shell_tool(store, ev)
+        if tool:
+            tried |= set(tool_families(tool, vuln_class))
+    need = min_families(vuln_class)
+    return {"families": fams, "min": need, "tried": [f for f in fams if f in tried],
+            "missing": [f for f in fams if f not in tried], "met": len(tried & set(fams)) >= need}
+
+
+# ------------------------------------------------------------------ sessions
+def session_names(store: Store, run_id: str) -> list[str]:
+    """Names of the run's session jars (account:, manual:, captured:), never their values."""
+    from . import sessions
+    folder = store.data_root / "sessions" / run_id
+    if not folder.is_dir():
+        return []
+    try:
+        return sorted(sessions._name_from_file(p) for p in folder.glob("s_*.json"))
+    except Exception:
+        return []
 
 
 # ------------------------------------------------------------------ frontier
@@ -398,6 +607,26 @@ def class_for_cwe(cwe) -> str | None:
     return (rules().get("cwe_class") or {}).get(findings._norm_cwe(cwe))
 
 
+def tech_summary(store: Store, run_id: str) -> dict:
+    """Technologies the attack-surface reader fingerprinted (headers, cookies, script paths, meta generator) and the
+    framework skills to read for them."""
+    found: list[str] = []
+    for r in store.conn.execute("SELECT payload_json FROM events WHERE run_id=? AND type='browser.attack_surface' "
+                                "ORDER BY id", (run_id,)):
+        try:
+            for t in json.loads(r["payload_json"]).get("tech") or []:
+                if t not in found:
+                    found.append(str(t))
+        except ValueError:
+            continue
+    try:
+        from . import review_skills
+        have = set(review_skills.names())
+    except Exception:
+        have = set()
+    return {"detected": found, "suggested_skills": [f"airt-fw-{t}" for t in found if f"airt-fw-{t}" in have]}
+
+
 def _class_stats(store: Store, run_id: str) -> dict:
     by_class: dict = {}
     for r in store.conn.execute("SELECT vuln_class, status, COUNT(*) n FROM coverage WHERE run_id=? "
@@ -435,8 +664,25 @@ def status_data(store: Store, run_id: str, limit: int = 30) -> dict:
     nxt, left, surf_by_id = [], max(1, min(int(limit), 200)), {}
     q = ("SELECT c.*, s.method, s.path_template, s.example_url, s.first_seen FROM coverage c JOIN surface s "
          "ON s.run_id=c.run_id AND s.id=c.surface_id WHERE c.run_id=? AND c.status='open'")
-    for r in sorted(store.conn.execute(q, (run_id,)), key=lambda r: (r["first_seen"] or "", r["surface_id"],
-                                                                      order.get(r["vuln_class"], 99), r["param"])):
+    tried: dict = {}
+    for a in store.conn.execute("SELECT surface_id, param, vuln_class, family, source FROM coverage_attempts "
+                                "WHERE run_id=?", (run_id,)):
+        tried.setdefault((a["surface_id"], a["vuln_class"], "@tool" if a["source"] == "tool" else a["param"]),
+                         set()).add(a["family"])
+
+    def depth_of(r) -> dict:
+        fams = [f["id"] for f in class_families(r["vuln_class"])]
+        if not fams:
+            return {}
+        got = tried.get((r["surface_id"], r["vuln_class"], r["param"]), set()) |             tried.get((r["surface_id"], r["vuln_class"], "@tool"), set())
+        return {"min_families": min_families(r["vuln_class"]), "families_tried": [f for f in fams if f in got],
+                "families_missing": [f for f in fams if f not in got],
+                "depth_met": len(got & set(fams)) >= min_families(r["vuln_class"])}
+    open_rows = [(r, depth_of(r)) for r in store.conn.execute(q, (run_id,))]
+    # Cells that still lack families come first: they need testing, the others only need record_coverage.
+    for r, depth in sorted(open_rows, key=lambda x: (x[1].get("depth_met", True), x[0]["first_seen"] or "",
+                                                     x[0]["surface_id"], order.get(x[0]["vuln_class"], 99),
+                                                     x[0]["param"])):
         if left <= 0:
             break
         left -= 1
@@ -447,8 +693,8 @@ def status_data(store: Store, run_id: str, limit: int = 30) -> dict:
                                                "cells": []}
             nxt.append(g)
         g["cells"].append({"param": r["param"], "vuln_class": r["vuln_class"],
-                           "playbook": playbook_name(r["vuln_class"]),
-                           "evidence_attached": len(json.loads(r["evidence_ids"] or "[]"))})
+                           "playbook": playbook_name(r["vuln_class"]), "skill": playbook_skill(r["vuln_class"]),
+                           "evidence_attached": len(json.loads(r["evidence_ids"] or "[]")), **depth})
     stop = hard_stop(store, run, scope)
     reasons = []
     if totals["open"]:
@@ -459,15 +705,22 @@ def status_data(store: Store, run_id: str, limit: int = 30) -> dict:
         reasons.append(f"{len(mt)} checklist rows untested")
     if incomplete:
         reasons.append(f"{len(incomplete)} findings missing report fields or screenshots")
+    from . import critique
+    failing = critique.failing(store, run_id)
+    if failing:
+        reasons.append(f"{len(failing)} findings fail reviewer checks (critique_findings)")
+    attempts = store.conn.execute("SELECT COUNT(*) FROM coverage_attempts WHERE run_id=?", (run_id,)).fetchone()[0]
     return {"run_id": run_id, "run_status": run["status"], "complete": not reasons, "incomplete_because": reasons,
             "hard_stop": stop, "warnings": [w for w in [shell_warning(store, run, scope)] if w],
             "surfaces": surfaces, **provenance_summary(store.conn, run_id),
-            "cells": {"total": sum(totals.values()), "by_status": totals, "by_class": by_class},
+            "cells": {"total": sum(totals.values()), "by_status": totals, "by_class": by_class,
+                      "family_attempts": attempts},
             "frontier": fr,
             "rows": {"model_testing": len(mt), "model_testing_without_class": len(no_class),
                      "model_testing_without_class_ids": no_class[:30]},
             "findings_missing_report_fields": incomplete, "findings_unvalidated": unvalidated,
-            "findings_with_open_class_cells": open_class, "next": nxt}
+            "findings_with_open_class_cells": open_class, "findings_failing_checks": failing,
+            "tech": tech_summary(store, run_id), "next": nxt}
 
 
 @op(("run_id",), ("limit",),
@@ -543,25 +796,98 @@ def _ev_ids(c: dict, i: int) -> list[str]:
         raise OpError(f"cells[{i}]: {e}", "bad_coverage")
 
 
-def _ev_matches(store: Store, run_id: str, ev_id: str, template: str, note: str) -> dict | None:
+def _workflow_templates(store: Store, run_id: str, s) -> list[str]:
+    """Path templates of a workflow surface's steps (a workflow cell accepts evidence from any step)."""
+    if s["method"] != "WORKFLOW":
+        return []
+    w = store.conn.execute("SELECT steps FROM workflows WHERE run_id=? AND surface_id=?", (run_id, s["id"])).fetchone()
+    out = []
+    for st in json.loads((w["steps"] if w else None) or "[]"):
+        try:
+            out.append(path_template(urlsplit(str(st.get("url") or "")).path))
+        except ValueError:
+            continue
+    return out
+
+
+def _ev_matches(store: Store, run_id: str, ev_id: str, template: str, note: str, templates=()) -> dict | None:
     info = findings.evidence_request(store, ev_id)
     if not info:
         return None
+    ok = {template, *templates}
     if info["adapter"] == "send_request":
-        return info if path_template(urlsplit(info["url"]).path) == template else None
+        return info if path_template(urlsplit(info["url"]).path) in ok else None
     for u in re.findall(r"https?://[^\s'\"<>]+", note or ""):      # run_shell: the note names the tool and URL
-        if path_template(urlsplit(u).path) == template:
+        if path_template(urlsplit(u).path) in ok:
             return {"adapter": "run_shell", "method": "GET", "url": u}
     return None
 
 
+MATRIX_MAX_TEXT = 200
+
+
+def _check_matrix(store: Store, run_id: str, s, raw, status: str, bad) -> tuple[list[dict], list[str]]:
+    """access_control_matrix cells: one request per session of the run, and anonymous, each with the outcome the
+    analyst's access model expects and the one observed. tested_clean needs every pair to agree; vulnerable needs
+    at least one that does not."""
+    names = session_names(store, run_id)
+    if len(names) < 2:
+        raise bad("access_control_matrix needs at least two sessions in the run (session_list); sign in as two "
+                  "accounts first (session_from_account, request_browser_login)")
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            raise bad("matrix must be a JSON list")
+    if not isinstance(raw, list) or not raw:
+        raise bad("access_control_matrix needs matrix: [{session, expected, observed, evidence_id}] with one entry "
+                  f"for each of {['anonymous', *names]}")
+    entries, ids, seen = [], [], set()
+    for k, m in enumerate(raw):
+        if not isinstance(m, dict):
+            raise bad(f"matrix[{k}] must be an object")
+        sess = str(m.get("session") or "").strip() or "anonymous"
+        exp, obs = str(m.get("expected") or "").strip(), str(m.get("observed") or "").strip()
+        ev = str(m.get("evidence_id") or "").strip()
+        if sess != "anonymous" and sess not in names:
+            raise bad(f"matrix[{k}]: unknown session '{sess}'; the run has {names}")
+        if not exp or not obs or len(exp) > MATRIX_MAX_TEXT or len(obs) > MATRIX_MAX_TEXT:
+            raise bad(f"matrix[{k}] needs a short expected and observed outcome (for example allow/deny, 200/403)")
+        if not ev:
+            raise bad(f"matrix[{k}] needs the evidence_id of the request made as {sess}")
+        info = _ev_matches(store, run_id, ev, s["path_template"], "")
+        if not info or info.get("adapter") != "send_request":
+            raise bad(f"matrix[{k}]: evidence {ev} is not a send_request to {s['path_template']} from this run")
+        if (info.get("session") or "anonymous") != sess:
+            raise bad(f"matrix[{k}]: evidence {ev} was sent as '{info.get('session') or 'anonymous'}', not as {sess}")
+        seen.add(sess)
+        ids.append(ev)
+        entries.append({"session": sess, "expected": redact.scrub(exp), "observed": redact.scrub(obs),
+                        "evidence_id": ev, "agrees": exp.casefold() == obs.casefold()})
+    missing = [n for n in ["anonymous", *names] if n not in seen]
+    if missing:
+        raise bad(f"matrix lacks a request as {missing}; every session of the run and anonymous must be tested")
+    differs = [e for e in entries if not e["agrees"]]
+    if status == "tested_clean" and differs:
+        raise bad(f"tested_clean needs observed == expected for every session; {len(differs)} differ "
+                  f"({[e['session'] for e in differs]}): record vulnerable with a finding, or correct the matrix")
+    if status == "vulnerable" and not differs:
+        raise bad("vulnerable needs at least one session whose observed outcome differs from the expected one")
+    return entries, ids
+
+
 @op(("run_id", "cells"), (),
     "Close test cells. cells is a JSON list (max 200) of {surface_id, param ('*' for the endpoint), vuln_class, "
-    "status (tested_clean|vulnerable|not_applicable|blocked|open), evidence_ids, finding_id, note}. "
+    "status (tested_clean|vulnerable|not_applicable|blocked|open), evidence_ids, finding_id, note, matrix}. "
     "tested_clean and vulnerable need at least one evidence id from this run whose request URL path matches "
     "the surface (run_shell evidence is accepted when the note names the tool and the URL); vulnerable also "
     "needs finding_id (the affected URL is added to that finding); not_applicable needs a note of at least "
     "15 characters saying why; blocked needs a note naming the refusal (out_of_scope, budget_exhausted, ...). "
+    "tested_clean is refused with depth_not_met until requests to that surface, parameter and class (send_request "
+    "with test_family; imported toolbelt runs count as the families their catalog entry declares) cover at least "
+    "the class's min_families distinct families; the error lists the missing ones. vulnerable needs only one "
+    "proving request. For class access_control_matrix, matrix is [{session ('anonymous' or a jar name), expected, "
+    "observed, evidence_id}] with one entry for anonymous and each session of the run. "
     "Nothing is saved when one cell is rejected (bad_coverage names its index).")
 def record_coverage(run_id, cells):
     if isinstance(cells, str):
@@ -597,20 +923,36 @@ def record_coverage(run_id, cells):
             if not cell:
                 raise bad(f"no cell for surface {sid}, param '{param}', class {cls}; add_surface it first")
             ids = _ev_ids(c, i)
+            matrix = None
+            if cls == "access_control_matrix" and status in ("tested_clean", "vulnerable"):
+                matrix, mids = _check_matrix(store, run_id, s, c.get("matrix"), status, bad)
+                ids = list(dict.fromkeys(ids + mids))
             from .review import _own_evidence
             try:
                 _own_evidence(store, run_id, ids)
             except OpError as e:
                 raise bad(str(e))
-            matched = None
+            matched, depth = None, None
             if status in ("tested_clean", "vulnerable"):
+                wf_templates = _workflow_templates(store, run_id, s)
                 for ev in ids:
-                    matched = _ev_matches(store, run_id, ev, s["path_template"], note)
+                    matched = _ev_matches(store, run_id, ev, s["path_template"], note, wf_templates)
                     if matched:
                         break
                 if not matched:
                     raise bad(f"{status} needs an evidence id whose request URL path matches {s['path_template']} "
                               "(send_request evidence, or run_shell evidence with a note naming the tool and URL)")
+            if status == "tested_clean" and class_families(cls):
+                d = depth_state(store, run_id, sid, param, cls, list(dict.fromkeys(ids + json.loads(cell["evidence_ids"] or "[]"))))
+                if not d["met"]:
+                    raise OpError(
+                        f"cells[{i}]: depth_not_met: {cls} needs requests covering {d['min']} distinct payload "
+                        f"families before tested_clean ({len(d['tried'])} tried: {d['tried'] or 'none'}). Missing "
+                        f"families: {d['missing']}. Send requests with test_class={cls}, test_param and "
+                        "test_family for them (the skill " + playbook_skill(cls) + " describes each), then record "
+                        "again; if the class cannot apply here use not_applicable with a reason",
+                        "depth_not_met")
+                depth = "met"
             fid = str(c.get("finding_id") or "").strip() or None
             if status == "vulnerable":
                 f = store.conn.execute("SELECT run_id, review_status FROM findings WHERE id=?", (fid,)).fetchone() \
@@ -626,17 +968,18 @@ def record_coverage(run_id, cells):
                 if not note or not any(t in hay for t in REFUSALS):
                     raise bad("blocked needs a note naming the refusal (out_of_scope, budget_exhausted, "
                               "run_not_active, ...)")
-            plan.append((s, param, cls, status, ids, fid, redact.scrub(note)[:1000], matched))
+            plan.append((s, param, cls, status, ids, fid, redact.scrub(note)[:1000], matched, depth, matrix))
         with store.tx():
-            for s, param, cls, status, ids, fid, note, matched in plan:
+            for s, param, cls, status, ids, fid, note, matched, depth, matrix in plan:
                 old = json.loads(store.conn.execute(
                     "SELECT evidence_ids FROM coverage WHERE run_id=? AND surface_id=? AND param=? AND vuln_class=?",
                     (run_id, s["id"], param, cls)).fetchone()[0] or "[]")
                 merged = list(dict.fromkeys(old + ids))
                 store.conn.execute(
-                    "UPDATE coverage SET status=?, evidence_ids=?, finding_id=?, note=?, updated_at=? "
-                    "WHERE run_id=? AND surface_id=? AND param=? AND vuln_class=?",
-                    (status, json.dumps(merged), fid, note, now_iso(), run_id, s["id"], param, cls))
+                    "UPDATE coverage SET status=?, evidence_ids=?, finding_id=?, note=?, updated_at=?, depth=?, "
+                    "matrix_json=COALESCE(?, matrix_json) WHERE run_id=? AND surface_id=? AND param=? AND vuln_class=?",
+                    (status, json.dumps(merged), fid, note, now_iso(), depth,
+                     json.dumps(matrix) if matrix is not None else None, run_id, s["id"], param, cls))
                 if status == "vulnerable":
                     findings.add_instance(store, fid, method=(matched or {}).get("method") or s["method"],
                                           url=(matched or {}).get("url") or s["example_url"] or "",
@@ -730,14 +1073,15 @@ def _gate_text(st: dict) -> str:
             nxt.append(f"{g['method']} {g['example_url'] or g['path_template']} {c['param']}/{c['vuln_class']}")
     return (f"AIRT coverage gate: {st['cells']['by_status']['open']} open test cells, {st['frontier']['queued']} "
             f"pages not crawled, {st['rows']['model_testing']} checklist rows untested, "
-            f"{len(st['findings_missing_report_fields'])} findings missing report fields. "
+            f"{len(st['findings_missing_report_fields'])} findings missing report fields, "
+            f"{len(st['findings_failing_checks'])} findings failing reviewer checks. "
             f"Next: {'; '.join(nxt[:5]) or 'see coverage_status'}. Keep testing; call coverage_status for the "
             "full list. Stop only when coverage_status says complete or a hard stop applies.")
 
 
 def _fingerprint(st: dict) -> str:
     raw = f"{st['cells']['by_status']['open']}|{st['frontier']['queued']}|{st['rows']['model_testing']}|" \
-          f"{len(st['findings_missing_report_fields'])}|{st['cells']['by_status']['vulnerable']}"
+          f"{len(st['findings_missing_report_fields'])}|{st['cells']['by_status']['vulnerable']}|"           f"{st['cells']['family_attempts']}|{len(st['findings_failing_checks'])}"
     return hashlib.sha256(raw.encode()).hexdigest()[:16]
 
 

@@ -1,0 +1,41 @@
+---
+name: airt-pb-jwt
+description: Test playbook for JWT flaws in AIRT runs. Use for bearer tokens that start with eyJ, Authorization headers and cookies carrying three base64url segments, alg RS256 or HS256, kid, jku, x5u or jwk headers, JWKS endpoints and claims such as role, sub or tenant.
+---
+
+# JSON Web Token forgery and validation
+
+Closes: `jwt`. Tie every request to its cell: send_request with test_class, test_param (`*` when the cell has no parameter) and test_family set to one of the family ids below. Send a baseline first, keep its evidence ID as the control, and change one thing per request. 
+
+## Fingerprint
+- Tokens of three base64url segments (header begins `eyJ`) in `Authorization`, cookies or login responses. AIRT keeps cookie values hidden from you: decode only tokens that a response shows, or use the toolbelt `jwt_tool` offline modes.
+- Header `alg` RS256, ES256 or HS256; `kid`, `jku`, `x5u`, `jwk` members; a published JWKS or OIDC metadata; claims like `sub`, `role`, `admin`, `org_id`, `tenant`.
+- First decide whether the token is the trust boundary: some apps ignore the forged subject and use a session cookie.
+
+## Families
+- `alg_none` (No-signature algorithm): Header set to the none algorithm and the signature dropped; watch case variants. Shapes: `alg: none` with an empty signature; `alg: None` and `NONE`.
+- `key_confusion` (Asymmetric to symmetric): With the public key in hand, sign as HMAC using the public key bytes as secret. Shapes: HS256 token signed with the JWKS public key.
+- `kid_manipulation` (Key id sinks): The key id reaches a file path, a database lookup or an empty-key fallback. Shapes: `kid` pointing at a path that is known and empty; a quote in `kid` (error check); a very long `kid`.
+- `jku_x5u_fetch` (Remote key URL): The verifier fetches keys from a URL in the header. Needs a host in scope that serves your key set. Shapes: `jku` at an in-scope URL you control; an allowlisted host with an open redirect.
+- `jwk_embed` (Embedded key): The verifier trusts a key inside the header. Shapes: a self-signed token with your own JWK embedded.
+- `expiry_claims` (Time claims): Expiry or not-before only checked when present. Shapes: `exp` removed; `exp` moved far forward; `nbf` in the future.
+- `claim_swap` (Claim tampering): A tenant, role or subject changed while the signature is valid only if the server re-checks nothing. Shapes: `sub` of a second test account; `role` raised on a token you re-sign with a cracked secret.
+- `weak_hmac_secret` (Weak HMAC secret): Offline dictionary check on a token you hold; never against the live server. Shapes: a small common-secret list in jwt_tool offline mode.
+
+## Proof
+- A forged token accepted by an endpoint that returns another identity's data or admin-only data, shown in the response. A 200 returning only your own data is not proof.
+- Control: an unmodified valid token returns its normal data; a token with a corrupted signature returns 401 or 403.
+- Tags: CWE-347, OWASP A02:2021. Forged identity reaching other users' or admin data is critical; token accepted only for your own identity is informational; expiry not enforced is low to medium.
+
+## Traps
+- `alg: none` rejected means that flaw is patched: try the other modes. Test on the real token issuer, not a test host.
+- A weak secret found offline is a finding only if the token is accepted with it. Expired-token acceptance is a separate, lower issue.
+- Decoded token contents are not proof: the server must accept the forged token.
+
+## Chain ideas
+- Forged admin identity to privileged data (`access_control_matrix`, `account_takeover`). Tenant claim swap to cross-tenant `idor`.
+- `kid` traversal to `path_traversal` or `sqli`. `jku` host allowlist bypass via `open_redirect` or `ssrf` on the target's own domain.
+
+## Safe limits
+- Forge for your own accounts, then one cross-identity read on a test account pair. No destructive admin actions with forged tokens; no replay at scale.
+- Crack secrets offline only, on tokens you hold. Host key sets only on infrastructure you control.

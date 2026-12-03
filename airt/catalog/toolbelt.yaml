@@ -28,6 +28,8 @@
 #   abbrev        true when the parser accepts abbreviated long flags (argparse, optparse): prefixes of a
 #                 forbidden flag are refused too
 #   classes       coverage vuln_class names the tool serves
+#   families      {class: [family ids]} the technique families (see coverage-rules.yaml) that one completed
+#                 run of the tool counts as when its output is imported; {} for discovery-only tools
 #   output        what import_tool_output can read from its files
 tools:
   sqlmap:
@@ -48,6 +50,7 @@ tools:
     positional: none
     abbrev: true
     classes: [sqli]
+    families: {sqli: [error_based, boolean_blind, time_blind, union_enum]}
     forbidden: [os-shell, os-pwn, os-cmd, os-bof, file-write, file-dest, file-read, priv-esc, dump-all, dump,
                 passwords, sql-shell, sql-query, dns-domain, udf-inject, shared-lib, msf-path, tmp-path, tmp-dir,
                 reg-read, reg-add, reg-del, reg-key, reg-value, reg-data, reg-type, ignore-proxy, tor, check-tor,
@@ -68,6 +71,7 @@ tools:
     url_flags: ["-u"]
     positional: none
     classes: [info_disclosure, path_traversal]
+    families: {info_disclosure: [debug_paths, config_file_sweep], path_traversal: [relative_traversal]}
     forbidden: [x, replay-proxy, input-cmd, input-shell, config, request, request-proto, debug-log, od, scraperfile,
                 search]
   nuclei:
@@ -86,6 +90,7 @@ tools:
     file_flags: ["-l", "-list"]
     positional: none
     classes: [info_disclosure, xss_reflected, sqli, path_traversal, open_redirect, ssrf]
+    families: {info_disclosure: [debug_paths, config_file_sweep, version_banners], xss_reflected: [html_context, attribute_context], sqli: [error_based], path_traversal: [relative_traversal], open_redirect: [absolute_url]}
     output: nuclei_jsonl
     forbidden: [p, proxy, rp, replay-proxy, iserver, interactsh-server, interactsh-url, itoken, interactsh-token,
                 ut, update-templates, utc, update-templates-channel, ud, update-template-dir, up, update, pdu,
@@ -108,6 +113,7 @@ tools:
     file_flags: []
     positional: none
     classes: [info_disclosure]
+    families: {}
     output: katana_jsonl
     forbidden: [proxy, ns, no-scope, cwu, chrome-ws-url, hl, headless, sc, system-chrome, scp, system-chrome-path,
                 sb, show-browser, config, resume, up, update, cdd, chrome-data-dir, ho, headless-options, tlsi,
@@ -130,6 +136,7 @@ tools:
     positional: file_or_url
     subcommands: [scan]
     classes: [xss_reflected, xss_stored]
+    families: {xss_reflected: [html_context, attribute_context, js_string_context, url_context, sanitizer_variants], xss_stored: [stored_html]}
     forbidden: [b, blind, blind-oob, blind-oob-secret, blind-oob-wait, custom-blind-xss-payload, remote-payloads,
                 remote-wordlists, config, proxy]
   arjun:
@@ -150,6 +157,7 @@ tools:
     positional: none
     abbrev: true
     classes: [info_disclosure]
+    families: {}
     forbidden: [passive, oB]
   wafw00f:
     source: "https://github.com/EnableSecurity/wafw00f (README.md); option list from wafw00f/main.py of wafw00f 2.4.2 on PyPI"
@@ -168,6 +176,7 @@ tools:
     positional: url
     abbrev: true
     classes: [info_disclosure]
+    families: {}
     forbidden: [p, proxy]
   sslscan:
     source: "https://github.com/rbsec/sslscan (README.md option list); the Windows build is experimental and has no release binary"
@@ -182,6 +191,7 @@ tools:
     url_flags: []
     positional: host_port
     classes: [info_disclosure, auth_session]
+    families: {}
     forbidden_prefixes: ["starttls", "rdp"]
     forbidden: [rdp]
   jwt_tool:
@@ -198,7 +208,8 @@ tools:
     url_flags: []
     positional: none
     abbrev: true
-    classes: [auth_session]
+    classes: [auth_session, jwt]
+    families: {jwt: [weak_hmac_secret]}
     forbidden: [t, targeturl, r, request, M, mode, ju, jwksurl, rc, cookies, rh, headers, pd, postdata, cv,
                 canaryvalue, np, noproxy, i, insecure, rt, rate, nr, noredir, Q, query]
   commix:
@@ -216,7 +227,8 @@ tools:
     url_flags: ["-u", "--url", "--auth-url", "--second-url", "--safe-url", "--csrf-url"]
     positional: none
     abbrev: true
-    classes: [info_disclosure]
+    classes: [command_injection]
+    families: {command_injection: [separator_chaining, substitution, time_differential]}
     forbidden: [os-shell, os-cmd, file-write, file-read, file-dest, priv-esc, reg-read, reg-add, reg-del,
                 reg-key, reg-value, reg-data, reg-type, oob, oob-server, oob-token, oob-transport, oob-scheme,
                 oob-poll, oob-timeout, msf-path, tmp-path, install, update, tor, tor-port, tor-type, check-tor,

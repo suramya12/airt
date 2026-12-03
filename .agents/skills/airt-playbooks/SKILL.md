@@ -1,169 +1,155 @@
 ---
 name: airt-playbooks
-description: Step-by-step test playbooks per vulnerability class for AIRT (SQL injection, reflected and stored XSS, IDOR and broken access control, SSRF, path traversal and LFI, open redirect, CSRF, authentication and session handling, file upload, information disclosure). Use when a checklist row names one of these, when the needs text says "follow airt-playbooks", or before writing a probe with send_request.
+description: Index of AIRT test playbooks, one skill per vulnerability class (airt-pb-*) and per framework (airt-fw-*), with the class to skill map. Use when a checklist row names a class, when the needs text says "follow airt-playbooks", when a coverage cell names a playbook, or before writing a probe with send_request.
 ---
 
 # Playbooks
 
-Use with `send_request` (your own requests; add `session` to test signed in), `validate_finding`,
-`propose_finding`, and `annotate_row`. Every playbook follows the same shape:
+Each class has its own small skill. Read only the one for the cell you are working on (`read_skill`), plus the
+framework pack when `browser_attack_surface` lists a matching `tech` entry. Every class skill has the same
+sections: Fingerprint, Families, Proof, Traps, Chain ideas, Safe limits.
 
-1. Send a **baseline** request with normal input. Keep its evidence ID as the control.
-2. Send the **minimal probe**. One change at a time. Same method, headers, and session as the control.
-   Pass `--test-class <vuln_class> --test-param <name>` (the class named under **Closes** below) so
-   AIRT ties the request to its coverage cell.
-3. Compare. `match` on `send_request` already returns up to 120 characters of context either side of
-   each hit in the full stored body, so the regex needs no `.{0,60}` padding.
-4. `propose_finding` with both evidence IDs, then `validate_finding` with `expect_regex` or
-   `expect_status` that the probe meets and the control (`control_evidence_id`) does not.
-5. Figures for the report: `capture_evidence_screenshot` (request and response as text, with
-   `--highlight`) and `browser_screenshot --url <URL>` (the page), both with `--finding-id` and a caption.
-6. `record_coverage` for the cell (`tested_clean`, `vulnerable`, `not_applicable`, `blocked`), then sweep
-   the same class on every other surface in `coverage_status`. `annotate_row` closes the checklist row.
+## How to work a cell
 
-When a class has many cells, a pentest tool may close them faster than hand-written requests (sqlmap for
-sqli, dalfox for XSS, nuclei and ffuf for exposure): see `airt-toolbelt`, which says how to run it through
-`run_shell` and how to record the result. A tool hit is still a lead until the playbook's proof holds.
+1. Fingerprint the surface (`browser_attack_surface`, headers, cookies, script paths) and read the class skill.
+2. Send a **baseline** request with normal input and keep its evidence ID as the control.
+3. Work **every technique family** of the class: one change at a time, same method, headers and session as the
+   control, `send_request` with `test_class`, `test_param` and `test_family` set to the family id. `record_coverage`
+   with `tested_clean` is refused (`depth_not_met`, listing the missing families) until the class's `min_families`
+   distinct families were tried on that surface and parameter; `vulnerable` needs one proving request.
+4. Compare. `match` on `send_request` already returns up to 120 characters of context either side of each hit in
+   the full stored body, so the regex needs no `.{0,60}` padding.
+5. `propose_finding` with both evidence IDs, then `validate_finding` with `expect_regex` or `expect_status` that the
+   probe meets and the control (`control_evidence_id`) does not.
+6. Figures: `capture_evidence_screenshot` (request and response as text, with `--highlight`) and
+   `browser_screenshot --url <URL>` (the page), both with `--finding-id` and a caption.
+7. `record_coverage` for the cell, then sweep the same class on every other surface in `coverage_status`.
+   `annotate_row` closes the checklist row. Before you finish, read `critique_findings` and fix every FAIL.
 
-Rules for every class: prove with one row or one value. No data deletion, no destructive or
-state-changing payloads unless the row is about that and the manifest allows the method, no
-denial of service, no mass extraction, no brute force. Stay inside scope and the request budget.
-A refusal (`out_of_scope`, `budget_exhausted`, ...) is final.
+When a class has many cells, a pentest tool may close them faster than hand-written requests: see `airt-toolbelt`
+(a tool run counts as the families its catalog entry declares). A tool hit is still a lead until the playbook's
+proof holds. Method for severity, evidence hygiene and chains: `airt-pb-triage-and-chaining`.
+
+Rules for every class: prove with one row or one value. No data deletion, no destructive or state-changing
+payloads unless the row is about that and the manifest allows the method, no denial of service, no mass
+extraction, no brute force. Stay inside scope and the request budget. A refusal (`out_of_scope`,
+`budget_exhausted`, ...) is final.
+
+## Class to skill
+
+### Injection and input handling
+
+| Class | Skill | Families (minimum) |
+|---|---|---|
+| `sqli` | `airt-pb-sqli` | 6 (4) |
+| `nosqli` | `airt-pb-nosqli` | 6 (3) |
+| `ldap_injection` | `airt-pb-ldap-injection` | 6 (3) |
+| `command_injection` | `airt-pb-command-injection` | 6 (3) |
+| `ssti` | `airt-pb-ssti` | 7 (3) |
+| `xxe` | `airt-pb-xxe` | 8 (3) |
+| `xss_reflected` | `airt-pb-xss` | 7 (4) |
+| `xss_stored` | `airt-pb-xss` | 6 (3) |
+| `crlf_injection` | `airt-pb-crlf-injection` | 6 (3) |
+| `prototype_pollution` | `airt-pb-prototype-pollution` | 8 (3) |
+| `deserialization` | `airt-pb-deserialization` | 7 (3) |
+| `path_traversal` | `airt-pb-path-traversal` | 8 (3) |
+| `file_upload` | `airt-pb-file-upload` | 8 (4) |
+
+### Server-side reach and request handling
+
+| Class | Skill | Families (minimum) |
+|---|---|---|
+| `ssrf` | `airt-pb-ssrf` | 8 (3) |
+| `open_redirect` | `airt-pb-open-redirect` | 7 (3) |
+| `request_smuggling` | `airt-pb-request-smuggling` | 7 (3) |
+| `cache_poisoning` | `airt-pb-cache-poisoning` | 7 (3) |
+| `host_header` | `airt-pb-host-header` | 7 (3) |
+| `cors` | `airt-pb-cors` | 7 (3) |
+| `websocket` | `airt-pb-websocket` | 8 (3) |
+| `graphql` | `airt-pb-graphql` | 8 (4) |
+
+### Identity, sessions and access
+
+| Class | Skill | Families (minimum) |
+|---|---|---|
+| `auth_session` | `airt-pb-auth-session` | 8 (4) |
+| `jwt` | `airt-pb-jwt` | 8 (4) |
+| `oauth_oidc` | `airt-pb-oauth-oidc` | 8 (4) |
+| `saml` | `airt-pb-saml` | 8 (4) |
+| `mfa_bypass` | `airt-pb-mfa-bypass` | 8 (3) |
+| `password_reset` | `airt-pb-password-reset` | 8 (4) |
+| `account_takeover` | `airt-pb-account-takeover` | 7 (3) |
+| `rate_limit_bypass` | `airt-pb-rate-limit-bypass` | 8 (3) |
+| `csrf` | `airt-pb-csrf` | 8 (3) |
+| `clickjacking` | `airt-pb-clickjacking` | 4 (1) |
+| `idor` | `airt-pb-idor` | 7 (3) |
+| `access_control_matrix` | `airt-pb-access-control-matrix` | 8 (3) |
+| `mass_assignment` | `airt-pb-mass-assignment` | 8 (3) |
+
+### Logic, timing and AI features
+
+| Class | Skill | Families (minimum) |
+|---|---|---|
+| `business_logic` | `airt-pb-business-logic` | 8 (4) |
+| `race_condition` | `airt-pb-race-condition` | 7 (3) |
+| `llm_app` | `airt-pb-llm-app` | 8 (4) |
+| `info_disclosure` | `airt-pb-info-disclosure` | 8 (2) |
+
+### Method
+
+- `airt-pb-triage-and-chaining`: triage questions, severity check, evidence hygiene, chain composition, escalation pass.
+
+## Framework packs
+
+- `airt-fw-springboot`: Spring Boot: actuator, heap and env dumps, H2 console, expression evaluation.
+- `airt-fw-nextjs`: Next.js: server actions, middleware gaps, _next/data, image optimizer, ISR.
+- `airt-fw-django`: Django and DRF: permission gaps, ORM raw SQL, admin, SECRET_KEY, Channels.
+- `airt-fw-laravel`: Laravel: debug and Ignition, Telescope or Horizon, .env, signed URLs, APP_KEY.
+- `airt-fw-aspnet`: ASP.NET and IIS: ViewState, trace and elmah, WCF and ASMX, Telerik, NTLM.
+- `airt-fw-node-express`: Node, Express, NestJS: prototype pollution, trust proxy, guards, Swagger.
+- `airt-fw-wordpress`: WordPress: REST authorization, XML-RPC, plugins, debug logs and backups.
+- `airt-fw-firebase-supabase`: Firebase and Supabase: open rules, row-level security, anon key reach, storage.
+
+## Signed-in testing
+
+Requests go out anonymous unless you pass `session=<name>`. `session_from_account` signs in through AIRT's own
+browser journey and keeps the cookies in the jar `account:<alias>`; `session_list` shows names, never values.
+Test each authenticated cell as every session you hold and as anonymous, then `session_clear` (or `session_drop`)
+when a jar must start fresh. Never put a cookie value in a request header yourself.
+
+## Checklist anchors
+
+Checklist needs text names these. CWE and vector are starting points for `update_finding`; a vector moved
+out of its usual band needs a `severity_note`.
 
 ## SQL injection
 
-- **Closes**: `sqli`. **Screenshot**: the request and the response text that holds the database error (highlight the error), and the page showing it.
-- **Where**: query and form parameters, path IDs, search, sort and filter fields, JSON fields, headers the app reads.
-- **Probes**: a single quote, then a balanced pair (`'`, `''`); a boolean pair (`' AND '1'='1` vs `' AND '1'='2`);
-  a time probe of at most 3 seconds only if errors and booleans show nothing. Never `UNION` a table dump.
-- **Control**: the same request with the normal value (and with the balanced pair).
-- **Proof**: a database error text (`expect_regex` such as `SQL syntax|ORA-\d+|SQLSTATE|unterminated quoted`) that the control lacks, or
-  a stable difference between the true and false pair (status or body length). For data, prove with one value, such as the version string.
-- **Tags**: CWE-89, OWASP A03:2021 Injection. Typical vector `CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H` (9.8);
-  `PR:L` when signed in.
-- **After a login bypass** (for example `' OR 1=1--` in a sign-in form): to show the impact, send the bypass
-  request with `session=bypass`, then take `browser_screenshot --run-id <RUN> --path /account --session bypass`
-  of the page it opens, as the report's figure. Without `session` nothing is kept, so there is no figure.
-- **Do not**: `DROP`, `UPDATE`, `INSERT`, stacked queries, reading other users' rows beyond one value.
+Read `airt-pb-sqli` (class `sqli`). CWE-89, `CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:N`.
 
 ## Reflected/stored XSS
 
-- **Closes**: `xss_reflected` (parameters) and `xss_stored` (form fields that are saved). **Screenshot**: `browser_screenshot --url <URL with the payload> --finding-id <F>`; a JavaScript alert is dismissed, recorded and drawn on the PNG as a banner. Add `capture_evidence_screenshot` for the unencoded echo.
-- **Where**: parameters echoed in the page, search boxes, error pages, profile and comment fields, headers echoed back.
-- **Probes**: a harmless marker first (`airt7x1`), find where it lands (HTML body, attribute, script, URL), then one context-fitting
-  payload that cannot hurt, such as `"><svg onload=alert(1)>` or `'-alert(1)-'`. Use `match` to see the marker in context.
-- **Control**: the marker alone, and the response with the payload HTML-encoded by the app (if so, it is not vulnerable).
-- **Proof**: `expect_regex` matching the unencoded payload in an executable context. Stored: send the payload once, then fetch the
-  page that renders it with a fresh `send_request`. Use `browser_screenshot` only when you need to see execution.
-- **Tags**: CWE-79, OWASP A03:2021. Typical `CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N` (6.1); stored with login `PR:L`.
-- **Do not**: payloads that steal cookies, call out to other hosts, or persist for other users longer than needed; remove nothing you did not add.
+Read `airt-pb-xss` (class `xss_reflected`, `xss_stored`). CWE-79, `CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N`.
 
 ## IDOR / broken access control
 
-- **Closes**: `idor`. **Screenshot**: the non-owner response showing the one private field (`capture_evidence_screenshot`), and `browser_screenshot --session <jar>` of the object page.
-- **Where**: IDs in paths and parameters (`/orders/123`, `?user=`), admin or other-role routes, download links, API objects.
-- **Probes**: needs two sessions. With the owner's jar (`session_from_account`) fetch the object; then request it with the other
-  account's jar, with no session, and with a neighbouring ID. Change only the identity or the ID.
-- **Control**: the owner's own request to their own object.
-- **Proof**: the non-owner or anonymous request returns 200 and the same private data (`expect_regex` on one field such as the owner's
-  username); the control for a denied object should be 401/403/404. Prove with one object, one field.
-- **Tags**: CWE-639 and CWE-284, OWASP A01:2021 Broken Access Control. Typical `CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:N/A:N` (6.5).
-- **Do not**: enumerate IDs in bulk, change or delete another user's data, use accounts you were not given.
+Read `airt-pb-idor` (class `idor`). CWE-639, `CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:N/A:N`.
 
 ## SSRF
 
-- **Closes**: `ssrf` (url-like parameters). **Screenshot**: the response text that only the server-side fetch could have produced.
-- **Where**: parameters that take a URL, host, or file location; webhooks, image and import fetchers, PDF generators.
-- **Probes**: point the parameter at an in-scope URL you can tell apart (a known page of the target), then at `http://127.0.0.1:<port>/`
-  style loopback addresses only when the manifest scope allows it. Never target cloud metadata, other hosts, or internal ranges.
-- **Control**: the parameter with a harmless, expected value.
-- **Proof**: the response contains content that only the server-side fetch could have produced (`expect_regex` on text from the
-  fetched page), absent from the control.
-- **Tags**: CWE-918, OWASP A10:2021. Typical `CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:L/I:N/A:N` (5.8).
-- **Do not**: scan internal networks, read metadata services or credentials, or send traffic to hosts outside scope (AIRT blocks it anyway).
+Read `airt-pb-ssrf` (class `ssrf`). CWE-918, `CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:L/I:N/A:N`.
 
 ## Path traversal / LFI
 
-- **Closes**: `path_traversal` (file-like parameters). **Screenshot**: the response showing the marker line, highlighted.
-- **Where**: parameters holding file names or page names (`?file=`, `?page=`, `/download/<name>`).
-- **Probes**: one `../` step to a known harmless sibling file first, then `../../` toward a world-readable marker file that is
-  always present (for example `/etc/hostname` or `C:\Windows\win.ini`'s `[fonts]` line). Try one encoding variant (`..%2f`) if the plain form is filtered.
-- **Control**: the parameter with the normal file name.
-- **Proof**: `expect_regex` on the known marker content (`root:x:0:0` for `/etc/passwd`, `\[fonts\]` for `win.ini`) that the control lacks.
-  Read the smallest world-readable file there is, nothing else.
-- **Tags**: CWE-22 (LFI also CWE-98 for includes), OWASP A01:2021 or A03:2021. Typical `CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N` (7.5).
-- **Do not**: read credentials, keys, source or config files, or logs; do not use remote file inclusion against hosts you do not own.
+Read `airt-pb-path-traversal` (class `path_traversal`). CWE-22, `CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N`.
 
 ## Open redirect
 
-- **Closes**: `open_redirect` (url-like parameters). **Screenshot**: the response headers with the `Location` line highlighted.
-- **Where**: `next`, `url`, `redirect`, `return`, `continue` parameters on login, logout and link pages.
-- **Probes**: set the parameter to an absolute URL on an out-of-scope host and to `//host` and `/\host` forms. Do not set `follow_redirects`:
-  you only need the `Location` header, and AIRT would stop at the first out-of-scope hop anyway.
-- **Control**: the parameter with an in-app path.
-- **Proof**: `expect_status` 301/302/303/307/308 and `expect_regex` `(?i)location: *https?://(example\.invalid|//)` in the headers, absent from the control.
-- **Tags**: CWE-601, OWASP A01:2021. Typical `CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N` (6.1).
-- **Do not**: chain it into phishing pages or send anyone a link.
+Read `airt-pb-open-redirect` (class `open_redirect`). CWE-601, `CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:N/I:L/A:N`.
 
 ## CSRF
 
-- **Closes**: `csrf` (state-changing endpoints, parameter `*`). **Screenshot**: the tokenless request and its success response, and the later GET showing the changed value.
-- **Where**: state-changing requests (POST/PUT/PATCH/DELETE or GET with side effects): profile, password, e-mail, settings, transfers.
-- **Probes**: with a signed-in `session`, repeat the request without the anti-CSRF token field, with an empty token, and with
-  no `Origin`/`Referer` (you cannot set Cookie yourself; the jar does that). Pick a harmless, reversible action such as a profile display name,
-  and set it back afterwards.
-- **Control**: the request as the app's form sends it, with a valid token.
-- **Proof**: the tokenless request succeeds (same status and the changed value visible on a later GET). Also check `SameSite` of the
-  session cookie from `browser_attack_surface`: `Lax` or `Strict` lowers the severity; say so.
-- **Tags**: CWE-352, OWASP A01:2021. Typical `CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:N/I:L/A:N` (4.3).
-- **Do not**: change passwords or e-mail addresses, transfer anything, delete anything, or leave the changed value in place.
+Read `airt-pb-csrf` (class `csrf`). CWE-352, `CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:N/I:H/A:N`.
 
 ## Authentication & session
 
-- **Closes**: `auth_session` (sign-in, session and account endpoints, parameter `*`). **Screenshot**: for a bypass, `browser_screenshot --session bypass` of the page it opens; for logout, the post-logout replay with the private text highlighted.
-- **Where**: sign-in, sign-out, session cookie flags, idle and absolute timeouts, session after logout and after sign-in.
-- **Probes**:
-  - *Fixation*: AIRT hides cookie values from you, so you cannot compare identifiers before and after sign-in. Record the
-    cookie name and flags before (`browser_attack_surface`) and after (`session_from_account`, `session_list`), mark the row
-    `inconclusive`, and ask the analyst to compare the identifiers in their own browser. Do not put cookie values on screen.
-  - *Logout*: with a jar, call the sign-out route, then request an authenticated page with the same jar. 200 with private data means the
-    session survived logout (`session_clear` and a new `session_from_account` afterwards).
-  - *Timeout*: the AIRT session-timeout check measures idle expiry; cite its row and evidence instead of sleeping yourself.
-  - *Cookie flags*: `Secure`, `HttpOnly`, `SameSite` from `browser_attack_surface` (values are withheld).
-- **Control**: the same request before logout, or with a fresh sign-in.
-- **Proof**: `expect_regex` for an authenticated-only page text (`Signed in as`) on the post-logout replay; flags from the `cookies` list.
-- **Tags**: CWE-384 (fixation), CWE-613 (insufficient expiry), CWE-614/1004 (cookie flags), OWASP A07:2021. Typical `CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:H/I:L/A:N` (5.3 to 6.5).
-- **Authentication bypass proof**: when a request signs you in without valid credentials (an injection in the sign-in form,
-  a default password the analyst gave you), send that request with `session=bypass` so the jar keeps the resulting
-  session, then `browser_screenshot --run-id <RUN> --path /account --session bypass` shows the signed-in page as the figure
-  (cookie values are never printed). Use `session_clear --session bypass` afterwards. Without `session`, nothing is kept.
-- **Do not**: brute-force or guess passwords or tokens, test lockout by hammering sign-in, or attack accounts you were not given.
-
-## File upload
-
-- **Closes**: `file_upload` (file inputs and upload endpoints). **Screenshot**: the response to the harmless test upload, and the page
-  or URL that serves the stored file back, highlighted where the stored name or type shows.
-- **Where**: `<input type=file>` forms, upload and import endpoints, avatar and attachment fields.
-- **Probes**: only with an upload the manifest and the analyst allow (this is a state-changing request). Upload one tiny text file
-  named `airt-probe.txt` first; then check whether the app accepts a disallowed extension or type (`airt-probe.html` with harmless text
-  content, a mismatched `Content-Type`), whether the stored name is kept, and whether the file is served back with an executable type.
-  Never upload a shell, a script that runs, an oversized file, or anything that attacks the server or other users.
-- **Control**: the allowed test file, and the same upload with no file.
-- **Proof**: the disallowed type is accepted (`expect_status` 200/201 and the stored name in the body) while the control rejects it, or
-  the served file carries `Content-Type: text/html` from a user-controlled upload (`expect_regex` on the header).
-- **Tags**: CWE-434, OWASP A04:2021 Insecure Design / A05:2021. Typical `CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:L/I:L/A:N` (5.4).
-- **Do not**: upload executables or web shells, large files, other users' data; delete or overwrite anything you did not add.
-
-## Information disclosure
-
-- **Closes**: `info_disclosure` (every surface, parameter `*`). **Screenshot**: the response text showing the stack trace, version string,
-  directory listing, internal path or secret-looking value (highlight it; do not copy secrets into notes).
-- **Where**: error pages, debug routes, verbose headers (`Server`, `X-Powered-By`), directory listings, backup and config files named in
-  the surface, comments in HTML and JS, API responses that carry more fields than the page shows.
-- **Probes**: read what the passive checks and the crawl already collected; trigger one error (an unknown path or a malformed value) to
-  see the error page; request only files and routes the surface or a referenced script names. No wordlist brute force.
-- **Control**: the normal response for the same route.
-- **Proof**: `expect_regex` for the leaked item (`at [\w.$]+\(.*:\d+\)`, `Index of /`, a version banner) that the control lacks.
-- **Tags**: CWE-200, CWE-209 (error messages), CWE-538 (files), OWASP A05:2021 Security Misconfiguration. Typical
-  `CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N` (5.3).
-- **Do not**: dump the leaked data, follow leaked credentials into other systems, or request backup files in bulk.
+Read `airt-pb-auth-session` (class `auth_session`). CWE-287, `CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:H/I:H/A:N`.

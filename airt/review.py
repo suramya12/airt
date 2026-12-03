@@ -94,6 +94,9 @@ def severity_note(given: str, score: float) -> tuple[str, str]:
                   (f" (you sent {given}); to change the severity, change the vector" if given else ""))
 
 
+_band_note = severity_note                  # update_finding has a parameter named severity_note
+
+
 # ------------------------------------------------------------------ helpers
 def _text(value, name: str, limit=MAX_TEXT, required=False) -> str:
     v = "" if value is None else str(value).strip()
@@ -175,7 +178,7 @@ def _same_cwe_parent(store: Store, run_id: str, cwe: str):
 
 @op(("run_id", "title", "severity", "evidence_ids"),
     ("cwe", "owasp", "cvss_vector", "url", "param", "row_id", "description", "reproduction", "observation",
-     "separate", "note"),
+     "separate", "note", "chained_from"),
     "Record a finding you can show evidence for (status 'proposed', source 'model'). severity is critical, "
     "high, medium, low or info; evidence_ids is a list of evidence ids from this run (for example from "
     "send_request); url must be in scope; cvss_vector is CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H style "
@@ -183,10 +186,13 @@ def _same_cwe_parent(store: Store, run_id: str, cwe: str):
     "When the run already has a live model finding with the same CWE, this URL and parameter are attached to "
     "it as another affected URL (attached_to, instance_id) instead of a second finding; pass separate=true "
     "with a note saying why to force a separate finding. A repeat of an existing URL and parameter is marked "
-    "duplicate. Then run validate_finding (instance_id for an attached URL) to prove it with a replay; "
+    "duplicate. chained_from is a list of finding ids of this run that this finding builds on (an escalation: "
+    "see plan_escalation); a chained finding is always recorded separately and the report shows the chain. "
+    "Then run validate_finding (instance_id for an attached URL) to prove it with a replay; "
     "only the analyst can confirm it.")
 def propose_finding(run_id, title, severity, evidence_ids, cwe="", owasp="", cvss_vector="", url="", param="",
-                    row_id=None, description="", reproduction="", observation="", separate=False, note=""):
+                    row_id=None, description="", reproduction="", observation="", separate=False, note="",
+                    chained_from=None):
     store = Store(data_root())
     try:
         run = store.get_run(run_id)
@@ -217,9 +223,14 @@ def propose_finding(run_id, title, severity, evidence_ids, cwe="", owasp="", cvs
             store.get_row(run_id, row_id)
         else:
             row_id = None
-        separate = _truthy(separate)
+        chain = id_list(chained_from, "chained_from")
+        for cid in chain:
+            src = store.conn.execute("SELECT run_id FROM findings WHERE id=?", (cid,)).fetchone()
+            if not src or src["run_id"] != run_id:
+                raise OpError(f"chained_from: '{cid}' is not a finding of this run", "bad_input")
+        separate = _truthy(separate) or bool(chain)
         note = _text(note, "note", 1000)
-        if separate and not note:
+        if separate and not note and not chain:
             raise OpError("separate=true needs a note saying why this is not another affected URL of the "
                           "existing finding", "bad_input")
         req = next((r for r in (findings.evidence_request(store, i) for i in ids) if r and r.get("url")), None)
@@ -254,7 +265,8 @@ def propose_finding(run_id, title, severity, evidence_ids, cwe="", owasp="", cvs
                  "description": _text(description or observation, "description"),
                  "reproduction": _text(reproduction, "reproduction"),
                  "evidence_ids": json.dumps(ids), "validation_evidence": "[]", "duplicate_of": dup,
-                 "row_id": row_id, "triage_note": f"separate finding: {note}" if separate else None}
+                 "row_id": row_id, "triage_note": f"separate finding: {note}" if separate and note else None,
+                 "chained_from": json.dumps(chain) if chain else None}
         with store.tx():
             f = findings.record_finding(store, run_id, source="model", adapter="model", live_or_fixture="live",
                                         title=title, severity=sev, cwe=cwe, url=url, param=param,
@@ -267,6 +279,8 @@ def propose_finding(run_id, title, severity, evidence_ids, cwe="", owasp="", cvs
             out.update({"cvss_score": score, "cvss_severity": cvss_severity(score)})
         if sev_note:
             out["severity_note"] = sev_note
+        if chain:
+            out["chained_from"] = chain
         out["note"] = (f"duplicate of {dup}: recorded and linked, not counted again" if dup else
                        "recorded as proposed; run validate_finding to prove it, the analyst confirms with review_finding")
         return out
@@ -648,7 +662,7 @@ RETEST_VALUES = ("repeatable", "needs_state", "one_time")
 
 @op(("finding_id",),
     ("observation", "description", "impact", "scenario", "remediation", "references", "screenshots",
-     "cvss_vector", "cvss_score", "retest", "retest_note"),
+     "cvss_vector", "cvss_score", "retest", "retest_note", "severity_note", "review_note", "review_author"),
     "Fill the report fields of one of your findings: observation (what was seen, where; the demonstrated "
     "outcome; `description` is the same), impact (the potential impact, kept apart), scenario (short "
     "exploitation bullets, a JSON list or lines), remediation (bullets), references ([{title, url}] with "
@@ -657,10 +671,13 @@ RETEST_VALUES = ("repeatable", "needs_state", "one_time")
     "with its cvss_score (3.1 vectors are checked and scored by AIRT). The severity follows the vector: it is set "
     "to the CVSS base-score band (0.1-3.9 low, 4.0-6.9 medium, 7.0-8.9 high, 9.0-10 critical) and a "
     "severity_note says when that changed it. retest (repeatable, needs_state or one_time) with an optional "
-    "retest_note says whether a later retest can simply replay the proof. Never changes the review status or reviewer.")
+    "retest_note says whether a later retest can simply replay the proof. severity_note explains a severity "
+    "above the CVSS band (critique gate G5); review_note appends a short reviewer note (shown in the report's "
+    "Reviewer checks box; review_author is replaced by AIRT in the built-in chat). Never changes the review "
+    "status or reviewer.")
 def update_finding(finding_id, observation=None, description=None, impact=None, scenario=None, remediation=None,
                    references=None, screenshots=None, cvss_vector=None, cvss_score=None, retest=None,
-                   retest_note=None):
+                   retest_note=None, severity_note=None, review_note=None, review_author=None):
     store = Store(data_root())
     try:
         f = _finding(store, finding_id)
@@ -692,11 +709,11 @@ def update_finding(finding_id, observation=None, description=None, impact=None, 
                 if not 0 <= score <= 10 or not re.fullmatch(r"CVSS:4\.0(/[A-Za-z]+:[A-Za-z]+)+", vec):
                     raise OpError("cvss_vector is not a CVSS:4.0 vector, or cvss_score is outside 0 to 10", "bad_input")
                 sets["cvss_vector"], sets["cvss_score"] = vec, score
-                new_sev, sev_note = severity_note(f["severity"], score)
+                new_sev, sev_note = _band_note(f["severity"], score)
             else:
                 cvss_parse(vec)                          # 3.1 only; the score is computed, never taken
                 sets["cvss_vector"], sets["cvss_score"] = vec, None
-                new_sev, sev_note = severity_note(f["severity"], _score_of(vec))
+                new_sev, sev_note = _band_note(f["severity"], _score_of(vec))
             if new_sev != str(f["severity"] or "").strip().lower() and f["review_status"] not in HUMAN_FINAL:
                 sets["severity"] = new_sev
         elif cvss_score not in (None, ""):
@@ -708,6 +725,13 @@ def update_finding(finding_id, observation=None, description=None, impact=None, 
             sets["retest"] = value
         if retest_note not in (None, ""):
             sets["retest_note"] = _text(retest_note, "retest_note", 300)
+        if severity_note not in (None, ""):
+            sets["severity_note"] = _text(severity_note, "severity_note", 500)
+        if review_note not in (None, ""):
+            notes = _jlist(f["review_notes"])
+            author = "reviewer" if str(review_author or "").strip().lower() == "reviewer" else "model"
+            notes.append({"author": author, "text": _text(review_note, "review_note", 800), "ts": now_iso()})
+            sets["review_notes"] = json.dumps(notes[-20:])
         if not sets:
             raise OpError("give at least one field to update", "bad_input")
         with store.tx():

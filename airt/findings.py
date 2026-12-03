@@ -241,7 +241,8 @@ def finding_view(f: dict) -> dict:
             "evidence_ids": ids, "validation_evidence": json.loads(f.get("validation_evidence") or "[]"),
             "duplicate_of": f.get("duplicate_of"), "likely_false_positive": f.get("likely_false_positive"),
             "triage_note": f.get("triage_note"), "reviewer": f.get("reviewer"), "reviewed_at": f.get("reviewed_at"),
-            **report_fields(f)}
+            "chained_from": _jl(f.get("chained_from")), "severity_note": f.get("severity_note") or "",
+            "review_notes": _jl(f.get("review_notes")), **report_fields(f)}
 
 
 def _jl(value) -> list:

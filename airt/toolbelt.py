@@ -436,7 +436,7 @@ def _jsonl(text: str) -> tuple[list[dict], int]:
 
 
 def _import_nuclei(store, scope, run, run_id: str, rows: list[dict]) -> dict:
-    made = merged = dropped = 0
+    made = merged = dropped = families = 0
     for r in rows:
         info = r.get("info") or {}
         url = str(r.get("matched-at") or r.get("host") or "")
@@ -454,6 +454,8 @@ def _import_nuclei(store, scope, run, run_id: str, rows: list[dict]) -> dict:
         with store.tx():
             store.insert("evidence", {k: ev[k] for k in ("id", "sha256", "path", "kind", "adapter", "run_id",
                                                          "row_id", "ts_utc")}, replace=True)
+            if url and scope.check_url(url)[0]:       # depth floors: the run counts as the families nuclei declares
+                families += coverage.record_tool_attempts(store, run_id, "nuclei", [url], ev["id"])
         f = findings.record_finding(store, run_id, source="tool", adapter="nuclei", live_or_fixture="live",
                                     title=str(info.get("name") or r.get("template-id") or "nuclei finding"),
                                     severity=SEVERITIES.get(str(info.get("severity", "")).lower(), ""), cwe=cwe,
@@ -465,7 +467,8 @@ def _import_nuclei(store, scope, run, run_id: str, rows: list[dict]) -> dict:
             merged += 1
         else:
             made += 1
-    return {"findings": made, "duplicates_merged": merged, "out_of_scope_dropped": dropped}
+    return {"findings": made, "duplicates_merged": merged, "out_of_scope_dropped": dropped,
+            "family_attempts_recorded": families}
 
 
 def _surface_items(tool: str, data) -> list[tuple[str, str]]:

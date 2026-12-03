@@ -1,11 +1,19 @@
 # AIRT: a guarded workbench for AI-driven web security testing
 
 AIRT lets a model run web security tests for you while you stay in charge. You drive it from chat
-in **Claude Code**, **Codex CLI**, or a plain **API chat**. The model works only through typed
-AIRT operations. AIRT enforces the scope you approved, asks you once before anything sends attack
-traffic, and records every request, finding, and piece of evidence. With autonomous mode on,
-the model works like a pentester after that one approval: it reads the UI, maps the attack
-surface, writes its own payloads, runs shell tools, proves what it finds, and writes the report.
+in **Claude Code**, **Codex CLI**, or AIRT's own **built-in chat** (any provider: OpenRouter,
+Anthropic, OpenAI, Gemini, local models). The model works only through typed AIRT operations.
+AIRT enforces the scope you approved, asks you once before anything sends attack traffic, and
+records every request, finding, and piece of evidence in a tamper-evident log. With autonomous
+mode on, the model works like a pentester after that one approval: it reads the UI, maps the
+attack surface, writes its own payloads, runs shell tools (optionally inside a sealed container
+whose only way out is AIRT's scope proxy), proves what it finds, and writes the report.
+
+It is built to be thorough: a coverage matrix of every page, parameter and vulnerability class
+(38 classes, each with its own playbook and payload families), a gate that refuses to call a
+cell clean until enough families were tried, business-logic workflows and a per-role access
+matrix, parallel workers, and a reviewer that rejects weak findings before you see them. Only you
+approve the run and confirm findings.
 
 ![How AIRT works](docs/img/airt-architecture.png)
 
@@ -58,8 +66,12 @@ surface, writes its own payloads, runs shell tools, proves what it finds, and wr
   records no response status. At most 500 distinct entries per run are kept.
 - Parallel chat workers share one set of limits, so a per-run spend cap can be overshot by the turns that are
   already in flight (at most one per worker). The workers' tests use a fake provider.
-- The toolbelt (sqlmap, ffuf, nuclei, and the rest) is tested with stub programs, not the real
-  tools, and `setup.ps1 -Toolbelt` hasn't downloaded from GitHub on a test machine yet.
+- The toolbelt (sqlmap, ffuf, nuclei, and the rest) is tested with stub programs. The sealed-runner image build
+  downloads and checksum-verifies the real binaries, but no real tool has scanned a target in a test yet, and
+  `setup.ps1 -Toolbelt` (tools on the host) hasn't run on a test machine.
+- Depth floors prove that enough payload families were tried, not that each payload was a good one. The critique
+  gates are fixed rules (words, evidence links, bands), not a second opinion. G4 (playbook read) is enforced only
+  in the built-in chat, which sees `read_skill`; Claude Code and Codex open skill files directly.
 - The stop gate is a Claude Code hook and an API-chat loop. Codex has no blocking hook, so there
   the rule to keep going is written instructions only.
 - The built-in chat is tested against fake provider servers and a local keychain stub. No paid
@@ -89,6 +101,24 @@ surface, writes its own payloads, runs shell tools, proves what it finds, and wr
   ID-like ones, open redirect and SSRF on URL-like ones, and more). The model closes each item
   only by citing a request it sent there. `coverage_status` reports what's left, and in Claude Code
   a Stop hook sends the model back to work until coverage is complete or a hard stop applies.
+- **Depth floors.** Each vulnerability class has families (for SQL injection: error-based, boolean blind, time
+  blind, union, second order, ORM raw fragment) and a minimum number of them. A cell is closed `tested_clean` only
+  after `send_request` calls with `test_family` covered that many distinct families; until then `record_coverage`
+  answers `depth_not_met` and names the missing ones. Toolbelt runs count as the families their catalog entry
+  declares. `coverage_status` shows families tried and missing per cell and offers the open cells with gaps first.
+- **38 classes with playbooks, and framework packs.** See "Vulnerability classes" below. When
+  `browser_attack_surface` recognises a framework (Spring Boot, Next.js, Django, Laravel, ASP.NET, Express,
+  WordPress, Firebase or Supabase), `coverage_status` suggests the matching `airt-fw-*` skill.
+- **Workflows and an access matrix.** `add_workflow` turns a multi-step flow (signup, checkout, refund) and the
+  assumptions it relies on into business-logic test cells. With two or more sessions, `access_matrix` lists every
+  signed-in page against every session and anonymous; a cell closes only with one request per session and an
+  expected versus observed outcome.
+- **A reviewer pass.** `critique_findings` checks the model's findings against nine gates (proof, control request,
+  playbook read, depth, limits, sweep, duplicates, severity, report fields). In the built-in chat a reviewer
+  conversation with read-only tools runs after the workers and writes review notes; it cannot validate or confirm.
+  The report shows a "Reviewer checks" box per finding.
+- **Escalation.** `plan_escalation` takes a proved finding and returns a brief to look for what it opens up; new
+  proof is linked with `propose_finding(chained_from=[...])` and the report shows the chain.
 - **Every affected URL.** The same weakness found on another URL joins the existing finding as
   another affected URL, each proved on its own.
 - **Pentest toolbelt** (optional). sqlmap, ffuf, nuclei, katana, dalfox, arjun, sslscan,
@@ -124,6 +154,17 @@ surface, writes its own payloads, runs shell tools, proves what it finds, and wr
 - **A tamper-evident trail.** Every action lands in a hash-chained log. Secrets and cookie values
   stay out of chat, logs, and exports.
 
+## Vulnerability classes
+
+Each class has a playbook skill (`airt-pb-<class>`), families and a depth floor (`min_families`) in
+`checklists/coverage-rules.yaml`. Classes: sqli, xss_reflected, xss_stored, idor, ssrf, path_traversal,
+open_redirect, csrf, auth_session, file_upload, info_disclosure, graphql, oauth_oidc, saml, jwt, race_condition,
+request_smuggling, cache_poisoning, prototype_pollution, ssti, xxe, deserialization, mass_assignment, cors,
+host_header, websocket, nosqli, ldap_injection, command_injection, mfa_bypass, password_reset, account_takeover,
+rate_limit_bypass, business_logic, access_control_matrix, llm_app, crlf_injection, clickjacking. Framework packs:
+`airt-fw-springboot`, `-nextjs`, `-django`, `-laravel`, `-aspnet`, `-node-express`, `-wordpress`,
+`-firebase-supabase`.
+
 ## What each operation really does
 
 "Starts" means AIRT launches the work. "Reads" means it collects results that already exist.
@@ -141,6 +182,8 @@ surface, writes its own payloads, runs shell tools, proves what it finds, and wr
 | `runner_selftest`, `runner_cleanup` | Checks that the sealed container really has no other way out (four probes, one GET to the target); removes the run's relay containers and internal network | Scope proxy (one in-scope GET) | Live (Docker Desktop, Windows) |
 | `run_shell` with a toolbelt tool, `import_tool_output` | Starts sqlmap, ffuf, nuclei and others with AIRT's proxy, rate limit, and scope check added; imports their results | AIRT scope proxy | Stub tools |
 | `coverage_status`, `record_coverage`, `add_surface`, `complete_run` | Tracks every page, parameter, and attack still to test; refuses to complete early | None | Live (demo app) |
+| `add_workflow`, `access_matrix` | Records a multi-step business flow and its assumptions as test cells; lists signed-in pages against every session | None | Local test server |
+| `critique_findings`, `plan_escalation` | Checks findings against the nine reviewer gates; returns a brief for chaining a proved finding | None | Local test server |
 | `capture_evidence_screenshot` | Draws a proof request and response as a Repeater-style image | None (offline render) | Unit tests |
 | `zap_spider`, `zap_active_scan` | Starts a ZAP spider or active scan in an AIRT scope context, then imports alerts | ZAP to target directly | Fake ZAP server |
 | `zap_passive_read` | Reads ZAP's passive alerts after its queue drains | None from AIRT | Fake ZAP server |
@@ -234,6 +277,9 @@ sends it back to work while a run is incomplete.
   Workers stop when their classes are done, on a hard stop or budget, or when you pause or stop the run. The page
   shows one status line per worker (classes, steps, last tool, spend). After a restart, interrupted workers resume
   and finished ones stay finished.
+- Reviewer and fallback: `chat.reviewer_model` (optional) runs the reviewer conversation after the workers with
+  read-only tools. `chat.fallback_models` is a list of models to try, in order, when the provider answers 429 or
+  overloaded after its retries; the switch is logged in the transcript and the spend caps count every model.
 - Pick a model that handles tool calls well. Small local models often stall on long runs.
 
 `.\airt.ps1 chat` gives the same built-in chat in the terminal once a provider is saved.
@@ -598,4 +644,5 @@ only through `run_shell` and `send_request`, and every change needs a test that 
 
 [MIT](LICENSE). Free to use, change, and share. Thanks to [T3 Code](https://github.com/pingdotgg/t3code)
 and [pentest-harness](https://github.com/S1N6H/pentest-harness) for ideas, and to Strix, Shannon,
-PentAGI, and Nebula for design patterns. AIRT includes no code from any of them.
+PentAGI, Nebula, ARTEX and [opencode-hackbot](https://github.com/dhinesh2411/opencode-hackbot) for design
+patterns. AIRT includes no code from any of them; its playbooks are written fresh.

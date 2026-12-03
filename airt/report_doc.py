@@ -58,6 +58,9 @@ table.finding td{border:1px solid #2E75B6;padding:4px 8px;vertical-align:top;bac
 table.finding tr.meta td{background:#1F4E79;color:#fff;font-weight:bold}
 table.finding td.title{text-align:center;color:#fff;font-size:12pt}
 table.finding .lab{display:block;font-weight:bold;margin-bottom:3px}
+.checks{border:1px solid #2E75B6;border-top:0;padding:4px 8px;margin:0 0 10px;font-size:9pt;background:#F4F8FC;color:#1A1A1A}
+.checks .lab{display:block;font-weight:bold;margin-bottom:3px}
+.checks ul{margin:2px 0 4px 18px;padding:0}
 table.finding .figure{break-inside:avoid;text-align:center;margin:8px 0}
 table.finding .figure img{max-width:100%;height:auto;border:1px solid #2E75B6}
 table.finding .cap{font-style:italic;margin:3px 0 0}
@@ -84,6 +87,19 @@ def _kv_table(pairs) -> str:
 def _list(items, empty=NP) -> str:
     items = [i for i in (items or []) if str(i).strip()]
     return "<ul>" + "".join(f"<li>{_e(i)}</li>" for i in items) + "</ul>" if items else _e(empty)
+
+
+def _chain_lines(x: dict) -> list[str]:
+    return ([f"Builds on {c['finding_id']}: {c['title']}" for c in x.get("chain_from") or []]
+            + [f"Leads to {c['finding_id']}: {c['title']}" for c in x.get("chain_to") or []])
+
+
+def _check_lines(x: dict) -> list[str]:
+    out = []
+    for g in x.get("reviewer_checks") or []:
+        out.append(f"{g['gate']} {g['result']}: {g['name']}" + (f" ({g['reason']})" if g["result"] == "FAIL" else ""))
+    out += [f"Reviewer note ({n.get('author')}): {n.get('text')}" for n in x.get("review_notes") or []]
+    return out
 
 
 def _finding_table(x: dict, pngs: dict, final: bool) -> str:
@@ -122,8 +138,10 @@ def _finding_table(x: dict, pngs: dict, final: bool) -> str:
     for label, content, own_label in body:
         inner = content if own_label else f"<span class='lab'>{_e(label)}</span>{content}"
         rows.append(f"<tr><td colspan='3'>{inner}</td></tr>")
+    box = "".join(f"<div class='checks'><span class='lab'>{_e(label)}</span>{_list(lines)}</div>"
+                  for label, lines in (("Chain", _chain_lines(x)), ("Reviewer checks", _check_lines(x))) if lines)
     return (f"<table class='finding' id='{_e(x['finding_id'])}'><colgroup><col style='width:33.3%'>"
-            f"<col style='width:33.3%'><col style='width:33.4%'></colgroup>{''.join(rows)}</table>")
+            f"<col style='width:33.3%'><col style='width:33.4%'></colgroup>{''.join(rows)}</table>{box}")
 
 
 def _sev_table(counts: dict) -> str:
@@ -368,7 +386,7 @@ def _bullets(cell, items, first_label: str) -> None:
 def _docx_finding(doc, x: dict, pngs: dict, final: bool) -> None:
     from docx.enum.text import WD_ALIGN_PARAGRAPH
     from docx.image.image import Image
-    from docx.shared import Inches
+    from docx.shared import Inches, Pt
     t = doc.add_table(rows=9, cols=3)
     _borders(t)
     t.autofit = False
@@ -438,6 +456,14 @@ def _docx_finding(doc, x: dict, pngs: dict, final: bool) -> None:
         for cell in row.cells:
             for p in cell.paragraphs:
                 p.paragraph_format.keep_together = False
+    for label, lines in (("Chain", _chain_lines(x)), ("Reviewer checks", _check_lines(x))):
+        if lines:                         # a box under the nine-row table, not a tenth row
+            p = doc.add_paragraph()
+            p.add_run(label).bold = True
+            for ln in lines:
+                q = doc.add_paragraph("• " + ln)
+                for r in q.runs:
+                    r.font.size = Pt(9)
     doc.add_paragraph()
 
 

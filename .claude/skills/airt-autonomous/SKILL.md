@@ -50,11 +50,25 @@ say which and what the analyst can change.**
    (sqlmap, ffuf, nuclei, katana, dalfox, ...) run through `run_shell`: follow `airt-toolbelt`. Triage scanner output: `list_findings`, then `recheck_scanner_findings` for
    High and Critical tool findings; confirm or refute each that matters yourself with `send_request`,
    then `triage_finding`.
-4. **Coverage loop**: `coverage_status` -> take the `next` cells -> follow the class playbook in
-   `airt-playbooks` with `send_request` (`--test-class`, `--test-param` tie the request to its cell;
-   a minimal, non-destructive probe plus a control) -> `record_coverage` in batches (`tested_clean`,
-   `vulnerable`, `not_applicable` with a reason, `blocked` with the refusal code) -> repeat.
-   `tested_clean` and `vulnerable` need an evidence ID whose request path matches the surface.
+4. **Coverage loop**: `coverage_status` -> take the `next` cells (cells that still lack payload families come
+   first; each shows `families_tried`, `families_missing`, `min_families` and its `skill`) -> **fingerprint** the
+   surface, then **read the class skill** with `read_skill` (always pass run_id, so the run records it; if
+   `coverage_status.tech` suggests a framework skill `airt-fw-<name>`, read that too) -> test **each family**
+   with `send_request` (`--test-class`, `--test-param`, `--test-family` tie the request to its cell and to the
+   family it tries; a minimal, non-destructive probe plus a control) -> `record_coverage` in batches
+   (`tested_clean`, `vulnerable`, `not_applicable` with a reason, `blocked` with the refusal code) -> repeat.
+   `tested_clean` and `vulnerable` need an evidence ID whose request path matches the surface. `tested_clean` is
+   also refused with `depth_not_met` until requests to that surface, parameter and class cover the class's
+   `min_families` distinct families: that refusal is final until the missing families are really tried (the error
+   lists them). `vulnerable` needs one proving request. A toolbelt run counts as the families its catalog entry
+   declares (`import_tool_output` for nuclei; a `run_shell` evidence of the tool named in the note). Never record
+   a family you did not send.
+   **Business logic**: map each multi-step flow (sign-up, checkout, refund, invite, reset) with `add_workflow`
+   (steps and the assumptions it relies on); every assumption is a `business_logic` cell (`WF1.A1`, ...) to break
+   with the families in `airt-pb-business-logic`, on your own test accounts only.
+   **Access matrix**: with two or more sessions (`session_list`), call `access_matrix`; for each authenticated
+   surface send one request as each session and as anonymous (`--test-class access_control_matrix --test-param '*'
+   --session <name>`), then `record_coverage` with `matrix: [{session, expected, observed, evidence_id}]`.
    `run_shell` traffic over plain HTTP also adds surfaces (`proxy_traffic` lists them; provenance `traffic`). If
    your prompt says you are one of several workers, work and record only the classes it names. With trace sharing on,
    read `worker_traces` (and the notes in it) before choosing the next test: another worker's token, id or error can be
@@ -70,10 +84,17 @@ say which and what the analyst can change.**
    vector AIRT sets the severity to its base-score band and says so in `severity_note`; OWASP comes from the CWE.
 6. **Sweep the class**: a hit on one surface says nothing about the others. Test the same class on
    every other surface in the matrix and record each cell, so each affected URL is proved and listed.
+   **Escalate**: for each proved finding call `plan_escalation --finding-id <F>`, follow the "Chain ideas" of its
+   class skill within scope, and record new proof with `propose_finding --chained-from <F>`.
 7. **Rows**: every unmapped checklist row is `model_testing` (open work). Closing every cell of a
    class gives the rows mapped to it a model-proposed verdict; `annotate_row --row-id <R> --proposed-verdict
    <pass|fail|not_applicable|inconclusive> --evidence-ids <EV> --note "<why>"` closes the rest.
-8. **Finish**: when `coverage_status` says `complete`, `complete_run`, then `recheck_scanner_findings`
+8. **Critique before finishing**: call `critique_findings`. Every FAIL (G1 hygiene rated too high, G2 speculation
+   without proof, G3 unsupported "dead/not vulnerable" notes, G4 playbook not read, G5 severity above the CVSS band,
+   G6 sweep missing, G7 validated without a control request, G8 duplicate path, G9 report fields or figures missing)
+   keeps `coverage_status` incomplete: fix it with more testing, `update_finding` or `validate_finding` with a
+   control, or withdraw the finding, then call it again.
+9. **Finish**: when `coverage_status` says `complete`, `complete_run`, then `recheck_scanner_findings`
    if not done, `export_csv`, `build_report` (a draft; the analyst runs the final one after
    confirming findings). Say what is validated, what is only proposed, what you did not test, and
    which rows still need the analyst.

@@ -316,9 +316,11 @@ def test_skills_cover_the_new_workflow():
                    "capture_evidence_screenshot", "update_finding", "Never end your turn while coverage_status"):
         assert needle in auto_skill, needle
     play = (KIT / ".agents" / "skills" / "airt-playbooks" / "SKILL.md").read_text(encoding="utf-8")
-    for heading in ("File upload", "Information disclosure"):
-        assert f"## {heading}" in play or f"### {heading}" in play, heading
-    assert "`session=bypass`" in play and play.count("browser_screenshot --run-id <RUN> --path /account --session bypass") == 2
+    for skill in ("airt-pb-file-upload", "airt-pb-info-disclosure"):                 # 1.1: one skill per class
+        assert (KIT / ".agents" / "skills" / skill / "SKILL.md").is_file(), skill
+    pb = "".join((KIT / ".agents" / "skills" / s / "SKILL.md").read_text(encoding="utf-8")
+                 for s in ("airt-pb-sqli", "airt-pb-auth-session"))
+    assert "`session=bypass`" in pb and pb.count("browser_screenshot --run-id <RUN> --path /account --session bypass") == 2
     for cls in coverage.class_order():
         assert cls in play, cls                                                  # every class names its playbook
     for cls in coverage.class_order():

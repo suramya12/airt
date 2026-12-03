@@ -1,0 +1,41 @@
+---
+name: airt-pb-triage-and-chaining
+description: Method skill for AIRT runs. Use before proposing or validating a finding, when deciding severity, when preparing evidence and figures, when linking findings into a chain, when planning an escalation pass, and before calling a run complete.
+---
+
+# Triage, evidence hygiene and chaining
+
+Read this before propose_finding for any class, and again before you finish the run. It is method, not a vulnerability class: no coverage cell closes it.
+
+## Fingerprint
+- You hold a lead and must decide whether it is a finding, what severity it earns and what evidence the report needs.
+- Two or more findings may combine, or one finding may reach further (escalation).
+- `critique_findings` reports FAIL gates, or `coverage_status` lists a finding as incomplete.
+
+## Families
+- `seven_questions` (Seven questions per lead): Q1 write the exact request, setup, result and impact; if you cannot write the request, stop. Q2 impact on something the program cares about. Q3 root cause in an in-scope production asset. Q4 attacker needs no privilege they could not realistically get. Q5 not already acknowledged behaviour (docs, changelog, design notes). Q6 impact beyond "technically possible", else downgrade. Q7 not on a never-report list except as a chain component. Shapes: write the request first, the finding second.
+- `four_gates` (Four gates before a finding stands): Reality check (does it reproduce from a fresh session), impact validation (a concrete walk-away sentence: who loses what), duplicate check (same root cause, boundary and endpoint as another finding), report quality (title, replayable request, evidence, severity with CVSS, fix, no hedged wording). Shapes: a sentence of the form "an attacker does X and gets Y".
+- `severity_check` (Severity above Medium): Before Critical or High: the whole chain validated, the chain reproduced twice, no open gate, a stated reason the class is not by design. Hygiene-only items (headers, cookie flags, banners, mail policy) stay Low unless a chain is shown. Shapes: reproduce twice, record both evidence ids.
+- `retraction_log` (Failed claims stay visible): A claim that fails reproduction is logged with the reason instead of deleted; a prior negative closes only the exact angle, a different mechanism is a new angle. Shapes: a note on the cell naming what was tried.
+- `evidence_hygiene` (Evidence capture and redaction): Mask session cookies, authorization headers and session-bound tokens; mask other people's names, emails, phones and ids; keep your own test identifiers and request ids visible; capture request and response with capture_evidence_screenshot rather than a screen of headers; search captures for the cookie name and the first token characters. Shapes: numbered steps: pre-state, action, negative read, positive read.
+- `chain_composition` (Chain composition): Combine findings only when each step's output feeds the next input. Label each step Observed, Confirmed, Inferred or Not tested; chain severity never exceeds the evidence; co-located findings stay separate until a dependency is shown. Shapes: output-to-input arrows between findings.
+- `escalation_pass` (Escalation pass): For a confirmed finding, read its class playbook's Chain ideas, try each within scope, and link new evidence with propose_finding and chained_from. Peer or earlier results never replace an untested angle. Shapes: plan_escalation for the finding, then one test per idea.
+- `duplicate_identity` (Duplicate identity): Compare root cause, trust boundary, endpoint, primitive and fix, never titles. Uncertain means possible duplicate, not distinct. Shapes: same class plus same normalized endpoint and parameter.
+- `blocked_is_not_clean` (Blocked and dead claims): A host or route called dead needs a real-browser attempt and a note on challenge pages or WAF evidence; a scripted client alone can be blocked. Shapes: browser_screenshot of the page that "does not exist".
+
+## Proof
+- A finding stands when a request-response pair proves the claim, a control request shows the difference, the impact sentence is concrete, and the report fields and figures exist. State what the evidence establishes and what it does not.
+- Words such as could, might, possibly or future work in a claim mean the proof is missing: either run the test or drop the claim.
+- When the coverage cell needs more families, the result is "not yet tested", never `tested_clean`.
+
+## Traps
+- Reporting hygiene findings (missing headers, banners) as high impact. A username is not a credential. File upload is not code execution. Internal reachability is not control of the internal service.
+- Several low-confidence steps add uncertainty, not confidence. A severity set by the first idea rather than by the proof. Out-of-band callbacks need a listener that is in scope: without one, say so instead of claiming a blind result.
+
+## Chain ideas
+- Typical shapes: information leak to targeted access; `idor` read to write to `account_takeover`; `mass_assignment` role field to `access_control_matrix` admin action; `ssrf` to metadata identity; `open_redirect` to `oauth_oidc` code theft; `host_header` to `password_reset` takeover.
+- Link each hop with its evidence ids so the report can show the path.
+
+## Safe limits
+- Compound testing may need authority beyond a single finding: stay in scope and on test accounts. Never use real user data or broad credential testing to bridge a missing step.
+- Keep unredacted originals out of the report; secrets are redacted before sharing. Rotate any test credential that appears in a capture after the run.

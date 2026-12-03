@@ -239,7 +239,8 @@ _SURFACE_JS = r"""() => {
   return {forms, params: Object.fromEntries(Object.entries(params).slice(0, 100).map(([k, v]) => [k, Array.from(v)])),
           scripts, endpoints: Array.from(endpoints), inline_event_handlers: handlers, hidden_fields: hidden,
           file_uploads: uploads, iframes: q('iframe[src]').map(f => f.src).slice(0, 20),
-          meta_csp: (document.querySelector('meta[http-equiv="Content-Security-Policy" i]') || {}).content || null};
+          meta_csp: (document.querySelector('meta[http-equiv="Content-Security-Policy" i]') || {}).content || null,
+          generator: (document.querySelector('meta[name="generator" i]') || {}).content || null};
 }"""
 
 
@@ -305,15 +306,17 @@ def browser_attack_surface(run_id, path="/", url=None):
                         "same_site": c.get("sameSite"), "path": c.get("path")} for c in mc.cookies()]
         except Exception:
             cookies = []
+        from .. import tech as tech_mod
         out = {"url": explore.clean(safe_url(page.url), 500), "status": resp.status if resp else None,
                "title": _title(page), **_via(session), "security_headers": {k: hdrs.get(k) for k in sec}, "cookies": cookies,
                **surface}
+        out["tech"] = tech_mod.detect(hdrs, cookies, surface["scripts"], surface.get("generator"))
         out = redact.scrub(out)
         touched = _register_surface_from(store, scope, run_id, page.url, surface)
         out["evidence_id"] = _store_recon(store, scope, run_id, "browser_attack_surface", dict(out), touched)
         store.emit(run_id, "browser.attack_surface", {"url": safe_url(url), "forms": len(surface["forms"]),
                                                       "endpoints": len(surface["endpoints"]),
-                                                      "evidence": out["evidence_id"]})
+                                                      "tech": out["tech"], "evidence": out["evidence_id"]})
         return out
 
 

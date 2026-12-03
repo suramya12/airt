@@ -97,6 +97,19 @@ CREATE TABLE IF NOT EXISTS finding_instances(
   id TEXT PRIMARY KEY, finding_id TEXT NOT NULL, method TEXT, url TEXT, param TEXT,
   evidence_ids TEXT NOT NULL DEFAULT '[]', validation_evidence TEXT NOT NULL DEFAULT '[]',
   status TEXT NOT NULL DEFAULT 'proposed', created_at TEXT);
+CREATE TABLE IF NOT EXISTS coverage_attempts(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL, surface_id TEXT NOT NULL, param TEXT NOT NULL,
+  vuln_class TEXT NOT NULL, family TEXT NOT NULL, evidence_id TEXT NOT NULL, session TEXT, source TEXT, ts TEXT,
+  UNIQUE(run_id, surface_id, param, vuln_class, family, evidence_id));
+CREATE TABLE IF NOT EXISTS workflows(
+  run_id TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, surface_id TEXT NOT NULL,
+  steps TEXT NOT NULL DEFAULT '[]', assumptions TEXT NOT NULL DEFAULT '[]', created_at TEXT,
+  PRIMARY KEY(run_id, id));
+CREATE TABLE IF NOT EXISTS finding_checks(
+  run_id TEXT NOT NULL, finding_id TEXT NOT NULL, gate TEXT NOT NULL, result TEXT NOT NULL, reason TEXT,
+  ts TEXT, PRIMARY KEY(finding_id, gate));
+CREATE TABLE IF NOT EXISTS escalations(
+  id TEXT PRIMARY KEY, run_id TEXT NOT NULL, finding_id TEXT NOT NULL, created_at TEXT, brief TEXT);
 CREATE TABLE IF NOT EXISTS gate_state(
   run_id TEXT PRIMARY KEY, blocks INTEGER NOT NULL DEFAULT 0, fingerprint TEXT, released TEXT, updated_at TEXT);
 CREATE TRIGGER IF NOT EXISTS events_no_update BEFORE UPDATE ON events
@@ -117,7 +130,8 @@ FINDING_COLS = (("source_kind", "TEXT DEFAULT 'tool'"), ("review_status", "TEXT 
                 ("duplicate_of", "TEXT"), ("triage_note", "TEXT"), ("reviewer", "TEXT"), ("reviewed_at", "TEXT"),
                 ("likely_false_positive", "TEXT"), ("impact", "TEXT"), ("scenario", "TEXT"), ("remediation", "TEXT"),
                 ("references_json", "TEXT"), ("screenshots", "TEXT"), ("cvss_score", "REAL"),
-                ("retest", "TEXT"), ("retest_note", "TEXT"))
+                ("retest", "TEXT"), ("retest_note", "TEXT"), ("chained_from", "TEXT"), ("severity_note", "TEXT"),
+                ("review_notes", "TEXT"))
 
 ROW_COLS = {"state", "verdict", "reason", "needs", "evidence_ids", "reviewer", "notes", "tool",
             "finished_at", "resume_after", "attempts_n"}
@@ -180,6 +194,19 @@ class Store:
             try:
                 self.conn.execute("ALTER TABLE runs ADD COLUMN worker_ended_at TEXT")
             except sqlite3.OperationalError:  # another process added it first
+                pass
+        if "depth" not in {r[1] for r in self.conn.execute("PRAGMA table_info(coverage)")}:
+            # P10: depth floors. Cells closed tested_clean before this release stay closed and are marked legacy.
+            try:
+                with self.tx():
+                    self.conn.execute("ALTER TABLE coverage ADD COLUMN depth TEXT")
+                    self.conn.execute("UPDATE coverage SET depth='legacy' WHERE status='tested_clean'")
+            except sqlite3.OperationalError:  # another process added it first
+                pass
+        if "matrix_json" not in {r[1] for r in self.conn.execute("PRAGMA table_info(coverage)")}:
+            try:
+                self.conn.execute("ALTER TABLE coverage ADD COLUMN matrix_json TEXT")
+            except sqlite3.OperationalError:
                 pass
         have = {r[1] for r in self.conn.execute("PRAGMA table_info(findings)")}
         for col, decl in FINDING_COLS:

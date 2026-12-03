@@ -1,21 +1,565 @@
 # Coverage rules: which test cells (surface x parameter x vulnerability class) exist for each place the
-# application accepts input. Classes are the sections of the airt-playbooks skill.
-classes: [sqli, xss_reflected, xss_stored, idor, ssrf, path_traversal, open_redirect, csrf, auth_session,
-          file_upload, info_disclosure]
+# application accepts input, and how deep each class must be tested before a cell may be closed clean.
+#
+# `classes` is a mapping in this order (the order is the work order). Every class has
+#   name          label shown to the analyst
+#   min_families  distinct technique families (test_family values) that a surface+param+class must have tried before
+#                 `tested_clean` is allowed; 1 where one probe is conclusive. `vulnerable` needs one proving request.
+#   cwe           CWE ids of the class (first = primary)
+#   wstg          nearest OWASP WSTG test ids (informational; the exact-id map for checklist rows is `wstg` below)
+#   families      [{id, name}] technique families; the id is what send_request takes as test_family and what the
+#                 skill's Families section names. Toolbelt entries declare the ids a tool run counts as.
+# `playbooks` maps each class to its skill (.agents/skills/<name>/SKILL.md), which names every family id.
+# Cells for business_logic come from workflows (add_workflow) and for access_control_matrix from the session matrix
+# (access_matrix), not from path or name rules.
 
-# class -> heading in .agents/skills/airt-playbooks/SKILL.md
+classes:
+  sqli:
+    name: "SQL injection"
+    min_families: 4
+    cwe: [89, 564]
+    wstg: [WSTG-INPV-05]
+    families:
+      - {id: error_based, name: "Error-based"}
+      - {id: boolean_blind, name: "Boolean differential"}
+      - {id: time_blind, name: "Time differential"}
+      - {id: union_enum, name: "Column count and union read"}
+      - {id: second_order, name: "Second-order"}
+      - {id: orm_raw_fragment, name: "ORM raw fragment and column names"}
+  xss_reflected:
+    name: "Reflected and DOM XSS"
+    min_families: 4
+    cwe: [79]
+    wstg: [WSTG-INPV-01, WSTG-CLNT-01]
+    families:
+      - {id: html_context, name: "HTML body"}
+      - {id: attribute_context, name: "Attribute value"}
+      - {id: js_string_context, name: "Script string"}
+      - {id: url_context, name: "URL and scheme"}
+      - {id: dom_sink, name: "DOM source to sink"}
+      - {id: template_markup, name: "Template and markup-only injection"}
+      - {id: sanitizer_variants, name: "Filter and sanitizer variants"}
+  xss_stored:
+    name: "Stored XSS"
+    min_families: 3
+    cwe: [79, 80]
+    wstg: [WSTG-INPV-02]
+    families:
+      - {id: stored_html, name: "Stored in HTML text"}
+      - {id: stored_attribute, name: "Stored in an attribute"}
+      - {id: rich_text_markdown, name: "Markdown and rich text"}
+      - {id: upload_content, name: "Uploaded SVG, HTML or filenames"}
+      - {id: privileged_viewer, name: "Second viewer or staff view"}
+      - {id: second_account_view, name: "Second account view"}
+  idor:
+    name: "IDOR and object-level access"
+    min_families: 3
+    cwe: [639, 284, 285, 862, 863]
+    wstg: [WSTG-ATHZ-04]
+    families:
+      - {id: horizontal_id_swap, name: "Neighbour or foreign id"}
+      - {id: cross_tenant, name: "Other organization"}
+      - {id: verb_sweep, name: "Verbs on the same path"}
+      - {id: id_encoding, name: "Id decoding and re-encoding"}
+      - {id: parameter_relocation, name: "Other parameter names"}
+      - {id: nested_child_reference, name: "Child objects"}
+      - {id: channel_parity, name: "Version or channel parity"}
+  ssrf:
+    name: "Server-side request forgery"
+    min_families: 3
+    cwe: [918]
+    wstg: [WSTG-INPV-19]
+    families:
+      - {id: reflection_vs_fetch, name: "Echo versus real fetch"}
+      - {id: loopback_internal, name: "Loopback and internal ports"}
+      - {id: redirect_follow, name: "Redirect chain"}
+      - {id: url_parser_variants, name: "Address and parser variants"}
+      - {id: scheme_variants, name: "Other schemes"}
+      - {id: metadata_identity, name: "Cloud metadata reach"}
+      - {id: renderer_fetch, name: "Server-side renderer"}
+      - {id: blind_timing, name: "Blind timing"}
+  path_traversal:
+    name: "Path traversal and file inclusion"
+    min_families: 3
+    cwe: [22, 98, 23]
+    wstg: [WSTG-ATHZ-01, WSTG-INPV-11]
+    families:
+      - {id: relative_traversal, name: "Relative traversal"}
+      - {id: encoded_traversal, name: "Encoded forms"}
+      - {id: absolute_path, name: "Absolute path"}
+      - {id: php_wrapper, name: "PHP stream wrapper"}
+      - {id: filter_variants, name: "Input filter variants"}
+      - {id: windows_forms, name: "Windows path forms"}
+      - {id: log_session_inclusion, name: "Log or session inclusion"}
+      - {id: remote_include, name: "Remote include"}
+  open_redirect:
+    name: "Open redirect"
+    min_families: 3
+    cwe: [601]
+    wstg: [WSTG-CLNT-04]
+    families:
+      - {id: absolute_url, name: "Absolute external URL"}
+      - {id: scheme_relative, name: "Scheme-relative and backslash"}
+      - {id: userinfo_suffix, name: "Userinfo and suffix confusion"}
+      - {id: encoded_delimiters, name: "Encoded delimiters and whitespace"}
+      - {id: post_action_redirect, name: "Post-action redirects"}
+      - {id: server_follow, name: "Server-side follow"}
+      - {id: oauth_redirect_chain, name: "Under a registered domain"}
+  csrf:
+    name: "Cross-site request forgery"
+    min_families: 3
+    cwe: [352]
+    wstg: [WSTG-SESS-05]
+    families:
+      - {id: token_omission, name: "Token omitted or empty"}
+      - {id: token_substitution, name: "Token from another session"}
+      - {id: token_static, name: "Token reuse"}
+      - {id: content_type_confusion, name: "Content type"}
+      - {id: method_swap, name: "Method swap"}
+      - {id: get_mutation, name: "GET with side effects"}
+      - {id: origin_referer_check, name: "Origin and Referer"}
+      - {id: samesite_analysis, name: "Cookie SameSite"}
+  auth_session:
+    name: "Authentication and session"
+    min_families: 4
+    cwe: [384, 613, 287, 306, 614, 1004]
+    wstg: [WSTG-ATHN-01, WSTG-SESS-01]
+    families:
+      - {id: cookie_attributes, name: "Cookie flags"}
+      - {id: fixation, name: "Session fixation"}
+      - {id: logout_invalidation, name: "Logout invalidation"}
+      - {id: credential_change_invalidation, name: "Credential change"}
+      - {id: token_entropy, name: "Identifier entropy"}
+      - {id: refresh_rotation, name: "Refresh and rotation"}
+      - {id: alternate_entry_points, name: "Alternate login paths"}
+      - {id: step_skip, name: "Skipped steps"}
+  file_upload:
+    name: "File upload and processing"
+    min_families: 4
+    cwe: [434]
+    wstg: [WSTG-BUSL-08, WSTG-BUSL-09]
+    families:
+      - {id: extension_matrix, name: "Extension and name matrix"}
+      - {id: mime_magic_mismatch, name: "MIME and magic bytes"}
+      - {id: served_content_type, name: "How it is served back"}
+      - {id: execution_check, name: "Server-side execution"}
+      - {id: processor_fetch, name: "Processor fetch and parse"}
+      - {id: archive_entries, name: "Archive entries"}
+      - {id: filename_handling, name: "Stored filename"}
+      - {id: cache_headers, name: "Cache and disposition"}
+  info_disclosure:
+    name: "Information disclosure"
+    min_families: 2
+    cwe: [200, 209, 538, 548, 540]
+    wstg: [WSTG-INFO-02, WSTG-ERRH-01]
+    families:
+      - {id: error_trigger, name: "Error triggering"}
+      - {id: debug_paths, name: "Debug and management paths"}
+      - {id: config_file_sweep, name: "Config and backup files"}
+      - {id: source_maps, name: "Source maps and bundles"}
+      - {id: vcs_exposure, name: "Version-control metadata"}
+      - {id: version_banners, name: "Versions and lock files"}
+      - {id: api_doc_exposure, name: "API documentation"}
+      - {id: existence_oracle, name: "Existence differences"}
+  graphql:
+    name: "GraphQL"
+    min_families: 4
+    cwe: [285, 200]
+    wstg: [WSTG-APIT-01]
+    families:
+      - {id: introspection_discovery, name: "Schema discovery"}
+      - {id: authz_matrix, name: "Per-operation authorization"}
+      - {id: node_id_swap, name: "Node and relay ids"}
+      - {id: field_level_exposure, name: "Field-level exposure"}
+      - {id: mutation_authz_audit, name: "Mutation decorators"}
+      - {id: alias_batch_limits, name: "Alias and batch"}
+      - {id: url_argument, name: "URL-typed arguments"}
+      - {id: rest_graphql_desync, name: "REST and GraphQL state"}
+  oauth_oidc:
+    name: "OAuth 2.0 and OpenID Connect"
+    min_families: 4
+    cwe: [287, 346]
+    wstg: [WSTG-ATHZ-05]
+    families:
+      - {id: redirect_uri_matching, name: "Redirect URI validation"}
+      - {id: state_binding, name: "State and CSRF binding"}
+      - {id: pkce_nonce, name: "PKCE and nonce"}
+      - {id: response_type_swap, name: "Response type and mode"}
+      - {id: token_leakage, name: "Token leakage to third parties"}
+      - {id: code_exchange_binding, name: "Code and client binding"}
+      - {id: identity_claim_trust, name: "Identity claim trust"}
+      - {id: device_code_flow, name: "Device authorization"}
+  saml:
+    name: "SAML and SSO assertions"
+    min_families: 4
+    cwe: [347, 290]
+    wstg: [WSTG-ATHN-04]
+    families:
+      - {id: signature_removal, name: "Signature removed"}
+      - {id: signature_wrapping, name: "Signature wrapping"}
+      - {id: comment_text_differential, name: "Comment and text-node parsing"}
+      - {id: signature_copy, name: "Signature copy"}
+      - {id: audience_issuer_confusion, name: "Audience and issuer"}
+      - {id: nameid_substitution, name: "NameID substitution"}
+      - {id: replay_expiry, name: "Replay and freshness"}
+      - {id: xxe_in_assertion, name: "XML entities"}
+  jwt:
+    name: "JSON Web Tokens"
+    min_families: 4
+    cwe: [347, 345]
+    wstg: [WSTG-SESS-10]
+    families:
+      - {id: alg_none, name: "No-signature algorithm"}
+      - {id: key_confusion, name: "Asymmetric to symmetric"}
+      - {id: kid_manipulation, name: "Key id sinks"}
+      - {id: jku_x5u_fetch, name: "Remote key URL"}
+      - {id: jwk_embed, name: "Embedded key"}
+      - {id: expiry_claims, name: "Time claims"}
+      - {id: claim_swap, name: "Claim tampering"}
+      - {id: weak_hmac_secret, name: "Weak HMAC secret"}
+  race_condition:
+    name: "Race conditions"
+    min_families: 3
+    cwe: [362, 367]
+    wstg: [WSTG-BUSL-04]
+    families:
+      - {id: limit_overrun, name: "Limit overrun"}
+      - {id: single_endpoint_two_values, name: "Two values, one endpoint"}
+      - {id: multi_endpoint_race, name: "Two endpoints"}
+      - {id: token_collision, name: "Token collision"}
+      - {id: partial_construction, name: "Partial construction"}
+      - {id: rate_limit_race, name: "Counter race"}
+      - {id: graphql_alias_batch, name: "Aliases in one request"}
+  request_smuggling:
+    name: "Request smuggling (detection only)"
+    min_families: 3
+    cwe: [444, 113]
+    wstg: [WSTG-INPV-15]
+    families:
+      - {id: front_end_fingerprint, name: "Front-end fingerprint"}
+      - {id: cl_te_timing, name: "CL.TE and TE.CL timing"}
+      - {id: cl0_probe, name: "CL.0"}
+      - {id: h2_downgrade, name: "HTTP/2 downgrade"}
+      - {id: te_obfuscation, name: "Transfer-Encoding variants"}
+      - {id: response_queue_check, name: "Follow-up confirmation"}
+      - {id: client_side_desync_review, name: "Browser-side desync (review)"}
+  cache_poisoning:
+    name: "Cache poisoning and deception"
+    min_families: 3
+    cwe: [524, 444, 349]
+    wstg: [WSTG-INPV-17]
+    families:
+      - {id: unkeyed_header, name: "Unkeyed header reflection"}
+      - {id: unkeyed_parameter, name: "Unkeyed query parameter"}
+      - {id: deception_suffix, name: "Path suffix deception"}
+      - {id: delimiter_mismatch, name: "Normalization mismatch"}
+      - {id: fat_get, name: "Fat GET"}
+      - {id: method_override, name: "Method override"}
+      - {id: error_cache_review, name: "Cached errors (review only)"}
+  prototype_pollution:
+    name: "Prototype pollution"
+    min_families: 3
+    cwe: [1321]
+    wstg: [WSTG-CLNT-01]
+    families:
+      - {id: proto_key_json, name: "Proto key in JSON"}
+      - {id: constructor_prototype_path, name: "Constructor path"}
+      - {id: bracketed_query_key, name: "Query and form keys"}
+      - {id: marker_persistence, name: "Marker persistence"}
+      - {id: client_side_sink, name: "Client-side sink"}
+      - {id: server_gadget_benign, name: "Server gadget"}
+      - {id: privilege_flag_check, name: "Flag reads"}
+      - {id: second_order_profile, name: "Stored then triggered"}
+  ssti:
+    name: "Server-side template injection"
+    min_families: 3
+    cwe: [1336, 94]
+    wstg: [WSTG-INPV-18]
+    families:
+      - {id: arithmetic_probe, name: "Arithmetic probe"}
+      - {id: engine_fingerprint, name: "Engine fingerprint"}
+      - {id: syntax_error_probe, name: "Malformed syntax"}
+      - {id: context_analysis, name: "Output context"}
+      - {id: template_name_param, name: "Template name control"}
+      - {id: blind_confirmation, name: "Blind confirmation"}
+      - {id: sandbox_check, name: "Sandbox limits"}
+  xxe:
+    name: "XML external entities"
+    min_families: 3
+    cwe: [611, 776]
+    wstg: [WSTG-INPV-07]
+    families:
+      - {id: inline_entity_echo, name: "Inline entity expansion"}
+      - {id: in_band_file_read, name: "In-band file read"}
+      - {id: content_type_swap, name: "Content-type swap"}
+      - {id: error_based_disclosure, name: "Error-based"}
+      - {id: parameter_entity_oob, name: "Parameter entity, out-of-band"}
+      - {id: entity_ssrf, name: "Entity as SSRF"}
+      - {id: document_container, name: "XML in documents"}
+      - {id: soap_saml_sibling, name: "Other XML parsers"}
+  deserialization:
+    name: "Insecure deserialization"
+    min_families: 3
+    cwe: [502, 915]
+    wstg: [WSTG-INPV-11]
+    families:
+      - {id: signal_detection, name: "Serialized-blob detection"}
+      - {id: benign_mutation, name: "Benign mutation"}
+      - {id: encoding_variants, name: "Encoding"}
+      - {id: gadget_presence_check, name: "Library presence"}
+      - {id: php_object_injection, name: "PHP object injection"}
+      - {id: viewstate_mac_check, name: "ViewState protection"}
+      - {id: jndi_interpolation_probe, name: "Lookup interpolation"}
+  mass_assignment:
+    name: "Mass assignment"
+    min_families: 3
+    cwe: [915]
+    wstg: [WSTG-INPV-20]
+    families:
+      - {id: extra_field_injection, name: "Extra fields"}
+      - {id: naming_variants, name: "Field name spellings"}
+      - {id: shape_variants, name: "Nesting and encoding"}
+      - {id: orm_operator_smuggling, name: "Relation and update operators"}
+      - {id: patch_format_variants, name: "Methods and patch formats"}
+      - {id: duplicate_key_differential, name: "Duplicate keys"}
+      - {id: graphql_input_fields, name: "GraphQL input fields"}
+      - {id: batch_mixed_ownership, name: "Batch bodies"}
+  cors:
+    name: "CORS misconfiguration"
+    min_families: 3
+    cwe: [942, 346]
+    wstg: [WSTG-CLNT-07]
+    families:
+      - {id: origin_reflection, name: "Origin echo"}
+      - {id: null_origin, name: "Null origin"}
+      - {id: regex_variants, name: "Allowlist regex flaws"}
+      - {id: credentials_matrix, name: "Credentials flag matrix"}
+      - {id: preflight_overauthorization, name: "Preflight scope"}
+      - {id: trusted_subdomain_review, name: "Trusted subdomain"}
+      - {id: postmessage_origin_check, name: "postMessage origin checks"}
+  host_header:
+    name: "Host header trust"
+    min_families: 3
+    cwe: [644, 20]
+    wstg: [WSTG-INPV-17]
+    families:
+      - {id: reset_link_poisoning, name: "Reset link host"}
+      - {id: reflection_canary, name: "Reflection canary"}
+      - {id: host_variants, name: "Header variants"}
+      - {id: cache_keyedness, name: "Cache keying"}
+      - {id: routing_ssrf, name: "Routing by Host"}
+      - {id: path_override_headers, name: "Path override"}
+      - {id: oauth_host_dependence, name: "Issuer and redirect URLs"}
+  websocket:
+    name: "WebSocket"
+    min_families: 3
+    cwe: [1385, 346]
+    wstg: [WSTG-CLNT-10]
+    families:
+      - {id: handshake_auth_model, name: "Handshake authentication"}
+      - {id: origin_enforcement, name: "Origin check"}
+      - {id: cross_site_hijack_poc, name: "Cross-site hijack"}
+      - {id: per_message_authz, name: "Per-message authorization"}
+      - {id: frame_tampering, name: "Frame tampering"}
+      - {id: namespace_room_authz, name: "Namespaces and rooms"}
+      - {id: input_in_frames, name: "Injection through frames"}
+      - {id: upgrade_smuggling_review, name: "Upgrade parsing (review)"}
+  nosqli:
+    name: "NoSQL injection"
+    min_families: 3
+    cwe: [943]
+    wstg: [WSTG-INPV-05]
+    families:
+      - {id: operator_in_value, name: "Operator object"}
+      - {id: parser_shape, name: "Bracket or form shape"}
+      - {id: regex_enumeration, name: "Anchored regex"}
+      - {id: where_js_timing, name: "Server-side JavaScript"}
+      - {id: nested_operator_placement, name: "Deeper placement"}
+      - {id: operator_filter_check, name: "Sanitizer check"}
+  ldap_injection:
+    name: "LDAP and XPath injection"
+    min_families: 3
+    cwe: [90, 91, 643]
+    wstg: [WSTG-INPV-06]
+    families:
+      - {id: unbalanced_special_char, name: "One special character"}
+      - {id: always_true_filter, name: "Always-true clause"}
+      - {id: blind_attribute_oracle, name: "Blind oracle"}
+      - {id: wildcard_count, name: "Wildcard counts"}
+      - {id: xpath_predicate, name: "XPath predicate"}
+      - {id: oob_referral, name: "Referral callback"}
+  command_injection:
+    name: "OS command injection"
+    min_families: 3
+    cwe: [78, 77]
+    wstg: [WSTG-INPV-12]
+    families:
+      - {id: separator_chaining, name: "Separator chaining"}
+      - {id: substitution, name: "Command substitution"}
+      - {id: time_differential, name: "Time differential"}
+      - {id: argument_injection, name: "Argument injection"}
+      - {id: oob_callback, name: "Out-of-band callback"}
+      - {id: output_channel, name: "Output channel check"}
+  mfa_bypass:
+    name: "Multi-factor bypass"
+    min_families: 3
+    cwe: [308, 287]
+    wstg: [WSTG-ATHN-11]
+    families:
+      - {id: otp_attempt_limit, name: "Wrong-code limit"}
+      - {id: client_trusted_verdict, name: "Client-trusted result"}
+      - {id: step_skip, name: "Skipping the second step"}
+      - {id: verify_race, name: "Parallel verification"}
+      - {id: backup_code_review, name: "Backup codes"}
+      - {id: trust_token_binding, name: "Device trust cookie"}
+      - {id: device_code_grant, name: "Device flow parity"}
+      - {id: step_up_gap, name: "Sensitive-action step-up"}
+  password_reset:
+    name: "Password reset and recovery"
+    min_families: 4
+    cwe: [640, 620]
+    wstg: [WSTG-ATHN-09]
+    families:
+      - {id: enumeration_diff, name: "Enumeration by difference"}
+      - {id: token_in_response, name: "Token or link in the response"}
+      - {id: token_replay, name: "Replay after use"}
+      - {id: token_binding, name: "Binding to requester"}
+      - {id: token_lifetime, name: "Lifetime"}
+      - {id: token_entropy, name: "Token quality"}
+      - {id: confirm_step_skip, name: "Skipping the token"}
+      - {id: referrer_leak, name: "Referrer leakage"}
+  account_takeover:
+    name: "Account takeover"
+    min_families: 3
+    cwe: [620, 640, 287]
+    wstg: [WSTG-ATHN-08]
+    families:
+      - {id: email_change_no_reauth, name: "Email change"}
+      - {id: password_change_no_stepup, name: "Password change"}
+      - {id: reset_link_poisoning, name: "Reset link built from headers"}
+      - {id: recovery_questions, name: "Recovery questions"}
+      - {id: login_oracle, name: "Login differences"}
+      - {id: session_survival, name: "Sessions after change"}
+      - {id: account_link_binding, name: "Account linking"}
+  rate_limit_bypass:
+    name: "Rate limit and challenge gates"
+    min_families: 3
+    cwe: [307, 799, 804]
+    wstg: [WSTG-ATHN-03, WSTG-BUSL-05]
+    families:
+      - {id: limit_state_classification, name: "What kind of limit"}
+      - {id: shadow_throttle_seed, name: "Valid value inside a burst"}
+      - {id: limit_key_source, name: "What the limit keys on"}
+      - {id: batch_and_alias_limit, name: "Batch endpoints"}
+      - {id: alternate_path_parity, name: "Other paths"}
+      - {id: keyspace_math, name: "Keyspace arithmetic"}
+      - {id: enumeration_stats, name: "Enumeration statistics"}
+      - {id: captcha_gate, name: "Challenge bypass"}
+  business_logic:
+    name: "Business logic"
+    min_families: 4
+    cwe: [840, 841, 639]
+    wstg: [WSTG-BUSL-01, WSTG-BUSL-02, WSTG-BUSL-03, WSTG-BUSL-06]
+    families:
+      - {id: step_skip, name: "Skip a step"}
+      - {id: step_reorder, name: "Reorder steps"}
+      - {id: replay, name: "Replay"}
+      - {id: parallel, name: "Parallel requests"}
+      - {id: parameter_tamper, name: "Parameter tampering"}
+      - {id: identity_swap, name: "Identity swap"}
+      - {id: state_rollback, name: "State rollback"}
+      - {id: time_shift, name: "Time manipulation"}
+  access_control_matrix:
+    name: "Access-control matrix"
+    min_families: 3
+    cwe: [862, 863, 285, 284]
+    wstg: [WSTG-ATHZ-02, WSTG-ATHZ-03]
+    families:
+      - {id: anonymous_replay, name: "No session"}
+      - {id: per_session_replay, name: "Each session"}
+      - {id: cross_tenant_replay, name: "Other tenant"}
+      - {id: verb_drift, name: "Verbs"}
+      - {id: sibling_route_gap, name: "Sibling functions"}
+      - {id: legacy_or_shadow_route, name: "Older and shadow routes"}
+      - {id: transport_parity, name: "Other transports and parsers"}
+      - {id: batch_nested_action, name: "Batch and job endpoints"}
+  llm_app:
+    name: "LLM application features"
+    min_families: 4
+    cwe: [1427, 1426]
+    wstg: [WSTG-INPV-11]
+    families:
+      - {id: direct_injection, name: "Direct prompt injection"}
+      - {id: indirect_injection, name: "Indirect injection"}
+      - {id: markdown_image_exfil, name: "Rendered exfiltration"}
+      - {id: tool_misuse_enumeration, name: "Tools and scopes"}
+      - {id: retrieval_scope_idor, name: "Retrieval scoping"}
+      - {id: rag_poisoning, name: "Corpus poisoning"}
+      - {id: system_prompt_leak, name: "System prompt recall"}
+      - {id: insecure_output_handling, name: "Output rendering"}
+  crlf_injection:
+    name: "CRLF and header injection"
+    min_families: 3
+    cwe: [113, 93, 644]
+    wstg: [WSTG-INPV-15]
+    families:
+      - {id: reflected_header_value, name: "Reflected in a header"}
+      - {id: redirect_location_split, name: "Redirect value"}
+      - {id: set_cookie_injection, name: "Cookie header"}
+      - {id: encoded_variants, name: "Encoding variants"}
+      - {id: mail_header_injection, name: "Email header injection"}
+      - {id: body_split, name: "Response body split"}
+  clickjacking:
+    name: "Clickjacking"
+    min_families: 1
+    cwe: [1021]
+    wstg: [WSTG-CLNT-09]
+    families:
+      - {id: frame_protection_headers, name: "Frame headers"}
+      - {id: framebuster_check, name: "Frame-busting scripts"}
+      - {id: cookie_context, name: "Cookie context"}
+      - {id: action_survival, name: "Framed action"}
+
+# class -> skill that holds its playbook
 playbooks:
-  sqli: "SQL injection"
-  xss_reflected: "Reflected/stored XSS"
-  xss_stored: "Reflected/stored XSS"
-  idor: "IDOR / broken access control"
-  ssrf: "SSRF"
-  path_traversal: "Path traversal / LFI"
-  open_redirect: "Open redirect"
-  csrf: "CSRF"
-  auth_session: "Authentication & session"
-  file_upload: "File upload"
-  info_disclosure: "Information disclosure"
+  sqli: airt-pb-sqli
+  xss_reflected: airt-pb-xss
+  xss_stored: airt-pb-xss
+  idor: airt-pb-idor
+  ssrf: airt-pb-ssrf
+  path_traversal: airt-pb-path-traversal
+  open_redirect: airt-pb-open-redirect
+  csrf: airt-pb-csrf
+  auth_session: airt-pb-auth-session
+  file_upload: airt-pb-file-upload
+  info_disclosure: airt-pb-info-disclosure
+  graphql: airt-pb-graphql
+  oauth_oidc: airt-pb-oauth-oidc
+  saml: airt-pb-saml
+  jwt: airt-pb-jwt
+  race_condition: airt-pb-race-condition
+  request_smuggling: airt-pb-request-smuggling
+  cache_poisoning: airt-pb-cache-poisoning
+  prototype_pollution: airt-pb-prototype-pollution
+  ssti: airt-pb-ssti
+  xxe: airt-pb-xxe
+  deserialization: airt-pb-deserialization
+  mass_assignment: airt-pb-mass-assignment
+  cors: airt-pb-cors
+  host_header: airt-pb-host-header
+  websocket: airt-pb-websocket
+  nosqli: airt-pb-nosqli
+  ldap_injection: airt-pb-ldap-injection
+  command_injection: airt-pb-command-injection
+  mfa_bypass: airt-pb-mfa-bypass
+  password_reset: airt-pb-password-reset
+  account_takeover: airt-pb-account-takeover
+  rate_limit_bypass: airt-pb-rate-limit-bypass
+  business_logic: airt-pb-business-logic
+  access_control_matrix: airt-pb-access-control-matrix
+  llm_app: airt-pb-llm-app
+  crlf_injection: airt-pb-crlf-injection
+  clickjacking: airt-pb-clickjacking
 
 # Cells that every parameter gets (query, body, json, path)
 every_param: [sqli, xss_reflected]
@@ -27,16 +571,65 @@ idor_names: [id, uid, user, userid, user_id, account, acct, accountid, account_i
 idor_cells: [idor]
 url_names: [url, uri, redirect, redirect_url, redirect_uri, next, return, returnurl, return_url, dest, destination,
             target, callback, continue, goto, link, site, domain, host]
-url_cells: [open_redirect, ssrf]
+url_cells: [open_redirect, ssrf, crlf_injection]
 file_names: [file, filename, path, page, template, doc, include, dir, folder, content, view, lang, load, read, document]
 file_cells: [path_traversal]
 # Endpoint-level cells (param '*')
 state_changing_methods: [POST, PUT, PATCH, DELETE]
-state_changing_cells: [csrf]
+state_changing_cells: [csrf, mass_assignment, prototype_pollution]
 login_path_pattern: "(?i)(log-?in|sign-?in|log-?on|auth|session|password|passwd|register|signup|sign-up|account)"
-auth_cells: [auth_session]
-file_input_cells: [file_upload]
+auth_cells: [auth_session, rate_limit_bypass, jwt]
+file_input_cells: [file_upload, xxe]
 every_surface_cells: [info_disclosure]
+
+# Classes whose cells are created by other operations (add_workflow, the session matrix), not by path or name rules
+workflow_cells: [business_logic]
+session_matrix_cells: [access_control_matrix]
+
+# 1.1 rule keys (read in the same way as the keys above).
+# param_name_cells: a parameter whose lower-case name is in `names` gets a cell for each class in `classes`.
+param_name_cells:
+  - classes: [command_injection]
+    names: [cmd, exec, command, run, ping, host, ip, domain, hostname, address, process, execute, target, daemon,
+            filename, nslookup, traceroute]
+  - classes: [ssti]
+    names: [template, tpl, name, subject, message, body, text, title, preview, format, greeting, description,
+            comment, bio, theme, layout, view, email]
+  - classes: [nosqli]
+    names: [username, user, login, email, password, passwd, search, q, filter, query, where, sort]
+  - classes: [ldap_injection]
+    names: [uid, cn, dn, mail, username, user, filter, search, group, department]
+  - classes: [deserialization]
+    names: [__viewstate, viewstate, serialized, object, payload, state, data, remember, rememberme]
+# path_cells: a surface whose path template matches `pattern` gets a cell (param '*') for each class in `classes`.
+# The pattern "^/$" is the site root: one cell per host for header, proxy and cache classes.
+path_cells:
+  - classes: [graphql]
+    pattern: '(?i)(graphql|/gql\b|/graph\b|/query\b)'
+  - classes: [oauth_oidc]
+    pattern: '(?i)(oauth|oidc|openid|/authorize|/connect/|/callback|consent)'
+  - classes: [saml]
+    pattern: '(?i)(saml|/acs\b|/sso\b|assertion|shibboleth)'
+  - classes: [xxe]
+    pattern: '(?i)(soap|wsdl|\.asmx|\.svc|\bxml\b|\brss\b|/feed|atom|svg)'
+  - classes: [mfa_bypass]
+    pattern: '(?i)(mfa|2fa|otp|totp|two-?factor|authenticator|backup-?code|/verify|/challenge)'
+  - classes: [password_reset, host_header]
+    pattern: '(?i)(forgot|reset|recover|lost-?password|magic|passwordless|change-?password)'
+  - classes: [account_takeover]
+    pattern: '(?i)(forgot|reset|recover|change-?(email|password|phone)|/email|/link|/invite|/devices?)'
+  - classes: [race_condition]
+    pattern: '(?i)(redeem|coupon|promo|voucher|gift|invite|vote|like|claim|transfer|withdraw|checkout|apply|refund|otp|verify)'
+  - classes: [websocket]
+    pattern: '(?i)(socket|/ws\b|/ws/|wss|signalr|socket\.io|/cable|/realtime|/hub)'
+  - classes: [llm_app]
+    pattern: '(?i)(chat|assistant|copilot|completion|/ai\b|/ai/|llm|prompt|/ask\b|agent|summari[sz]e|/rag\b)'
+  - classes: [cors]
+    pattern: '(?i)(/api/|/v\d+/|\.json$|/rest/|/me$|/profile|/graphql)'
+  - classes: [clickjacking]
+    pattern: '(?i)(log-?in|sign-?in|account|profile|settings|password|checkout|payment|transfer|admin|authorize|delete|order)'
+  - classes: [request_smuggling, host_header, cache_poisoning]
+    pattern: '^/$'
 
 # Finding CWE -> class (a finding whose class still has open cells is listed by coverage_status)
 cwe_class:
@@ -62,6 +655,39 @@ cwe_class:
   "209": info_disclosure
   "538": info_disclosure
   "548": info_disclosure
+  "943": nosqli
+  "1321": prototype_pollution
+  "1336": ssti
+  "611": xxe
+  "502": deserialization
+  "915": mass_assignment
+  "78": command_injection
+  "77": command_injection
+  "90": ldap_injection
+  "91": ldap_injection
+  "113": crlf_injection
+  "93": crlf_injection
+  "444": request_smuggling
+  "524": cache_poisoning
+  "942": cors
+  "346": cors
+  "1021": clickjacking
+  "644": host_header
+  "1385": websocket
+  "347": jwt
+  "290": saml
+  "362": race_condition
+  "367": race_condition
+  "307": rate_limit_bypass
+  "799": rate_limit_bypass
+  "804": rate_limit_bypass
+  "308": mfa_bypass
+  "640": password_reset
+  "620": account_takeover
+  "840": business_logic
+  "841": business_logic
+  "1427": llm_app
+  "1426": llm_app
 
 # WSTG checklist row id -> class. Exact ids win over the wildcard (prefix*) entries.
 wstg:
@@ -75,6 +701,32 @@ wstg:
   WSTG-SESS-05: csrf
   WSTG-BUSL-08: file_upload
   WSTG-BUSL-09: file_upload
+  WSTG-INPV-06: ldap_injection
+  WSTG-INPV-07: xxe
+  WSTG-INPV-12: command_injection
+  WSTG-INPV-15: request_smuggling
+  WSTG-INPV-17: host_header
+  WSTG-INPV-18: ssti
+  WSTG-INPV-20: mass_assignment
+  WSTG-CLNT-01: xss_reflected
+  WSTG-CLNT-07: cors
+  WSTG-CLNT-09: clickjacking
+  WSTG-CLNT-10: websocket
+  WSTG-APIT-01: graphql
+  WSTG-SESS-10: jwt
+  WSTG-ATHZ-02: access_control_matrix
+  WSTG-ATHZ-03: access_control_matrix
+  WSTG-ATHZ-05: oauth_oidc
+  WSTG-ATHN-03: rate_limit_bypass
+  WSTG-ATHN-08: account_takeover
+  WSTG-ATHN-09: password_reset
+  WSTG-ATHN-11: mfa_bypass
+  WSTG-BUSL-01: business_logic
+  WSTG-BUSL-02: business_logic
+  WSTG-BUSL-03: business_logic
+  WSTG-BUSL-06: business_logic
+  WSTG-BUSL-04: race_condition
+  WSTG-BUSL-05: rate_limit_bypass
   "WSTG-ATHN-*": auth_session
   "WSTG-SESS-*": auth_session
   "WSTG-ERRH-*": info_disclosure

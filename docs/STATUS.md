@@ -1,6 +1,6 @@
 # AIRT build status
 
-Updated 2026-12-03. v1.0.0. Resume work from "Next" below.
+Updated 2026-12-03. v1.1.0. Resume work from "Next" below.
 
 Tested on: Windows 11 Home (build 26300), Python 3.12.10, Playwright 1.49.1 (Chromium 1148),
 Codex CLI 0.172.0. macOS and Linux: launchers and setup.sh written, **untested**.
@@ -76,6 +76,10 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 | Opt-in flags `import_sessions` / `share_traces`: change the digest and the popup text, inert before approval and when off; captured jar from HAR and Burp items (scope and domain filter, latest value wins, expired dropped), no cookie value in any file outside the session store, jar used by `send_request`, `session_drop` | live (local HTTP test server) | tests/test_p8b_optin.py |
 | `worker_traces` / `share_note`: other workers' calls redacted and capped, `since` / `worker` / `limit`, notes visible to all workers, audit events, `trace_sharing_disabled`; two fake workers exchange leads and ownership still holds | fake provider server | tests/test_p8b_optin.py |
 | **Sealed runner** (`runner.mode: docker`): every docker call from one argv builder; `--internal` network, relay to the scope proxy port only, `--cap-drop ALL` / `no-new-privileges` / read-only / tmpfs / uid 1000 / limits, one `/work` mount, no ports, minimal env, `--pull never`; toolbelt `container_path`; `isolation_unavailable` fail closed (no docker, daemon down, image missing, non-internal network, host mode); `isolation: required` + `runner_selftest` within 24 h and same image; docker kill on timeout; cleanup at `complete_run`, `stop`, `runner_cleanup`; doctor; report states the mode | fake `docker` executable, and **live on Docker Desktop 29.9 / Windows 11** (self-test, IP and name leaks blocked, in-scope via proxy, out-of-scope 403, read-only root, uid 1000, cleanup) | tests/test_p9_runner.py, tests/test_p9_live_docker.py |
+| **Depth floors** (1.1.0): `test_family` validated and stored, `depth_not_met` names missing families, toolbelt imports count their declared families, legacy `tested_clean` rows migrate as `depth: legacy`, `next` cells with gaps first | live (local HTTP test server) | tests/test_p10_depth.py |
+| Workflows (`add_workflow`) and the access matrix (`access_matrix`, matrix rules in `record_coverage`) | live (local HTTP test server) | tests/test_p10_depth.py |
+| Critique gates G1 to G9, scanner findings left out, reviewer conversation with read-only tools, "Reviewer checks" in the report | live / fake provider server | tests/test_p10_depth.py |
+| Escalation brief and `chained_from` chain in the report; `chat.fallback_models` switch on 429, spend counts all models | fake provider server | tests/test_p10_depth.py |
 | Route provenance (`source` / `traffic` / both) with old-DB migration; `retest` field on findings | live (demo app) / unit | tests/test_p6_evidence.py |
 
 ## Honest limitations
@@ -106,19 +110,16 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 
 ## Next (in order)
 
-0. ARTEX-inspired roadmap (0.8 evidence integrity + HAR intake: done, 0.9 retest history: done, 0.10 run budgets, analyst browser sign-in,
-   proxy traffic, parallel chat workers: done, 1.0 sealed shell runner: done, live on Windows Docker Desktop): complete. Next: first live run of the built-in chat
-   with a paid provider; sealed runner on Linux Docker.
-
-1. Live adapter runs: one real ZAP passive+active, one Burp scan, one newman collection, each
-   against the demo or an authorized target; confirm findings map and scope-drop as in fixtures.
-2. Re-run the Codex test end to end after the usage limit resets (worker, "what is waiting on
-   me?", evidence for a row, pause/resume, authorize active testing).
-3. A `compare` op across runs; events.jsonl export.
+0. Roadmap 0.8 to 1.1 is complete: evidence integrity and HAR intake (0.8), retest history (0.9), run budgets, analyst
+   browser sign-in, proxy traffic and parallel chat workers (0.10), sealed shell runner, live on Windows Docker Desktop
+   (1.0), depth floors, 38 class playbooks, framework packs, workflows, access matrix, critique gates, escalation and
+   model fallback (1.1).
+1. First live run of the built-in chat with a paid provider (workers, reviewer, fallback on a real 429).
+2. Sealed runner on Linux and macOS Docker.
+3. Live adapter runs: one real ZAP passive+active, one Burp scan, one newman collection, each against the demo or an
+   authorized target; confirm findings map and scope-drop as in fixtures.
 4. Triage catalog for remaining checklist titles; specialist result import.
 5. Stronger approval path (org channel or OS key signature) for non-demo use; manifest signing.
-6. Verify `airt mcp` inside Claude Code and Codex, and one live `airt chat` session.
+6. Verify `airt mcp` inside Claude Code and Codex end to end on an authorized target.
 7. Catalog checks for CSP, X-Frame-Options, X-Content-Type-Options, server banners, SameSite.
-8. Live run of sqlmap / ffuf / nuclei through `run_shell` against the demo app.
-9. Live run of the sealed runner on Docker Desktop (WSL 2): `setup.ps1 -Runner -Toolbelt`, `runner_selftest`,
-   then a toolbelt tool in the container (done in code, not yet live).
+8. Live run of sqlmap / ffuf / nuclei through `run_shell` in the sealed runner against the demo app.

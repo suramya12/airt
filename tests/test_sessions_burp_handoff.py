@@ -645,13 +645,15 @@ def test_new_skills_exist_are_wired_and_mirrored():
         for o in op_names:
             assert o in ops.OPS and o in body, (name, o)
     # every backticked snake_case token that looks like an op name must be a real op
+    # coverage class ids (request_smuggling, ...) are named in the playbooks index and are not ops
+    classes = set(yaml.safe_load((KIT / "airt" / "catalog" / "coverage-rules.yaml").read_text(encoding="utf-8"))["classes"])
     for name in NEW_SKILLS:
         body = (src / name / "SKILL.md").read_text(encoding="utf-8")
         for tok in set(re.findall(r"`([a-z]+(?:_[a-z]+)+)`", body)):
             if tok.split("_")[0] in ("zap", "burp", "browser", "session", "send", "validate", "propose", "annotate",
                                       "request", "submit", "list", "recheck", "triage", "build", "export", "authz",
                                       "run", "get", "newman", "review"):
-                assert tok in ops.OPS or tok in ("authorize_active", "burp_chain_note", "run_not_active"), (name, tok)
+                assert tok in ops.OPS or tok in classes or tok in ("authorize_active", "burp_chain_note", "run_not_active"), (name, tok)
     for name in ("airt-intake", "airt-run-checklist"):
         body = (src / name / "SKILL.md").read_text(encoding="utf-8")
         assert frontmatter(src / name / "SKILL.md")[0]["name"] == name

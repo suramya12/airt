@@ -65,10 +65,23 @@ def active_ops() -> list[str]:
     return sorted(n for n, o in OPS.items() if o.exposure == "active")
 
 
-@op(("name",), (), "Read an installed AIRT skill (workflow, playbook, report) by name, e.g. airt-run-checklist.")
-def read_skill(name):
+@op(("name",), ("run_id",),
+    "Read an installed AIRT skill (workflow, playbook, report) by name, e.g. airt-run-checklist. Pass run_id (the "
+    "built-in chat does it for you) so the run records that the skill was read: critique gate G4 wants the class "
+    "playbook read before a finding of that class.")
+def read_skill(name, run_id=None):
     from .review_skills import read
-    return {"name": name, "text": read(name)}
+    text = read(name)
+    if run_id not in (None, ""):
+        store = Store(data_root())
+        try:
+            store.get_run(str(run_id))
+            store.emit(str(run_id), "skill.read", {"name": str(name)})
+        except OpError:
+            pass                                    # an unknown run only means nothing is recorded
+        finally:
+            store.close()
+    return {"name": name, "text": text}
 
 
 def _require_active_authorization(run_id: str) -> None:
@@ -872,7 +885,8 @@ def doctor():
 # They are optional so the core CLI still loads if an adapter module is absent.
 for _mod in ("airt.adapters.ops", "airt.browser.ops", "airt.intake", "airt.probe", "airt.shell", "airt.review",
              "airt.report", "airt.sessions", "airt.handoff", "airt.coverage", "airt.evidence_shot",
-             "airt.toolbelt", "airt.retest", "airt.compare", "airt.login", "airt.traffic", "airt.worker_share", "airt.runner"):
+             "airt.toolbelt", "airt.retest", "airt.compare", "airt.login", "airt.traffic", "airt.worker_share", "airt.runner",
+             "airt.workflow", "airt.critique", "airt.escalate"):
     try:
         __import__(_mod)
     except ImportError:

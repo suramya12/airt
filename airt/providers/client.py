@@ -14,6 +14,20 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+RATE_LIMIT_STATUS = (429, 503, 529)             # too many requests, unavailable, overloaded
+
+
+def provider_error(message, status=None):
+    """OpError(provider_error) that remembers the HTTP status, so the chat can tell a rate limit from other errors."""
+    err = OpError(message, "provider_error")
+    err.http_status = status
+    return err
+
+
+def rate_limited(exc) -> bool:
+    return getattr(exc, "http_status", None) in RATE_LIMIT_STATUS
+
+
 def number(value):
     try:
         n = float(value)
@@ -45,7 +59,7 @@ class Provider:
             except urllib.error.HTTPError as exc:
                 exc.close()
                 if (exc.code != 429 and not 500 <= exc.code < 600) or attempt == 2:
-                    raise OpError(f"{self.name} returned HTTP {exc.code}.", "provider_error") from None
+                    raise provider_error(f"{self.name} returned HTTP {exc.code}.", exc.code) from None
                 time.sleep(0.5 * 2 ** attempt)
             except OSError:
                 raise OpError(f"Could not reach {self.name}. Check the endpoint.", "provider_error") from None
@@ -95,8 +109,9 @@ class Provider:
                         result = client.messages.create(**body)
                         events = result if streaming else [result]
                         return self.wire.decode((e.model_dump() for e in events), streaming, emit)
-                except Exception:
-                    raise OpError("Anthropic Messages request failed.", "provider_error") from None
+                except Exception as exc:
+                    raise provider_error("Anthropic Messages request failed.",
+                                         getattr(exc, "status_code", None)) from None
         path = "/messages" if self.name == "anthropic" else "/chat/completions"
         try:
             with self.request(path, body) as response:

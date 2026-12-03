@@ -16,7 +16,7 @@ import threading
 import time
 from contextlib import closing
 
-from . import coverage, optin, review_chat
+from . import coverage, findings, optin, review_chat
 from .common import OpError, data_root
 from .providers.client import number
 from .store import Store
@@ -112,13 +112,15 @@ def worker_stop(run_id: str, owned, worker) -> str:
     return "" if n else "no open cells left"
 
 
-def children(parent_id: str) -> list[tuple[str, list]]:
-    """[(chat_id, records)] of the worker transcripts of one coordinator chat, oldest first."""
+def children(parent_id: str, role: str | None = None) -> list[tuple[str, list]]:
+    """[(chat_id, records)] of the worker transcripts of one coordinator chat, oldest first. The reviewer
+    transcript (role "reviewer") is a child too but is only listed when asked for."""
     out = []
     for path in sorted(review_chat.chat_dir().glob("*.jsonl")):
         if review_chat.CHAT_ID.fullmatch(path.stem) and path.resolve() == path:
             records = review_chat._read_records(path)
-            if records and records[0].get("parent") == parent_id:
+            if records and records[0].get("parent") == parent_id and \
+                    records[0].get("worker", {}).get("role") == role:
                 out.append((path.stem, records))
     return sorted(out, key=lambda c: c[1][0]["created"])
 
@@ -148,6 +150,47 @@ def worker_view(chat_id: str, records: list, running: bool | None = None) -> dic
 
 def workers_view(parent_id: str) -> list[dict]:
     return [worker_view(cid, recs) for cid, recs in children(parent_id)]
+
+
+def reviewer_stop(run_id: str, worker) -> str:
+    """Why the reviewer has to stop now, or "" to go on (a hard stop or the coordinator going away)."""
+    event = worker.get("stop")
+    if event is not None and event.is_set():
+        return "stopped by the coordinator"
+    with closing(Store(data_root())) as store:
+        run, scope = coverage._run_scope(store, run_id)
+        why = coverage.hard_stop(store, run, scope)
+    return f"hard stop: {why}" if why else ""
+
+
+REVIEWER_TEXT = ("The workers have finished. Review the findings of this run: run critique_findings, then write a "
+                 "review_note (update_finding) for every finding with a FAIL, naming what is weak and the one action "
+                 "that fixes it. Stop with a two-line summary.")
+
+
+def run_reviewer(parent_id, run_id, config, record, cancelled):
+    """After the workers: one reviewer conversation (config chat.reviewer_model, default the chat model) with
+    read-only tools, critique_findings, update_finding and an escalation-only propose_finding. It cannot validate
+    or confirm anything. Returns {"summary": text} or None when there is nothing to review."""
+    with closing(Store(data_root())) as store:
+        live = [f for f in findings.list_findings(store, run_id) if (f.get("source_kind") or "tool") == "model"
+                and (f.get("review_status") or "proposed") in ("proposed", "validated")]
+    if not live or cancelled():
+        return None
+    cid = review_chat.new_chat(run_id, parent=parent_id, classes=[], role="reviewer")
+    reason = "error"
+    try:
+        reason = review_chat.send(cid, REVIEWER_TEXT, lambda event: None, False,
+                                  worker={"classes": [], "role": "reviewer", "stop": threading.Event()}) or "end"
+    except OpError as exc:
+        reason = f"error: {exc.code}"
+    except Exception:
+        reason = "error"
+    finally:
+        review_chat._append(cid, {"worker_done": reason})
+    summary = f"Reviewer finished ({len(live)} findings reviewed): {reason}."
+    record({"events": [{"type": "system", "text": summary}]})
+    return {"summary": summary, "reason": reason}
 
 
 def run_workers(parent_id, run_id, config, publish, record, cancelled):
