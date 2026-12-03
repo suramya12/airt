@@ -85,6 +85,8 @@ def browser_crawl(run_id, start_path="/", max_pages=explore.DEFAULT_PAGES, url=N
         touched = res.pop("_touched", [])
         res = redact.scrub({**res, **_via(session)})
         res["evidence_id"] = _store_recon(store, scope, run_id, "browser_crawl", dict(res), touched)
+        from .. import hints
+        hints.attach(res, hints.observe_crawl(store, run_id, res))
         store.emit(run_id, "browser.crawl", {"start": safe_url(start), "max_pages": n,
                                              "pages_visited": res["pages_visited"],
                                              "urls": len(res["in_scope_urls"]), "forms": len(res["forms"]),
@@ -236,9 +238,13 @@ _SURFACE_JS = r"""() => {
   const handlers = q('*').filter(e => Array.from(e.attributes).some(a => a.name.startsWith('on'))).length;
   const hidden = q('input[type=hidden]').map(e => e.name).filter(Boolean).slice(0, 50);
   const uploads = q('input[type=file]').map(e => e.name || e.id).slice(0, 20);
+  const comments = []; const walker = document.createTreeWalker(document, NodeFilter.SHOW_COMMENT);
+  while (walker.nextNode() && comments.length < 20) { const t = walker.currentNode.nodeValue.trim(); if (t.length >= 8) comments.push(t.slice(0, 200)); }
+  const storage = []; const sre = /(?:local|session)Storage\.(?:setItem|getItem)\(\s*['"]([\w.-]+)['"]/g;
+  let sm; while ((sm = sre.exec(inline)) && storage.length < 30) storage.push(sm[1]);
   return {forms, params: Object.fromEntries(Object.entries(params).slice(0, 100).map(([k, v]) => [k, Array.from(v)])),
           scripts, endpoints: Array.from(endpoints), inline_event_handlers: handlers, hidden_fields: hidden,
-          file_uploads: uploads, iframes: q('iframe[src]').map(f => f.src).slice(0, 20),
+          file_uploads: uploads, comments, storage_keys: storage, iframes: q('iframe[src]').map(f => f.src).slice(0, 20),
           meta_csp: (document.querySelector('meta[http-equiv="Content-Security-Policy" i]') || {}).content || null,
           generator: (document.querySelector('meta[name="generator" i]') || {}).content || null};
 }"""
@@ -314,6 +320,8 @@ def browser_attack_surface(run_id, path="/", url=None):
         out = redact.scrub(out)
         touched = _register_surface_from(store, scope, run_id, page.url, surface)
         out["evidence_id"] = _store_recon(store, scope, run_id, "browser_attack_surface", dict(out), touched)
+        from .. import hints
+        hints.attach(out, hints.observe_page(store, run_id, out))
         store.emit(run_id, "browser.attack_surface", {"url": safe_url(url), "forms": len(surface["forms"]),
                                                       "endpoints": len(surface["endpoints"]),
                                                       "tech": out["tech"], "evidence": out["evidence_id"]})

@@ -74,3 +74,9 @@ def now_iso() -> str:
 
 def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def launcher() -> str:
+    """The command the analyst types to run AIRT on this machine."""
+    import os
+    return "." + chr(92) + "airt.cmd" if os.name == "nt" else "./airt.sh"

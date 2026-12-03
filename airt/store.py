@@ -60,11 +60,17 @@ CREATE TRIGGER IF NOT EXISTS row_annotations_no_delete BEFORE DELETE ON row_anno
 CREATE TABLE IF NOT EXISTS events(
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts_utc TEXT NOT NULL, run_id TEXT, type TEXT NOT NULL,
   payload_json TEXT NOT NULL, prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS events_run_type ON events(run_id, type);
 CREATE TABLE IF NOT EXISTS workers(
   run_id TEXT PRIMARY KEY, pid INTEGER, heartbeat REAL, started_at TEXT);
 CREATE TABLE IF NOT EXISTS zap_alert_keys(
   run_id TEXT NOT NULL, mode TEXT NOT NULL, digest TEXT NOT NULL,
   finding_id TEXT NOT NULL REFERENCES findings(id), PRIMARY KEY(run_id,mode,digest));
+CREATE TABLE IF NOT EXISTS scanner_alerts(
+  run_id TEXT NOT NULL, adapter TEXT NOT NULL, digest TEXT NOT NULL,
+  finding_id TEXT NOT NULL REFERENCES findings(id), endpoint TEXT NOT NULL,
+  PRIMARY KEY(run_id,adapter,digest));
+CREATE INDEX IF NOT EXISTS scanner_alerts_finding ON scanner_alerts(finding_id);
 CREATE TABLE IF NOT EXISTS surface(
   run_id TEXT NOT NULL, id TEXT NOT NULL, method TEXT NOT NULL, path_template TEXT NOT NULL,
   params TEXT NOT NULL DEFAULT '[]', source TEXT, page_evidence_id TEXT, first_seen TEXT, example_url TEXT,
@@ -112,6 +118,13 @@ CREATE TABLE IF NOT EXISTS escalations(
   id TEXT PRIMARY KEY, run_id TEXT NOT NULL, finding_id TEXT NOT NULL, created_at TEXT, brief TEXT);
 CREATE TABLE IF NOT EXISTS gate_state(
   run_id TEXT PRIMARY KEY, blocks INTEGER NOT NULL DEFAULT 0, fingerprint TEXT, released TEXT, updated_at TEXT);
+CREATE TABLE IF NOT EXISTS hints(
+  run_id TEXT NOT NULL, id TEXT NOT NULL, hint_id TEXT NOT NULL, target TEXT NOT NULL, say TEXT, consider TEXT NOT NULL
+  DEFAULT '[]', skill TEXT, status TEXT NOT NULL DEFAULT 'open', note TEXT, evidence_ids TEXT NOT NULL DEFAULT '[]',
+  created_at TEXT, updated_at TEXT, PRIMARY KEY(run_id, id), UNIQUE(run_id, hint_id, target));
+CREATE TABLE IF NOT EXISTS lens_answers(
+  run_id TEXT NOT NULL, grp TEXT NOT NULL, lens TEXT NOT NULL, answer TEXT, evidence_ids TEXT NOT NULL DEFAULT '[]',
+  reason TEXT, updated_at TEXT, PRIMARY KEY(run_id, grp, lens));
 CREATE TRIGGER IF NOT EXISTS events_no_update BEFORE UPDATE ON events
   BEGIN SELECT RAISE(ABORT, 'events are append-only'); END;
 CREATE TRIGGER IF NOT EXISTS events_no_delete BEFORE DELETE ON events
@@ -131,7 +144,8 @@ FINDING_COLS = (("source_kind", "TEXT DEFAULT 'tool'"), ("review_status", "TEXT 
                 ("likely_false_positive", "TEXT"), ("impact", "TEXT"), ("scenario", "TEXT"), ("remediation", "TEXT"),
                 ("references_json", "TEXT"), ("screenshots", "TEXT"), ("cvss_score", "REAL"),
                 ("retest", "TEXT"), ("retest_note", "TEXT"), ("chained_from", "TEXT"), ("severity_note", "TEXT"),
-                ("review_notes", "TEXT"))
+                ("review_notes", "TEXT"), ("related", "TEXT"), ("superseded_by", "TEXT"),
+                ("severity_override", "TEXT"), ("override_reason", "TEXT"))
 
 ROW_COLS = {"state", "verdict", "reason", "needs", "evidence_ids", "reviewer", "notes", "tool",
             "finished_at", "resume_after", "attempts_n"}

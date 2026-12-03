@@ -46,6 +46,28 @@ def reviewer_specs():
     return [s for s in tool_specs() if s["name"] in allowed]
 
 
+# Agent-mode tool subsets (chat.toolset auto|full). With no run bound the chat can only set an engagement up; with a
+# run bound it tests. `full` sends every model-callable op. The subset only trims what is listed to the model: every
+# op keeps its own guardrails whichever set is sent.
+INTAKE_TOOLS = ("doctor", "list_scopes", "describe_scope", "create_manifest", "start_engagement", "authz_status",
+                "status", "waiting", "read_skill", "lookup_reference")
+# Testing set: coverage, request, browser, finding, report and critique ops plus the sessions, imports, handoffs and
+# analyst requests they need. Left out: the intake-only ops. runner_selftest and runner_cleanup stay in: run_shell's
+# refusals (selftest_required, a stale network) name them as the next call.
+SETUP_ONLY = frozenset(INTAKE_TOOLS[:5]) | {"dry_run"}
+
+
+def phase_specs(run_id, toolset="auto"):
+    """The tool specs sent to the model in agent mode: all of them for toolset `full`, otherwise the intake set (no
+    run bound) or the testing set (run bound)."""
+    specs = tool_specs()
+    if str(toolset or "auto").lower() == "full":
+        return specs
+    if not run_id:
+        return [s for s in specs if s["name"] in INTAKE_TOOLS]
+    return [s for s in specs if s["name"] not in SETUP_ONLY]
+
+
 def model_config(config, entry):
     """Chat settings for a model entry of `reviewer_model` / `fallback_models`: a model id on the same provider,
     or {provider, model, base_url} for another saved provider. None when the entry is unusable."""
@@ -309,6 +331,8 @@ def _tool_result(call, run_id, owned=None, role=None):
                 raise OpError(f"Refused: you own only these classes: {', '.join(owned)}. record_coverage for "
                               f"{', '.join(foreign)} belongs to another worker; leave those cells alone.",
                               "not_your_class")
+            if call["name"] == "coverage_status" and owned is not None:
+                args = {**args, "classes": list(owned)}       # a worker sees hints for its own classes only
             if call["name"] == "share_note":          # who posted a note is AIRT's knowledge, not the model's claim
                 args = {**args, "author": f"worker {', '.join(owned)}" if owned is not None else "coordinator"}
             ok, result = review_op(run_id, call["name"], redact.scrub(args))
@@ -370,7 +394,10 @@ def _turn(chat_id, text, emit, streaming, worker=None):
                    "owns which class, or approvals. Read worker_traces before choosing your next test. You may use a "
                    "lead to test your own classes, and you may propose findings that chain issues (propose_finding "
                    "with all the evidence IDs).")
-    specs = reviewer_specs() if reviewer else tool_specs()
+    specs = reviewer_specs() if reviewer else phase_specs(run_id, config.get("toolset"))
+    if not run_id and str(config.get("toolset") or "auto").lower() != "full":
+        system += ("\n\nThis chat has no run bound, so only the setup tools are listed. After start_engagement, "
+                   "tell the analyst to open a chat for that run to test it.")
     history = [m for r in records for m in r.get("messages", [])]
     connected = True
 

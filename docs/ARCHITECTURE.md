@@ -4,6 +4,8 @@ AIRT is a single Python package (`airt/`) with one operation registry. Every cli
 Codex CLI over the launcher, the built-in `airt chat`) calls the same registered operations, and every operation
 goes through the same checks before it touches the target. The model never reaches the target any other way.
 
+![How AIRT is built: chat client, AIRT's typed operations with scope, approval and budget checks, the evidence log, what AIRT drives, the authorized target and the report](img/airt-architecture.svg)
+
 ## Components
 
 ```mermaid
@@ -17,6 +19,7 @@ flowchart LR
     CC["Claude Code<br/>MCP (mcp_server.py)"]
     CX["Codex CLI<br/>launcher (cli.py)"]
     AC["airt chat<br/>chat.py, chat_workers.py,<br/>review_chat.py"]
+    PI["Pilot mode (built-in chat)<br/>pilot.py, pilot_detect.py<br/>AIRT drives, model answers JSON jobs"]
   end
 
   subgraph Core["AIRT core"]
@@ -49,6 +52,7 @@ flowchart LR
   CC --> BR
   CX --> BR
   AC --> BR
+  PI --> BR
   BR --> AZ
   BR --> SC
   BR --> COV
@@ -109,13 +113,17 @@ sequenceDiagram
 ```mermaid
 flowchart LR
   C["browser_crawl,<br/>browser_attack_surface,<br/>proxy traffic"] --> M["Coverage matrix<br/>page x param x class"]
-  M --> T["send_request / toolbelt<br/>tagged with test_family"]
-  T --> D{"Enough families<br/>for the class?"}
+  M --> P["next_task<br/>work packet + open hints"]
+  P --> T["send_request / toolbelt<br/>tagged with test_family"]
+  T --> H["hints in results<br/>ack_hint: tested or dismissed"]
+  H --> D{"Enough families<br/>for the class?"}
   D -- no --> T
   D -- yes --> R["record_coverage"]
-  R --> S{"coverage_status<br/>complete?"}
-  S -- no --> T
-  S -- yes --> K["critique_findings<br/>plan_escalation"]
+  R --> S{"every cell<br/>closed?"}
+  S -- no --> P
+  S -- yes --> L{"six lenses answered<br/>(record_lens)?"}
+  L -- "no: new cells" --> P
+  L -- yes --> K["critique_findings (10 gates)<br/>plan_escalation"]
   K --> F["complete_run<br/>build_report (draft)"]
   F --> A["Analyst confirms findings<br/>(popup), then final report"]
 ```

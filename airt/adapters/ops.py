@@ -30,6 +30,23 @@ def _run_scope(store: Store, run_id: str):
     return run, eng, scope
 
 
+def _record_scanner_alerts(store, run_id, adapter, mode, source, alerts, scope, normalize) -> dict:
+    recorded = dropped = duplicates = mapped = mapped_alerts = 0
+    with store.tx():
+        for raw in alerts:
+            digest = sha256_bytes(json.dumps(raw, sort_keys=True, separators=(",", ":")).encode())
+            f = findings.record_scanner_alert(store, run_id, adapter, mode, source, scope, normalize(raw), digest)
+            if f.get("dropped"):
+                dropped += 1
+                continue
+            duplicates += int(f["merged"])
+            recorded += int(not f["merged"])
+            mapped_alerts += int(bool(f.get("row_id")))
+            mapped += int(bool(f.get("row_id")) and not f["merged"])
+    return {"source_alerts": len(alerts), "findings": recorded, "duplicates_merged": duplicates,
+            "mapped_to_rows": mapped, "mapped_alerts": mapped_alerts, "out_of_scope_dropped": dropped}
+
+
 def _record_alerts(store, run_id, adapter_name, mode, alerts, scope) -> dict:
     recorded, dropped, duplicates, mapped = 0, 0, 0, 0
     with store.tx():
@@ -135,7 +152,7 @@ def zap_passive_read(run_id, allow_fixture=False):
         with hint_on_unavailable(run_id, "zap", ZAP_TASK):
             mode = zap.mode(allow_fixture)
         alerts = zap.passive_alerts(scope.primary_origin, mode).get("alerts", [])
-        out = _record_alerts(store, run_id, "zap", mode, alerts, scope)
+        out = _record_scanner_alerts(store, run_id, "zap", mode, "tool", alerts, scope, normalize_alert)
         store.emit(run_id, "zap.passive_read", {"mode": mode, **out})
         return {"run_id": run_id, "adapter": "zap", "mode": mode, **out}
     finally:
@@ -179,7 +196,7 @@ def zap_import_report(run_id, report_path):
         if not p.is_file():
             raise OpError(f"report not found: {report_path}", "bad_input")
         alerts = ZapAdapter.parse_report(p.read_text(encoding="utf-8")).get("alerts", [])
-        out = _record_alerts(store, run_id, "zap", "import", alerts, scope)
+        out = _record_scanner_alerts(store, run_id, "zap", "import", "tool", alerts, scope, normalize_alert)
         store.emit(run_id, "zap.import_report", {"path": str(p), **out})
         return {"run_id": run_id, "adapter": "zap", "source": "report", **out}
     finally:
@@ -200,6 +217,8 @@ def list_findings(run_id, status=None, severity=None, source_kind=None):
             v["remediation_status"] = remediation_status(store, v["finding_id"])
             v["instances"] = [{k: i[k] for k in ("instance_id", "method", "url", "param", "status")}
                               for i in findings.list_instances(store, v["finding_id"])]
+            if v["source_kind"] == "tool":
+                v["alerts_by_url"] = findings.scanner_counts(store, v["finding_id"])
         counts: dict = {}
         for v in views:
             counts[v["review_status"]] = counts.get(v["review_status"], 0) + 1
@@ -253,7 +272,7 @@ def burp_import_issues(run_id, issues_path):
         if not p.is_file():
             raise OpError(f"issues file not found: {issues_path}", "bad_input")
         issues = BurpAdapter.parse_issues_xml(p.read_text(encoding="utf-8"))
-        out = _record_findings(store, run_id, "burp", "import", issues, scope, "imported")
+        out = _record_scanner_alerts(store, run_id, "burp", "import", "imported", issues, scope, dict)
         store.emit(run_id, "burp.import_issues", {"path": str(p), **out})
         return {"run_id": run_id, "adapter": "burp", "mode": "import", **out}
     finally:
@@ -379,6 +398,7 @@ def import_har(run_id, path, row_id=None, session=None):
             capture.collect_har(cap, entries, scope)
         out = {"accepted": 0, "out_of_scope": 0, "duplicates": 0, "malformed": 0}
         ids, before = [], store.conn.execute("SELECT COUNT(*) FROM surface WHERE run_id=?", (run_id,)).fetchone()[0]
+        imported = []
         for entry in entries:
             try:
                 ex = har.parse_entry(entry)
@@ -409,12 +429,15 @@ def import_har(run_id, path, row_id=None, session=None):
                                       rec["id"], example=coverage.blank_query(ex["url_masked"]))
             out["accepted"] += 1
             ids.append(rec["id"])
+            imported.append((ex["method"], ex["url_masked"], list(ex["params"])))
         after = store.conn.execute("SELECT COUNT(*) FROM surface WHERE run_id=?", (run_id,)).fetchone()[0]
         out = {"run_id": run_id, "adapter": "har", **out, "entries_in_file": len(entries),
                "evidence_ids": ids[:50], "surfaces_added": after - before,
                "note": "imported exchanges are observations, not verdicts; replay them with send_request"}
         if cap:
             out.update(capture.commit(store, run_id, cap))
+        from .. import hints
+        hints.attach(out, hints.observe_surfaces(store, run_id, imported))
         store.emit(run_id, "har.import", {"file": p.name, **{k: out[k] for k in (
             "accepted", "out_of_scope", "duplicates", "malformed", "surfaces_added")}})
         return out

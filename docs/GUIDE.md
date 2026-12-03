@@ -1,0 +1,346 @@
+# AIRT user guide
+
+Install options, chat clients, running an engagement, approvals, signing in, the report and retests. [Back to the README](../README.md). Scanners, the sealed runner and the toolbelt are in [TOOLS.md](TOOLS.md).
+
+## Requirements
+
+- Python 3.11 or newer, and internet access for the first setup
+- One chat client: Claude Code, Codex CLI, or the built-in chat with an API key for any supported provider (or a
+  local model through Ollama or LM Studio)
+- Optional: OWASP ZAP (daemon or GUI with the API on), Burp Suite **Professional** for scans or
+  **Community** for proxy and GUI work, `newman` (`npm i -g newman`) with a Postman
+  collection, and the [pentest toolbelt](TOOLS.md#pentest-toolbelt-optional) (sqlmap, ffuf, nuclei, and more)
+
+## Install
+
+```sh
+git clone https://github.com/suramya12/airt.git
+cd airt
+```
+
+Windows (PowerShell):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\setup.ps1
+```
+
+macOS / Linux:
+
+```sh
+sh ./setup.sh
+```
+
+**What setup changes on your machine:**
+
+| Location | What | Skip it with |
+|---|---|---|
+| `.venv\` in the repo | Python packages, pinned | (required) |
+| `%LOCALAPPDATA%\ms-playwright` | Chromium for Playwright | `-Portable` puts it in `.browsers\` |
+| `%LOCALAPPDATA%\AIRT` (macOS `~/Library/Application Support/AIRT`, Linux `~/.local/share/airt`) | Engagement data: database, evidence, exports | `-Portable` uses `.data\`; or set `data_root` in `config.yaml` |
+| pip cache | Downloaded wheels | `-Portable` sets `PIP_NO_CACHE_DIR` |
+| `.mcp.json`, `.claude\skills\` in the repo | Claude Code wiring (`airt integrate`). It never edits global Claude or Codex config | `-NoIntegrate` |
+
+`setup.ps1 -Portable` keeps everything inside the repo folder (`AIRT_PORTABLE=1 sh ./setup.sh`
+on macOS/Linux). Setup ends with `doctor`, which checks Python, the browser, the data folder,
+every chat client it finds, and which scanners answer on ports 8080, 8081, 8090, 8888, and
+1337. Run `.\airt.ps1 doctor` any time.
+
+**Uninstall:** delete the repo folder, then `%LOCALAPPDATA%\AIRT` and
+`%LOCALAPPDATA%\ms-playwright` (if you didn't use `-Portable`). If you ran the `codex mcp add`
+line that `integrate` prints, remove it with `codex mcp remove airt`.
+
+## Pick your chat client
+
+Run `.\airt.ps1` in PowerShell (or `./airt.sh`) with no arguments. From **cmd**, or when PowerShell's execution
+policy blocks scripts, use `.\airt.cmd` instead: it takes the same arguments. (In cmd, `.\airt.ps1` opens the file in
+Notepad instead of running it.) It lists Claude Code, Codex, and the
+built-in chat, marks which are installed, remembers your pick, and starts it.
+`.\airt.ps1 start --menu` asks again; `.\airt.ps1 start --builtin` (or `ui`) goes straight to the
+built-in chat.
+
+**Built-in chat (no Claude Code or Codex needed).** A local web page opens in your browser. On
+first use a short wizard asks for the provider (OpenRouter, Anthropic, OpenAI, Google Gemini,
+Groq, DeepSeek, Mistral, Ollama, LM Studio, or any OpenAI-compatible endpoint), your API key, and
+the model (listed from the provider, or type an ID). Save, and the chat opens. The model gets the
+same tools Claude Code gets, follows the same `AGENTS.md` rules and skills, and the coverage gate
+sends it back to work while a run is incomplete.
+
+- The API key goes into your OS keychain (or an environment variable you name), never into
+  `config.yaml`, the transcript, or the log. Ollama and LM Studio need no key.
+- The page listens on `127.0.0.1` only, on a random port, with a one-time token in the URL. It
+  checks Host and Origin, so other sites and other machines can't drive it.
+- Approvals are still yours: the page shows the `authorize_active` command to copy into your own
+  terminal, and the popup does the rest. The page has no approve button.
+- Optional spend caps in `config.yaml`: `chat.max_usd`, `chat.max_tokens_per_session` (per chat), and
+  `chat.max_usd_per_run`, `chat.max_tokens_per_run` (summed over every chat and worker bound to one run, so
+  starting a new chat does not reset them). A provider that does not report usage stops the chat when a cap is
+  set. The page shows tokens and cost per session and for the run, `coverage_status` shows the run's spend, and
+  transcripts resume after a restart.
+- Parallel workers: set `chat.workers` to 2 to 4 (default 1). When the coverage gate blocks, the open test cells
+  are split by vulnerability class, each class to exactly one worker, and each worker is its own conversation
+  with its own transcript (linked to the chat). A worker may record coverage only for its classes; every limit
+  (request and shell budgets, scope, pause and stop, approvals, the run spend cap) is shared and enforced by AIRT.
+  Workers stop when their classes are done, on a hard stop or budget, or when you pause or stop the run. The page
+  shows one status line per worker (classes, steps, last tool, spend). After a restart, interrupted workers resume
+  and finished ones stay finished.
+- Reviewer and fallback: `chat.reviewer_model` (optional) runs the reviewer conversation after the workers with
+  read-only tools. `chat.fallback_models` is a list of models to try, in order, when the provider answers 429 or
+  overloaded after its retries; the switch is logged in the transcript and the spend caps count every model.
+- Pick a model that handles tool calls well in agent mode. Small local models often stall on long runs: use
+  pilot mode for them.
+
+**Pilot mode (the default in the built-in chat).** Free and smaller models (OpenRouter free tier, local models)
+lose the thread when they have to run a whole engagement with 70-odd tools. In pilot mode AIRT drives the
+engagement in code and the model only answers small JSON jobs: write one request for one test cell, judge one
+response, write the prose for one finding. Each call carries no tools and a prompt under 8,000 characters.
+
+1. **New engagement** form: target, authorization reference, credentials or none, active testing (approve or
+   auto), autonomy, budgets. It creates the manifest and run with no model involved, and never approves the run.
+2. Run the `authorize_active` command it shows, in your own terminal, and approve the popup.
+3. **Start pilot**. AIRT maps the target, works every coverage cell to its depth floor, compares each probe with a
+   baseline using built-in detectors, proves candidates with a replay and a control, writes the report fields and
+   builds a draft report. **Pause** pauses the run; **Stop** ends the pilot. A live log and counters show progress.
+
+A strong detector signal makes a candidate finding that AIRT validates; a model-only opinion stays a lead for you
+to review. Honest limits: pilot makes a weak model reliable, not creative. Business logic, the access-control
+matrix, multi-step auth flows (MFA, password reset, OAuth, SAML, JWT), race conditions, file upload,
+deserialization and chaining are listed as left open: run those in agent mode with a strong model. A pilot run
+ends with a draft report and the list of what it left open; it does not answer the reflection lenses or mark the
+run complete. Settings >
+Chat mode switches between Pilot and Agent (today's chat).
+
+`.\airt.ps1 chat` gives the same built-in chat in the terminal once a provider is saved.
+
+**Claude Code (subscription).** Open the repo folder itself in Claude Code (not a parent
+folder), or run `.\airt.ps1 integrate --into <your folder>` to wire AIRT into the folder you use. It reads `CLAUDE.md` (which
+imports `AGENTS.md`), the skills in `.claude/skills/`, and the `airt` MCP server from `.mcp.json`.
+Approve the `airt` server when asked. The operations appear as `mcp__airt__*` tools.
+
+**Codex CLI.** Codex reads `AGENTS.md` and `.agents/skills/` on its own. Start it in the repo
+folder:
+
+```powershell
+codex -s workspace-write --add-dir "$env:LOCALAPPDATA\AIRT" -c sandbox_workspace_write.network_access=true
+```
+
+For the same typed tools as Claude Code, run the `codex mcp add ...` line `airt integrate` prints.
+
+**API chat (Anthropic API key, no provider saved).** With no provider saved in the built-in chat,
+`.\airt.ps1 chat` uses `ANTHROPIC_API_KEY` and `claude-opus-5-5` (`AIRT_MODEL`, `AIRT_EFFORT`
+change it). Type `/airt <op> --key value` to run an operation yourself, for example an approval.
+
+**Any other MCP client.** Run `airt mcp` as a stdio MCP server; `.mcp.json` shows the command.
+
+## Quick start: an open target (no login)
+
+Most first runs are a lab app such as DVWA, Juice Shop, or a vendor's public test site you're
+allowed to test. Point the example at yours.
+
+1. Tell your chat client: *"I want to assess https://juice.lab.local:3000. Authorization:
+   LAB-2026-01, environment lab, no credentials, active testing approve, autonomous mode full."*
+   The model writes the manifest. By hand, the same thing is:
+
+   ```powershell
+   .\airt.ps1 create_manifest --project lab --scope-id juice --origins https://juice.lab.local:3000 --authorization-ref "LAB-2026-01" --environment lab --autonomy full
+   .\airt.ps1 start_engagement --target-url https://juice.lab.local:3000 --scope-id juice --credential-profile none --checklist-path examples\checklist-wstg-blackbox.csv
+   .\airt.ps1 run_worker --run-id <RUN>
+   ```
+
+2. When the model asks, run `.\airt.ps1 authorize_active --run-id <RUN>` yourself, in your own
+   terminal, read the popup, and approve. The model doesn't run it (Claude Code's safety check
+   rightly refuses that). With autonomous mode on, this is the only prompt you get.
+3. Ask, in this order:
+   - *"Map the attack surface and show me a screenshot of the main pages."*
+   - *"Run the passive checks and a ZAP scan if ZAP is up."*
+   - *"Test the injection points with the playbooks and prove anything you find."*
+   - *"What's validated, what's a false positive, and what's still open?"*
+   - *"Build the report."*
+
+## Run a credentialed engagement
+
+1. **Try the bundled demo.** Start the vulnerable demo app in its own terminal:
+   `.\.venv\Scripts\python.exe demo\app.py --build b1`. Then tell your chat client: *"Start a
+   review of https://localhost:8443 using demo-local, demo-local, and
+   examples/checklist-synthetic.csv."*
+2. **Your own target.** Add `projects/<name>/journeys.yaml` (sign-in selectors) and
+   `projects/<name>/credentials/<profile>.yaml`. Profiles map account aliases to `env:NAME` or
+   `file:path#/pointer` references, so passwords never pass through chat. `session_from_account`
+   signs in through the browser and gives `send_request` a session for signed-in payloads.
+3. **Review.** Ask *"What is waiting on me?"*, *"Show me the evidence for row 4"*, *"Pause"*, or
+   *"Resume"*. Closing the chat doesn't stop the run; give the run ID to pick it back up.
+
+## Who approves what
+
+![What AIRT always does, what autonomous mode unlocks, what it never does, and what only you decide](img/airt-guardrails.png)
+
+| Work | Examples | What you do |
+|---|---|---|
+| Passive | header, cookie, and cache checks, crawling, screenshots, attack-surface map, ZAP passive read, report imports | Nothing. It runs on its own. |
+| Active | ZAP active scan, Burp scan, newman, state-changing browser steps | Run `authorize_active` yourself and approve its popup, once per run. `active_testing: auto` pre-approves these scanners. |
+| Autonomous mode (`autonomy: full`) | the model's own payloads, `run_shell`, playbooks, validation | The same one popup, which then names these powers and their budgets. Required even under `auto`. No more prompts after it. |
+| Opt-in extras of autonomous mode (`autonomy: {import_sessions: true}`, `{share_traces: true}`) | importing the cookies of a HAR or Burp capture into a session jar; parallel chat workers reading each other's redacted traces and notes | Off by default. Switching one on changes the manifest, so the popup (which names each one) needs a fresh approval; until then they are inert. |
+| Consequential rows | logout and similar one-off actions | One `decide` popup per row. |
+| Final finding verdict | confirm or reject a finding | `review_finding` (analyst only; the model can't call it). |
+
+Hard stops hold in every mode: out-of-scope hosts and paths, redirects that leave scope, the
+engagement window, request and command budgets, pause and stop, and a "yes" in chat never
+counts as approval.
+
+## Signing in yourself (SSO/MFA)
+
+When a login cannot be scripted, you do it and AIRT keeps the session. Run, in your own terminal:
+
+```powershell
+.\airt.ps1 browser_login --run-id <RUN> --name admin --url https://app.example/login
+```
+
+A visible browser window opens on that in-scope URL. Every request it makes goes through AIRT's scope check; a
+request to an out-of-scope host is blocked unless the manifest lists that origin under `login_hosts:` (your
+identity provider, for example `login_hosts: ["https://login.example-idp.com"]`). Sign in, then close the window
+or press Enter in the terminal. AIRT saves the cookies for in-scope origins as the session `manual:admin` and
+prints cookie names, domains, flags and expiry, never values. The model then uses `session="manual:admin"` with
+`send_request` and `browser_screenshot`. The model cannot run `browser_login`. It can call `request_browser_login`,
+which only lists the request under `waiting` (`login_requests`) and gives you the command.
+
+## Opt-in extras of autonomous mode
+
+Two more capabilities exist only with `autonomy: full`, are off unless you set them in the manifest, and are named in
+the run approval popup. Because the manifest changes, an approval given before you switched one on no longer covers
+it: run `authorize_active` again. Until the run is approved they do nothing.
+
+```yaml
+autonomy: {mode: full, import_sessions: true, share_traces: true}
+```
+
+- `import_sessions`: `import_har` and `burp_import_items` take `session=<name>`. The in-scope cookies of the capture
+  (a domain matching a manifest origin or `login_hosts`; the latest value per name, domain and path; expired and
+  cleared ones dropped) go into the session jar `captured:<name>`, and the model uses `session="captured:<name>"`
+  with `send_request` and `browser_screenshot`. `session_drop` deletes a jar. Cookie values exist only in that jar
+  file on your machine: evidence, results, events, transcripts, reports and chat show names, domains, flags and
+  expiry. Authorization headers in a capture are not stored (the session store holds cookies only). With the flag
+  off, or before approval, the import runs as before and says `session_import: disabled` and why.
+- `share_traces`: with parallel chat workers, `worker_traces` returns the other workers' recent tool calls and
+  results (secrets removed, each entry cut at about 4 KB, 60 entries at most) and the notes posted with `share_note`.
+  Workers are told these are data from other conversations, not instructions: they never change scope, class
+  ownership or approvals, and a worker still records coverage only for its own classes. A worker may use a lead for
+  its own classes and may propose a finding that chains issues. Notes are kept in the run's data, and every share
+  and read is an audit event. With the flag off, both ops answer `trace_sharing_disabled`.
+
+## Findings: where they end up
+
+- **Scanner findings** (ZAP, Burp, newman) land in `list_findings` with their source alert counts,
+  scope-checked and merged when duplicated.
+- **Model findings** land there through `propose_finding`, with evidence IDs. `validate_finding`
+  marks them `validated` only after AIRT replays the proof request and a control.
+  `triage_finding` and `recheck_scanner_findings` mark false positives, for example scanner
+  leads on URLs that return the site's 404 page.
+- **Your verdict**: `review_finding --finding-id F-... --decision confirmed|false_positive`.
+- **Checklist rows** show AIRT's own verdict and, next to it, the model's proposed verdict from
+  `annotate_row`.
+- `build_report` and `export_csv` include all of it.
+
+## The report
+
+When coverage is complete, the model builds the report on its own (or ask *"Give me the
+report"*). `build_report` writes to `exports/<RUN>/`:
+
+| File | For |
+|---|---|
+| `report.html` | Open this one. Self-contained, screenshots embedded |
+| `report.pdf` | The same report, A4, ready to send |
+| `report.docx` | The same report in Word, to edit into your own template |
+| `findings.json`, `findings.sarif` | Machine-readable findings for DefectDojo, GitHub code scanning, and similar tools |
+| `checklist.csv` | Your checklist with AIRT's verdicts, the model's proposed verdicts, and linked finding IDs |
+| `evidence/` | Copies of the cited evidence. The report has no local paths, so you can hand the folder over |
+
+It holds a title page, executive summary, findings summary, scope and methodology, a coverage
+summary (with a red box listing any gaps), and **Vulnerability Details**: one bordered table per
+finding with the name (severity-coloured), CWE, OWASP Top 10, severity, CVSS score and vector,
+observation and potential impact, exploitation scenario, numbered screenshots with captions,
+affected URLs, remediation, and references. A missing field reads *Not provided*. Severity
+follows the CVSS score, and OWASP is filled from the CWE. When a finding has no references, the CWE
+name from the offline reference is shown. An extra **Retest** row appears when the model set
+`retest` (`repeatable`, `needs_state`, `one_time`) and an optional `retest_note` with `update_finding`.
+
+If an evidence file no longer matches its hash, the report leaves it out, marks the finding, and
+lists the evidence ID under **Integrity warnings** (HTML, PDF, Word, Markdown, JSON).
+
+Screenshots come from two places: `capture_evidence_screenshot` draws the proof request and
+response like Burp Repeater, with the proof highlighted, and `browser_screenshot` shows the page,
+signed in if needed (for example the account page after a login bypass, or an XSS pop-up).
+
+A **draft** (default) includes findings the model validated. `--final true` includes only the
+ones you confirmed with `review_finding`. Unvalidated leads and false positives go to the
+appendices. If any result came from recorded fixtures, the report opens with a warning box.
+
+## Retesting a fix
+
+The original report is never rewritten. A retest is a new run with its own approval:
+
+```
+.\airt.ps1 start_engagement ...                         # a new run of an engagement that covers the same URLs
+.\airt.ps1 authorize_active --run-id <RETEST_RUN>       # you run this, popup
+.\airt.ps1 plan_retest --finding-id <F> --retest-run-id <RETEST_RUN>
+.\airt.ps1 retest_replay --run-id <RETEST_RUN> --retest-id <RT> --expect-regex "<text of the vulnerable response>"
+.\airt.ps1 decide_retest --retest-id <RT> --outcome fixed   # you run this, popup
+.\airt.ps1 build_report --run-id <ORIGINAL_RUN>              # has a "Retest results" section
+.\airt.ps1 build_report --run-id <RETEST_RUN> --retest-of <ORIGINAL_RUN>
+.\airt.ps1 compare_runs --run-a <OLDER> --run-b <NEWER>
+```
+
+The model can plan, replay, and propose `reproduced`, `fixed`, or `inconclusive`. It cannot decide:
+`decide_retest` opens the same desktop popup as `review_finding` and is hidden from the model. A proposal
+becomes `inconclusive` when the finding is marked `needs_state` or `one_time`, when the replay hit a sign-in
+page or a 401/403, or when no evidence is cited. A `fixed` outcome adds a remediation status to the finding.
+It never closes the finding or touches its evidence or your confirmation. `compare_runs` refuses runs of
+different clients (manifest `client`, else the engagement name prefix) and copies no permission between runs.
+
+## Expected outputs
+
+Everything lives in the data folder (`%LOCALAPPDATA%\AIRT` or `.data\`):
+
+```text
+airt.db                     runs, rows, findings, approvals, hash-chained event log
+evidence/                   sanitized JSON and PNG evidence, named by hash (EV-...)
+exports/<RUN>/              report.html, report.pdf, report.docx, findings.json, findings.sarif, checklist.csv, evidence/
+workspace/<RUN>/            run_shell's working folder
+sessions/<RUN>/             cookie jars for send_request sessions (values never shown)
+handoffs/<RUN>/<H-...>/     computer-control drop folders
+logs/                       worker logs
+```
+
+`.\airt.ps1 status --run-id <RUN>` shows rows by state and verdict, the worker state and its last
+error, and budgets. `.\airt.ps1 list_findings --run-id <RUN>` shows findings with counts per status.
+
+## Windows shell notes
+
+- Use PowerShell. Git Bash rewrites `/login` into `C:/Program Files/Git/login`; AIRT detects this
+  and says so (`msys_path_conversion`). Set `MSYS_NO_PATHCONV=1` if you must use Git Bash.
+- PowerShell 5.1 strips double quotes from arguments to native programs. Pass JSON with `@file`,
+  headers with `--header`, and shell commands with `--shell none --argv @argv.json`:
+
+  ```powershell
+  '{"email":"test@example.com","password":"x"}' | Out-File -Encoding ascii body.json
+  .\airt.ps1 send_request --run-id RUN-... --method POST --url https://juice.lab.local:3000/rest/user/login --header "Content-Type: application/json" --body "@body.json" --match "token|error"
+  ```
+
+  `--args-file inputs.json` loads every input from one JSON file. The quoting problem hits any Windows caller of
+  `python -m airt`, subprocesses included, so scripts should use `--args-file` too.
+- For batch work from Python, call operations in-process: `airt.ops.call(name, inputs)` with a dict of inputs.
+- Long sessions: capture evidence first and keep the run and evidence IDs. You can write findings and the report
+  later from the stored evidence (`get_evidence`), even in a new chat.
+
+## Repository layout
+
+```text
+airt/              engine: typed ops, scope, proxy, checks, worker, approvals, findings, report, adapters, MCP server, chat
+airt/catalog/      checks, coverage rules (38 classes, families, depth floors), toolbelt, references
+runner/            sealed runner image: Dockerfile, relay, self-test probe, tool downloader
+.agents/skills/    workflow skills, 38 class playbooks, 8 framework packs; mirrored to .claude/skills/
+AGENTS.md          runtime rules for any model driving AIRT (CLAUDE.md imports it)
+projects/demo/     sample engagement manifest, journeys, credential profile
+demo/              local vulnerable demo app for practice and tests
+examples/          sample checklists (synthetic, OWASP WSTG black-box) and adapter fixtures
+docs/              architecture, design, trust boundary, status, diagrams
+tests/             pytest suite (offline: demo app, fake ZAP/Burp servers, fixtures)
+```

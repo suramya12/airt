@@ -264,7 +264,7 @@ def preflight(scope, run_id: str, store: Store) -> Runtime | None:
     if cfg["mode"] != "docker":
         if required:
             raise OpError("the manifest requires the sealed runner (autonomy.isolation: required) but runner.mode "
-                          "is 'host' in config.yaml. Nothing was run; ask the analyst to set it up (README: Sealed "
+                          "is 'host' in config.yaml. Nothing was run; ask the analyst to set it up (docs/TOOLS.md: Sealed "
                           "runner). Do not retry in host mode", "isolation_unavailable")
         return None
     rt = runtime(cfg)

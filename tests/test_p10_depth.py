@@ -445,7 +445,7 @@ def test_plan_escalation_and_chained_from_round_trip_in_the_report(workspace, si
     b = ops.call("propose_finding", {"run_id": run_id, "title": "Admin area readable after the injection",
                                      "severity": "high", "evidence_ids": [r2["evidence_id"], r["evidence_id"]],
                                      "cwe": "CWE-89", "url": site + "/area", "chained_from": [a]})
-    assert b["chained_from"] == [a] and "attached_to" not in b               # a chained finding is never merged
+    assert b["chained_from"] == [a] and b["attached_to"] is None               # a chained finding is never merged
     sql(ws, "UPDATE findings SET review_status='validated' WHERE run_id=?", run_id)
     out = ops.call("build_report", {"run_id": run_id, "formats": "json,md,html"})
     doc = json.loads(open(out["files"]["json"], encoding="utf-8").read())

@@ -13,10 +13,10 @@ Closes: `clickjacking`. Tie every request to its cell: send_request with test_cl
 - One request is enough to settle the header question; the family count is 1.
 
 ## Families
-- `frame_protection_headers` (Frame headers): Read both framing controls on the sensitive page, as signed in. Absence is only a lead. Shapes: a GET of the page with the session jar; a note of both header values.
-- `framebuster_check` (Frame-busting scripts): Top-versus-self comparisons that blank or redirect the frame. Shapes: search the page script for top or parent comparisons.
-- `cookie_context` (Cookie context): Whether the session cookie is sent on a cross-site framed request: SameSite None or a Lax top-level rule; Lax or Strict makes a framed action fail. Shapes: `SameSite` from browser_attack_surface.
-- `action_survival` (Framed action): The action completes while framed and authenticated, shown in a browser on a test origin. Shapes: a test page you host that frames the page, own account.
+- `frame_protection_headers` (Frame headers): Read both framing controls on the sensitive page, as signed in. Absence is only a lead. Shapes: a GET of the page with the session jar; a note of both header values. Read: neither frame header nor a frame-ancestors rule on a sensitive page is a lead; either one present is a miss; a public page with no sensitive action is not a finding.
+- `framebuster_check` (Frame-busting scripts): Top-versus-self comparisons that blank or redirect the frame. Shapes: search the page script for top or parent comparisons. Read: a script that fails or can be bypassed in a frame is a lead; a working defence is a miss; a script on a page with no action is ambiguous.
+- `cookie_context` (Cookie context): Whether the session cookie is sent on a cross-site framed request: SameSite None or a Lax top-level rule; Lax or Strict makes a framed action fail. Shapes: `SameSite` from browser_attack_surface. Read: a session cookie sent on a cross-site framed request makes the lead real; Lax or Strict makes it a miss; a cookie that is not the session is ambiguous.
+- `action_survival` (Framed action): The action completes while framed and authenticated, shown in a browser on a test origin. Shapes: a test page you host that frames the page, own account. Read: the action completing inside a frame on a test origin is a hit; a blocked frame or a refused action is a miss; a framed page that shows but cannot act is ambiguous.
 
 ## Proof
 - Three things together: the page renders in an attacker-origin frame in a real browser, the sensitive action completes with the victim session cookie in that cross-site context, and a screenshot or recording of the overlay. The header absence alone is not a finding.

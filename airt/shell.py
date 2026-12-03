@@ -19,7 +19,7 @@ import os
 import subprocess
 import sys
 
-from . import authz, evidence, redact, runner, toolbelt
+from . import authz, evidence, redact, runner, sessions, toolbelt
 from .adapters.burp import chain_active
 from .common import OpError, data_root
 from .ops import op
@@ -196,13 +196,17 @@ def run_shell(run_id, command=None, purpose=None, timeout_s=None, row_id=None, s
             raise OpError("timeout_s must be an integer", "bad_input")
 
         recorder = TrafficRecorder(scope, run_id)
+        values = sessions.redaction_values(store, run_id)
+
+        def safe_block(block):
+            return {k: redact.output(v, values)[0] if isinstance(v, str) else v for k, v in block.items()}
 
         def log(kind, data):
             recorder(kind, data)                       # allowed requests become `traffic` surfaces (best effort)
             if kind == "blocked":
                 store_ev = Store(data_root())
                 try:
-                    store_ev.emit(run_id, "scope.blocked", {"via": "shell_proxy", **data})
+                    store_ev.emit(run_id, "scope.blocked", {"via": "shell_proxy", **safe_block(data)})
                 finally:
                     store_ev.close()
 
@@ -231,13 +235,17 @@ def run_shell(run_id, command=None, purpose=None, timeout_s=None, row_id=None, s
                     out, _ = p.communicate()
                 rc = p.returncode
         recorder.flush()
-        text = redact.scrub((out or b"").decode("utf-8", "replace"))
+        values.update(sessions.redaction_values(store, run_id))
+        text, withheld = redact.output((out or b"").decode("utf-8", "replace"), values)
+        safe_command, _ = redact.output(command, values)
+        safe_purpose, _ = redact.output(str(purpose or ""), values)
         excerpt, truncated = _excerpt(text)
-        observation = {"command": command, "shell": shell or "default", "purpose": purpose or "",
+        blocked = [safe_block(record) for record in px.blocked[:50]]
+        observation = {"command": safe_command, "shell": shell or "default", "purpose": safe_purpose,
                        "exit_code": rc, "isolation": "docker" if rt else "host",
                        "timed_out": timed_out, "timeout_s": timeout, "output": excerpt,
                        "output_chars": len(text), "output_truncated": truncated, "work_dir": str(work),
-                       "proxy": {"allowed": px.allowed, "blocked": px.blocked[:50]}, "via_burp": bool(burp)}
+                       "proxy": {"allowed": px.allowed, "blocked": blocked}, "via_burp": bool(burp)}
         if container is not None:
             observation["container"] = container
         if plan is not None:
@@ -246,23 +254,23 @@ def run_shell(run_id, command=None, purpose=None, timeout_s=None, row_id=None, s
                                        "notes": plan.notes}
         rec = evidence.store_json(store.data_root, observation, adapter="run_shell", run_id=run_id,
                                   row_id=row_id or "", environment=scope.environment, build=run["build"],
-                                  account_alias="anonymous", extra={"author": "model"})
+                                  account_alias="anonymous", extra={"author": "model", "secrets_withheld": withheld})
         with store.tx():
             store.insert("evidence", {k: rec[k] for k in ("id", "sha256", "path", "kind", "adapter",
                                                           "run_id", "row_id", "ts_utc")}, replace=True)
             store.add_requests_used(run_id, int(run["requests_used"]) + px.count)
-            store.emit(run_id, "shell.run", {"command": command[:500], "exit_code": rc,
+            store.emit(run_id, "shell.run", {"command": safe_command[:500], "exit_code": rc,
                                              "isolation": "docker" if rt else "host",
                                              "timed_out": timed_out, "evidence": rec["id"],
                                              "proxy_allowed": px.allowed, "proxy_blocked": len(px.blocked),
-                                             "purpose": (purpose or "")[:200]})
+                                             "purpose": safe_purpose[:200], "secrets_withheld": withheld})
             if plan is not None:
                 store.emit(run_id, "toolbelt.injected", {"tool": plan.tool, "injected": plan.injected + plan.clamped,
                                                         "direct_connection": plan.direct, "evidence": rec["id"]})
         out = {"run_id": run_id, "evidence_id": rec["id"], "exit_code": rc, "timed_out": timed_out,
                "isolation": "docker" if rt else "host",
-                "output": excerpt, "output_truncated": truncated, "work_dir": str(work),
-                "proxy": {"allowed": px.allowed, "blocked": px.blocked[:20]}, "via_burp": bool(burp),
+                "output": excerpt, "output_truncated": truncated, "secrets_withheld": withheld, "work_dir": str(work),
+                "proxy": {"allowed": px.allowed, "blocked": blocked[:20]}, "via_burp": bool(burp),
                 "budget": {"used": used + 1, "max": au["max_shell_commands"]}}
         if plan is not None:
             out["toolbelt"] = {"tool": plan.tool, "injected": plan.injected + plan.clamped,

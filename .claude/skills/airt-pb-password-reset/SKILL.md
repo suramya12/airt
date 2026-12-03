@@ -13,14 +13,14 @@ Closes: `password_reset`. Tie every request to its cell: send_request with test_
 - Use your own test accounts only. Never request resets for real users' addresses.
 
 ## Families
-- `enumeration_diff` (Enumeration by difference): Compare status, body, length and timing for an invalid address and your own known address; 20 or more samples. Shapes: a clearly invalid address vs your own; the registration and login messages for the same address.
-- `token_in_response` (Token or link in the response): The reset token or link appears in the request's own JSON or HTML. Shapes: scan the response body and headers of the reset request.
-- `token_replay` (Replay after use): A consumed token works a second time. Shapes: reuse the token after one completed reset on your account.
-- `token_binding` (Binding to requester): A token requested in one session works in another, or another account's id works with it. Shapes: the token in a clean session; the user id swapped in the confirm request.
-- `token_lifetime` (Lifetime): Use after a long delay on your own account, or read an expiry field. Shapes: the server-set expiry value; older tokens after a newer request.
-- `token_entropy` (Token quality): Sample your own tokens: counters, timestamps, short numeric codes. Show the keyspace arithmetic, never exhaust it. Shapes: five fresh tokens compared; a six-digit code with its attempt limit.
-- `confirm_step_skip` (Skipping the token): The confirm step with an empty or missing token. Shapes: an empty token; the token parameter removed; another user's marker.
-- `referrer_leak` (Referrer leakage): The token in the URL leaks through outbound requests of the reset page. Shapes: the reset page's outbound requests; its referrer policy.
+- `enumeration_diff` (Enumeration by difference): Compare status, body, length and timing for an invalid address and your own known address; 20 or more samples. Shapes: a clearly invalid address vs your own; the registration and login messages for the same address. Read: valid and invalid addresses that differ in status, body, size or timing across 20 or more samples are a hit; identical responses within noise are a miss.
+- `token_in_response` (Token or link in the response): The reset token or link appears in the request's own JSON or HTML. Shapes: scan the response body and headers of the reset request. Read: the token or link in the response of the request itself is a hit; a generic message is a miss.
+- `token_replay` (Replay after use): A consumed token works a second time. Shapes: reuse the token after one completed reset on your account. Read: a consumed token that works again is a hit; a rejection is a miss.
+- `token_binding` (Binding to requester): A token requested in one session works in another, or another account's id works with it. Shapes: the token in a clean session; the user id swapped in the confirm request. Read: a token from one session or account working in another is a hit; a bound token is a miss.
+- `token_lifetime` (Lifetime): Use after a long delay on your own account, or read an expiry field. Shapes: the server-set expiry value; older tokens after a newer request. Read: a token that works after a long delay, or an expiry field that is far away, is a hit; a short expiry is a miss.
+- `token_entropy` (Token quality): Sample your own tokens: counters, timestamps, short numeric codes. Show the keyspace arithmetic, never exhaust it. Shapes: five fresh tokens compared; a six-digit code with its attempt limit. Read: counters, timestamps or short numeric codes are a hit; long random values are a miss; show the arithmetic and never exhaust it.
+- `confirm_step_skip` (Skipping the token): The confirm step with an empty or missing token. Shapes: an empty token; the token parameter removed; another user's marker. Read: the confirm step succeeding with an empty or missing token is a hit; an error is a miss.
+- `referrer_leak` (Referrer leakage): The token in the URL leaks through outbound requests of the reset page. Shapes: the reset page's outbound requests; its referrer policy. Read: the token appearing in an outbound request or Referer is a hit; none is a miss.
 
 ## Proof
 - Enumeration: a reproducible, server-state difference over at least 20 samples (not a generic text). Token in response: the token resets your own test account. Replay: the second use of a consumed token succeeds. Referrer: the token seen in a cross-origin request header captured on a host you control.

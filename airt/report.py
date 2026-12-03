@@ -202,7 +202,9 @@ def _finding_entry(store: Store, f: dict, out_dir: Path, warnings: set, checks: 
     insts = [{**{k: i[k] for k in ("instance_id", "method", "url", "param", "status", "evidence_ids")},
               "endpoint": findings.endpoint_display(i["url"], i["param"]),
               "validated": i["status"] == "validated"} for i in findings.list_instances(store, f["id"])]
-    sev = cvss_severity(score) if score is not None else v["severity"]          # the severity follows the CVSS band
+    band = cvss_severity(score) if score is not None else None
+    sev = v["severity_override"] or band or v["severity"]
+    alerts = findings.scanner_counts(store, f["id"]) if v["source_kind"] == "tool" else {}
     ids = list(v["evidence_ids"]) + list(v["validation_evidence"])
     ids += [s["evidence_id"] for s in v["screenshots"]]
     ids += [i for inst in insts for i in inst["evidence_ids"]]
@@ -216,9 +218,10 @@ def _finding_entry(store: Store, f: dict, out_dir: Path, warnings: set, checks: 
             "integrity_warnings": bad, "retest": f.get("retest"), "retest_note": f.get("retest_note"),
             "remediation_status": remediation_status(store, f["id"]),
             "instances": insts,
+            "alerts_by_url": alerts,
             "reviewer_checks": list(((checks or {}).get(f["id"]) or {}).get("gates") or []),
             "cvss_score": score, "cvss_version": version,
-            "cvss_severity": cvss_severity(score) if score is not None and version == "3.1" else None,
+            "cvss_severity": band,
             "created_at": f["created_at"]}
 
 
@@ -308,6 +311,13 @@ def _tools(store: Store, run_id: str) -> list[str]:
 
 
 # ------------------------------------------------------------------ what the document shows
+def override_text(e: dict) -> str:
+    if not e["severity_override"]:
+        return ""
+    band = e["cvss_severity"] or "unrated"
+    return f"Severity override {e['severity_override']} (CVSS band {band}). {e['override_reason']}"
+
+
 def prepare(store: Store, d: dict, final: bool, retest_of=None) -> tuple[dict, dict]:
     """(ctx, pngs): the reportable findings in order with figures numbered through the whole report."""
     ok_status = ("confirmed",) if final else ("validated", "confirmed")
@@ -350,6 +360,7 @@ def prepare(store: Store, d: dict, final: bool, retest_of=None) -> tuple[dict, d
                 e["references"] = refs
         details.append({
             "finding_id": e["finding_id"], "title": e["title"], "severity": e["severity"], "status": e["review_status"],
+            "override_text": override_text(e),
             "cwe_text": f"CWE-{e['cwe']}" if e["cwe"] else "Not provided", "owasp_text": e["owasp"] or "Not provided",
             "cvss_text": f"{e['cvss_score']} (CVSS {e['cvss_version']})" if e["cvss_score"] is not None else "Not provided",
             "vector_text": vec or "Not provided", "observation": e["observation"], "impact": e["impact"],
@@ -363,8 +374,10 @@ def prepare(store: Store, d: dict, final: bool, retest_of=None) -> tuple[dict, d
     for x in details:
         counts[x["severity"]] = counts.get(x["severity"], 0) + 1
     ctx = {"final": final, "details": details, "sev_counts": counts, "tools": [],
-           "leads": [e for e in entries if e["review_status"] == "proposed"
-                     or (final and e["review_status"] == "validated")],
+           "leads": [{**e, "override_text": override_text(e)} for e in entries
+                     if not e["superseded_by"] and (e["review_status"] == "proposed"
+                     or (final and e["review_status"] == "validated"))],
+           "scanner_issues": [e for e in entries if e["alerts_by_url"]],
            "rejected": [e for e in entries if e["review_status"] in REJECTED]}
     ctx["retests"] = d["retests"] = report_section(store, d, final, pngs, retest_of)
     return ctx, pngs
@@ -406,6 +419,8 @@ def _md_finding(e: dict, dups: dict) -> list[str]:
     if e["cvss_vector"]:
         meta.append(f"CVSS: {_md(e['cvss_vector'])}" + (f" ({e['cvss_score']})" if e["cvss_score"] is not None else ""))
     out.append("- " + "; ".join(meta))
+    if e["severity_override"]:
+        out.append("- " + _md(override_text(e)))
     if e["integrity_warnings"]:
         out.append("- **Integrity warning:** " + _md(", ".join(e["integrity_warnings"])))
     if e["retest"]:
@@ -457,7 +472,7 @@ def render_md(d: dict, ctx: dict) -> str:
     h, c = d["header"], d["coverage"]
     dups: dict = {}
     for e in d["findings"]:
-        if e["review_status"] == "duplicate":
+        if e["review_status"] == "duplicate" or e["superseded_by"]:
             dups.setdefault(e["duplicate_of"], []).append(e)
     out = [f"# AIRT report: {_md(h['engagement'])} ({'FINAL' if ctx['final'] else 'DRAFT'})", ""]
     if not ctx["final"]:
@@ -530,6 +545,12 @@ def render_md(d: dict, ctx: dict) -> str:
                    f"{s.get('out_of_scope_dropped', '-')} out of scope dropped")
     if not d["scanner_imports"]:
         out.append("- none")
+    if ctx["scanner_issues"]:
+        out += ["", "### Scanner issues", "", "| Issue | Tool | Affected URLs | Alerts |", "| --- | --- | ---: | ---: |"]
+        for e in ctx["scanner_issues"]:
+            counts = e["alerts_by_url"]
+            out.append(f"| {e['finding_id']} {_md(e['title'])} | {_md(e['adapter'])} | {sum(bool(u) for u in counts)} | "
+                       f"{sum(counts.values())} |")
     a = d["autonomous_activity"]
     out += ["", "## Autonomous activity", "", f"- send_request requests: {a['send_request_requests']}",
             f"- run_shell commands: {a['run_shell_commands']}", f"- run_shell isolation: {_md(a['shell_isolation'])}",
@@ -549,7 +570,7 @@ def render_sarif(d: dict) -> dict:
     level = {"critical": "error", "high": "error", "medium": "warning"}
     rules, results = {}, []
     for e in d["findings"]:
-        if e["review_status"] == "duplicate":
+        if e["review_status"] == "duplicate" or e["superseded_by"]:
             continue
         rid = _rule_id(e)
         rules.setdefault(rid, {"id": rid, "name": e["title"][:120], "shortDescription": {"text": e["title"][:200]},
@@ -558,6 +579,8 @@ def render_sarif(d: dict) -> dict:
                "message": {"text": (e["title"] + (": " + e["observation"] if e["observation"] else ""))[:2000]},
                "properties": {"findingId": e["finding_id"], "reviewStatus": e["review_status"],
                               "severity": e["severity"], "sourceKind": e["source_kind"],
+                              "severityOverride": e["severity_override"], "overrideReason": e["override_reason"],
+                              "cvssSeverity": e["cvss_severity"],
                               "evidenceIds": [r["id"] for r in e["evidence"]],
                               "likelyFalsePositive": e["likely_false_positive"]}}
         urls = list(dict.fromkeys([i["url"] for i in e["instances"] if i["url"]] or ([e["url"]] if e["url"] else [])))

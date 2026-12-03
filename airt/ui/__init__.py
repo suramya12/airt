@@ -12,11 +12,14 @@ import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
-from .. import bridge, chat_workers, redact, review_chat as chat
-from ..common import OpError, data_root, load_config
-from ..providers import PRESETS, _backend, remove_key, save_settings
+from .. import bridge, chat_workers, credentials, pilot, redact, review_chat as chat
+from ..common import OpError, data_root, kit_root, load_config, projects_dir
+from ..providers import PRESETS, _backend, remove_key, save_settings, update_section
 from ..providers.client import Provider
+from ..scope import origin_of
+from ..store import Store
 
 BOOT_SCRIPT = """(async () => {
   const token = location.hash.slice(1) || sessionStorage.getItem('airt-token');
@@ -31,6 +34,9 @@ BOOT_SCRIPT = """(async () => {
 BOOT = ('<!doctype html><meta charset="utf-8"><title>AIRT</title>'
         '<p>Open the local chat link printed in the AIRT terminal.</p><script>' + BOOT_SCRIPT + '</script>')
 MAX_BODY = 128 * 1024
+MODES = ("pilot", "agent")
+MAX_PILOT_EVENTS = 1000
+INTAKE_BUDGETS = {"max_requests": 5000, "max_minutes": 240, "max_concurrency": 2}
 
 
 def _hash(text):
@@ -39,8 +45,89 @@ def _hash(text):
 
 def _public_settings():
     cfg = load_config().get("chat") or {}
-    return {k: cfg[k] for k in ("provider", "base_url", "model", "max_usd", "max_tokens_per_session",
-                                "max_usd_per_run", "max_tokens_per_run", "workers") if k in cfg}
+    out = {k: cfg[k] for k in ("provider", "base_url", "model", "max_usd", "max_tokens_per_session",
+                               "max_usd_per_run", "max_tokens_per_run", "workers") if k in cfg}
+    out["mode"] = _mode(cfg)
+    return out
+
+
+def _mode(cfg=None):
+    """chat.mode: pilot (default) or agent. Anything else reads as pilot."""
+    mode = ((cfg if cfg is not None else load_config().get("chat") or {}).get("mode") or "pilot")
+    return mode if mode in MODES else "pilot"
+
+
+def _approval_command(run_id):
+    launcher = ".\\airt.cmd" if os.name == "nt" else "./airt.sh"
+    return f"{launcher} authorize_active --run-id {run_id}"
+
+
+def _intake_origins(origins):
+    if not isinstance(origins, list) or not origins:
+        raise OpError("Enter at least one target origin.", "bad_input")
+    for url in origins:
+        if isinstance(url, str) and origin_of(url) and not re.search(r"[\s\\?#]", url):
+            parts = urlsplit(url)
+            if parts.username is None and parts.path in ("", "/"):
+                continue
+        raise OpError("Enter HTTP or HTTPS origins without credentials, paths, or query parameters.", "bad_input")
+    return origins
+
+
+def _intake(body):
+    text_fields = {"authorization_ref", "environment", "project", "credential_profile", "account_alias",
+                   "checklist_path", "active_testing"}
+    if body.keys() - (text_fields | {"origins", "autonomy_full", *INTAKE_BUDGETS}):
+        raise OpError("Unexpected engagement field.", "bad_input")
+    if any(not isinstance(body[key], str) for key in text_fields & body.keys()):
+        raise OpError("Engagement text fields must be strings.", "bad_input")
+    active = body.get("active_testing", "approve") or "approve"
+    if active not in ("approve", "auto"):
+        raise OpError("Active testing is approve or auto.", "bad_input")
+    autonomy_full = body.get("autonomy_full", False)
+    if type(autonomy_full) is not bool:
+        raise OpError("Autonomy full is a checkbox.", "bad_input")
+    reference = body.get("authorization_ref", "")
+    # create_manifest also writes the reference into a single-line YAML comment.
+    if not reference.strip() or reference.splitlines() != [reference]:
+        raise OpError("Enter a single-line authorization reference.", "bad_input")
+    environment = body.get("environment", "").strip()
+    if not environment:
+        raise OpError("Enter the environment.", "bad_input")
+    origins = _intake_origins(body.get("origins"))
+    budgets = {key: body.get(key, default) for key, default in INTAKE_BUDGETS.items()}
+    if any(type(value) is not int or value <= 0 for value in budgets.values()):
+        raise OpError("Request, minute, and concurrency budgets must be positive integers.", "bad_input")
+    project = body.get("project", "").strip() or "local"
+    profile = body.get("credential_profile", "").strip() or "none"
+    alias = body.get("account_alias", "").strip()
+    if not all(re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9._-]*", name) for name in (project, profile)):
+        raise OpError("Enter a project name and credential profile name without path separators.", "bad_input")
+    accounts = {}
+    if profile.lower() != "none":
+        if not alias or alias not in credentials.load_profile(profile, projects_dir() / project):
+            raise OpError("Enter an account alias from the selected credential profile.", "bad_credentials")
+        accounts[alias] = {"role": "user"}
+    elif alias:
+        raise OpError("Select a credential profile for the account alias.", "bad_credentials")
+
+    checklist = body.get("checklist_path", "").strip() or str(kit_root() / "examples" / "checklist-wstg-blackbox.csv")
+    if not Path(checklist).expanduser().is_file():
+        raise OpError("Checklist file not found.", "checklist_not_found")
+    scope_id = "local-" + secrets.token_hex(8)
+    ok, manifest = bridge.invoke("create_manifest", {
+        "project": project, "scope_id": scope_id, "origins": origins, "authorization_ref": reference,
+        "environment": environment, "accounts": accounts, "credential_profile": profile, "budgets": budgets,
+        "active_testing": active, "autonomy": "full" if autonomy_full else "off", "model_requests": "off",
+    })
+    if not ok:
+        raise OpError(manifest["error"], manifest["code"])
+    ok, run = bridge.invoke("start_engagement", {
+        "target_url": origins[0], "scope_id": scope_id, "credential_profile": profile, "checklist_path": checklist,
+    })
+    if not ok:
+        raise OpError(f"Scope {scope_id} was created. The run could not start. {run['error']}", run["code"])
+    return {**run, "approval_command": _approval_command(run["run_id"])}
 
 
 def png(chat_id, evidence_id):
@@ -70,12 +157,58 @@ def _open_folder(run_id):
     return {"message": "Opened report folder."}
 
 
+class PilotJob:
+    """One pilot engine running in a background thread for one run. Progress is polled, never pushed."""
+
+    def __init__(self, run_id):
+        self.run_id, self.events, self.summary = run_id, [], None
+        self.cancel, self.lock, self.thread, self.counters = threading.Event(), threading.Lock(), None, None
+        self.dropped = 0
+
+    def add(self, event):
+        with self.lock:
+            if event.get("stage") == "counters":
+                self.counters = {k: event.get(k) for k in ("cells_done", "cells_open", "findings", "requests",
+                                                           "model_calls", "spend")}
+            self.events.append(event)
+            if len(self.events) > MAX_PILOT_EVENTS:
+                self.dropped += len(self.events) - MAX_PILOT_EVENTS
+                del self.events[:len(self.events) - MAX_PILOT_EVENTS]
+
+    @property
+    def running(self):
+        return self.thread is not None and self.thread.is_alive()
+
+    def view(self, after):
+        with self.lock:
+            start = max(0, after - self.dropped)
+            return {"running": self.running, "events": self.events[start:start + 200],
+                    "next": self.dropped + min(len(self.events), start + 200), "counters": self.counters,
+                    "summary": self.summary}
+
+
+def _run_status(run_id):
+    store = Store(data_root())
+    try:
+        return store.get_run(run_id)["status"]
+    finally:
+        store.close()
+
+
+def _pilot_run_id(body):
+    run_id = body.get("run_id")
+    if not isinstance(run_id, str) or not chat.RUN_ID.fullmatch(run_id) or run_id not in chat.runs():
+        raise OpError("Select an existing run.", "bad_input")
+    return run_id
+
+
 class LocalServer(ThreadingHTTPServer):
     daemon_threads = True
 
     def __init__(self):
         self.token = secrets.token_urlsafe(32)
         self.lock = threading.RLock()
+        self.pilots = {}
         self.page = Path(__file__).with_name("index.html").read_text(encoding="utf-8")
         js = re.search(r"<script>(.*?)</script>", self.page, re.S)[1]
         css = re.search(r"<style>(.*?)</style>", self.page, re.S)[1]
@@ -146,6 +279,9 @@ class Handler(BaseHTTPRequestHandler):
                         self.respond(200, {"chat": _public_settings(), "presets": PRESETS, "runs": chat.runs(),
                                            "chats": chat.list_chats(), "keychain": _backend() is not None})
                     return
+                if urlsplit(self.path).path == "/pilot/progress":
+                    self.respond(200, self.pilot_progress(parse_qs(urlsplit(self.path).query)))
+                    return
                 parts = self.path.split("/")
                 if len(parts) == 3 and parts[1] == "sessions":
                     with self.server.lock:
@@ -203,6 +339,15 @@ class Handler(BaseHTTPRequestHandler):
             return remove_key(body["provider"])
         if self.path == "/sessions":
             return {"id": chat.new_chat(body.get("run_id", ""))}
+        if self.path == "/intake":
+            return _intake(body)
+        if self.path == "/mode":
+            if body.get("mode") not in MODES:
+                raise OpError("Mode is pilot or agent.", "bad_input")
+            update_section("chat", {"mode": body["mode"]})
+            return {"mode": body["mode"]}
+        if self.path in ("/pilot/start", "/pilot/pause", "/pilot/stop"):
+            return self.pilot_action(self.path.rsplit("/", 1)[1], body)
         if self.path == "/panel":
             run_id = chat.transcript(body["id"])[0]["run_id"]
             action = body.get("action", "status")
@@ -212,14 +357,73 @@ class Handler(BaseHTTPRequestHandler):
                 return _open_folder(run_id)
             if action == "build_report":
                 ok, result = bridge.invoke("build_report", {"run_id": run_id})
-            elif action in {"status", "waiting", "list_findings", "coverage_status"}:
+            elif action in {"status", "waiting", "list_findings", "coverage_status", "authz_status"}:
                 ok, result = chat.review_op(run_id, action, {})
             else:
                 raise OpError("Unknown panel action.", "not_found")
             if not ok:
                 raise OpError(result["error"], result["code"])
+            if action == "authz_status" and not result["authorized"]:
+                return {**result, "approval_command": _approval_command(run_id)}
             return result
         raise OpError("Unknown route.", "not_found")
+
+    def pilot_progress(self, query):
+        run_id = (query.get("run_id") or [""])[0]
+        if not chat.RUN_ID.fullmatch(run_id):
+            raise OpError("Select an existing run.", "bad_input")
+        try:
+            after = max(0, int((query.get("after") or ["0"])[0]))
+        except ValueError:
+            raise OpError("after is a number.", "bad_input")
+        job = self.server.pilots.get(run_id)
+        if job is None:
+            return {"running": False, "events": [], "next": 0, "counters": None, "summary": None}
+        return job.view(after)
+
+    def pilot_action(self, action, body):
+        run_id = _pilot_run_id(body)
+        job = self.server.pilots.get(run_id)
+        live = job is not None and job.running
+        if action == "pause":
+            ok, res = bridge.invoke("pause", {"run_id": run_id})       # the engine stops before its next call
+            if not ok:
+                raise OpError(res["error"], res["code"])
+            return {"running": live, "run_status": "paused"}
+        if action == "stop":
+            if live:
+                job.cancel.set()
+            return {"running": live, "stopping": live}
+        # start
+        if _mode() != "pilot":
+            raise OpError("Pilot mode is off: choose Pilot in Settings.", "wrong_mode")
+        if live:
+            raise OpError("A pilot is already running for this run.", "pilot_running")
+        config = load_config().get("chat") or {}
+        if not config.get("model") or not config.get("provider"):
+            raise OpError("Choose a provider and model in Settings.", "setup_required")
+        provider = Provider(config)
+        if _run_status(run_id) == "paused":                        # the analyst pressing Start resumes it
+            ok, res = bridge.invoke("resume", {"run_id": run_id})
+            if not ok:
+                raise OpError(res["error"], res["code"])
+        job = PilotJob(run_id)
+        engine = pilot.PilotEngine(run_id, provider, config, job.add, job.cancel.is_set)
+
+        def work():
+            try:
+                job.summary = engine.run()
+            except Exception as exc:                # say what failed; never a traceback with possible secrets
+                detail = redact.scrub(f"{type(exc).__name__}: {exc}")[:300]
+                job.add({"type": "pilot", "stage": "error", "detail": detail})
+                job.summary = {"run_id": run_id, "stopped": "error", "detail": detail}
+            finally:
+                job.add({"type": "pilot", "stage": "finished"})
+
+        job.thread = threading.Thread(target=work, daemon=True, name=f"airt-pilot-{run_id}")
+        self.server.pilots[run_id] = job
+        job.thread.start()
+        return {"running": True}
 
     def stream_chat(self, body):
         chat_id, text = body["id"], body["text"]

@@ -17,6 +17,13 @@ from .scope import load_manifest
 
 WIDE_WINDOW = {"start": "2026-01-01T00:00:00Z", "end": "2035-12-31T23:59:59Z"}
 DEFAULT_BUDGETS = {"max_requests": 2000, "max_concurrency": 2, "max_minutes": 480}
+# create_manifest budget_preset: run budgets, plus the shell and model-request limits of `deep`.
+BUDGET_PRESETS = {
+    "light": {"budgets": {"max_requests": 500, "max_minutes": 30, "max_concurrency": 1}},
+    "standard": {"budgets": {"max_requests": 3000, "max_minutes": 240, "max_concurrency": 2}},
+    "deep": {"budgets": {"max_requests": 20000, "max_minutes": 720, "max_concurrency": 4},
+             "max_shell_commands": 2000, "model_requests": 15000},
+}
 
 
 def _as_list(v, default=None):
@@ -41,17 +48,25 @@ def _as_dict(v, default=None):
 @op(("project", "scope_id", "origins", "authorization_ref", "environment"),
     ("path_allow", "path_deny", "identity_providers", "accounts", "credential_profile",
      "window_start", "window_end", "budgets", "journeys_allowed", "policies", "tls_verify",
-     "active_testing", "build_source", "overwrite", "model_requests", "autonomy", "login_hosts"),
+     "active_testing", "build_source", "overwrite", "model_requests", "autonomy", "login_hosts",
+     "budget_preset"),
     "Write an approved engagement manifest from intake fields. authorization_ref is required. "
     "autonomy=full (the analyst's choice, off by default) lets the model send its own payloads and run "
     "shell/pentest tools through AIRT's scope proxy after one run-level popup approval. "
-    "model_requests=on allows only the payloads.")
+    "model_requests=on allows only the payloads. budget_preset light (500 requests, 30 minutes, concurrency 1), "
+    "standard (3000, 240, 2) or deep (20000, 720, 4; shell 2000 and model requests 15000 when those are on) "
+    "sets the budgets; an explicit budgets object overrides the preset's matching keys.")
 def create_manifest(project, scope_id, origins, authorization_ref, environment,
                     path_allow=None, path_deny=None, identity_providers=None, accounts=None,
                     credential_profile=None, window_start=None, window_end=None, budgets=None,
                     journeys_allowed=None, policies=None, tls_verify=True, active_testing="approve",
                     build_source="header", overwrite=False, model_requests="off", autonomy="off",
-                    login_hosts=None):
+                    login_hosts=None, budget_preset=None):
+    preset = None
+    if budget_preset not in (None, ""):
+        preset = str(budget_preset).strip().lower()
+        if preset not in BUDGET_PRESETS:
+            raise OpError(f"budget_preset must be one of {sorted(BUDGET_PRESETS)}", "bad_input")
     origins = _as_list(origins)
     if not origins:
         raise OpError("origins is required (one or more https://host[:port])", "bad_input")
@@ -73,7 +88,8 @@ def create_manifest(project, scope_id, origins, authorization_ref, environment,
         "identity_providers": _as_list(identity_providers, []),
         "accounts": accounts_d,
         "window": window,
-        "budgets": _as_dict(budgets, DEFAULT_BUDGETS),
+        "budgets": ({**BUDGET_PRESETS[preset]["budgets"], **_as_dict(budgets)} if preset
+                    else _as_dict(budgets, DEFAULT_BUDGETS)),
         "journeys_allowed": _as_list(journeys_allowed, []),
         "policies": _as_dict(policies, {}),
         "tls": {"verify": _truthy(tls_verify)},
@@ -92,6 +108,11 @@ def create_manifest(project, scope_id, origins, authorization_ref, environment,
                                 "stop_gate": True, "max_auto_continue": 30}
         mr = manifest.get("model_requests") or {"enabled": True, "methods": ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH"]}
         manifest["model_requests"] = {**mr, "max_requests": 3000}      # full coverage needs more than 200
+    if preset == "deep":
+        if "autonomy" in manifest:
+            manifest["autonomy"]["max_shell_commands"] = BUDGET_PRESETS["deep"]["max_shell_commands"]
+        if "model_requests" in manifest:
+            manifest["model_requests"]["max_requests"] = BUDGET_PRESETS["deep"]["model_requests"]
     dest = projects_dir() / project / "engagements" / f"{scope_id}.yaml"
     if dest.exists() and not _truthy(overwrite):
         raise OpError(f"manifest already exists: {dest} (pass overwrite to replace)", "exists")
@@ -112,7 +133,8 @@ def create_manifest(project, scope_id, origins, authorization_ref, environment,
         "project": project, "scope_id": scope_id, "path": str(dest), "origins": origins,
         "environment": environment, "open_target": open_target, "active_testing": at,
         "model_requests": "model_requests" in manifest or au == "full", "autonomy": au,
-        "accounts": sorted(accounts_d.keys()), "validated": True,
+        "accounts": sorted(accounts_d.keys()), "validated": True, "budgets": manifest["budgets"],
+        "budget_preset": preset,
         "next_action": (f"start_engagement --target-url {origins[0]} --scope-id {scope_id} "
                         f"--credential-profile {cred} --checklist-path <checklist>"),
         "note": ("Open target: no credentials; sign-in checks will be marked not applicable." if open_target

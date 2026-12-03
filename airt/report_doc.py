@@ -36,6 +36,16 @@ def _marked_title(finding: dict) -> str:
     return finding["title"] + (" (Integrity warning: " + ", ".join(ids) + ")" if ids else "")
 
 
+def _lead_severity(finding: dict) -> str:
+    return finding["override_text"] or finding["severity"]
+
+
+def _scanner_rows(ctx: dict) -> list[tuple]:
+    return [(f"{e['finding_id']} {e['title']}", e["adapter"],
+             sum(bool(url) for url in e["alerts_by_url"]), sum(e["alerts_by_url"].values()))
+            for e in ctx["scanner_issues"]]
+
+
 def _safe_link(url: str) -> str | None:
     return url if re.match(r"https?://[^\s]+$", str(url or "")) else None
 
@@ -113,6 +123,8 @@ def _finding_table(x: dict, pngs: dict, final: bool) -> str:
         f"{_e(x['vector_text'])}</td></tr>"]
     obs = (f"<span class='lab'>Observation</span>{_e(_or_np(x['observation']))}"
            f"<span class='lab' style='margin-top:6px'>Potential impact</span>{_e(_or_np(x['impact']))}")
+    if x["override_text"]:
+        obs = f"<p>{_e(x['override_text'])}</p>" + obs
     if x["evidence_ids"]:
         obs += f"<p class='small'>Evidence: {_e(', '.join(x['evidence_ids']))}</p>"
     if x["integrity_warnings"]:
@@ -263,7 +275,7 @@ def build_html(d: dict, ctx: dict, pngs: dict) -> str:
     b.append(_retests_html(ctx.get("retests"), pngs))
     b.append("<h2>Appendices</h2><h3>A. Unvalidated leads</h3>")
     b.append(("<table class='plain'><tr><th>ID</th><th>Title</th><th>Severity</th><th>Status</th><th>URL</th></tr>"
-              + "".join(f"<tr><td>{_e(x['finding_id'])}</td><td>{_e(_marked_title(x))}</td><td>{_e(x['severity'])}</td>"
+              + "".join(f"<tr><td>{_e(x['finding_id'])}</td><td>{_e(_marked_title(x))}</td><td>{_e(_lead_severity(x))}</td>"
                         f"<td>{_e(x['review_status'])}</td><td>{_e(x['url'])}</td></tr>" for x in ctx["leads"])
               + "</table>") if ctx["leads"] else "<p>None.</p>")
     b.append("<h3>B. False positives and rejected findings</h3>")
@@ -271,6 +283,11 @@ def build_html(d: dict, ctx: dict, pngs: dict) -> str:
               + "".join(f"<tr><td>{_e(x['finding_id'])}</td><td>{_e(_marked_title(x))}</td><td>{_e(x['review_status'])}</td>"
                         f"<td>{_e(x['triage_note'] or x['likely_false_positive'] or '')}</td></tr>" for x in ctx["rejected"])
               + "</table>") if ctx["rejected"] else "<p>None.</p>")
+    if ctx["scanner_issues"]:
+        b.append("<h3>Scanner issues</h3><table class='plain'><tr><th>Issue</th><th>Tool</th>"
+                 "<th>Affected URLs</th><th>Alerts</th></tr>" + "".join(
+                     "<tr>" + "".join(f"<td>{_e(value)}</td>" for value in row) + "</tr>"
+                     for row in _scanner_rows(ctx)) + "</table>")
     c = d["coverage"]
     b.append("<h3>C. Checklist coverage</h3><table class='plain'>" + "".join(
         f"<tr><th style='width:60%'>{_e(label)}</th><td>{c[key]}</td></tr>" for label, key in (
@@ -415,6 +432,8 @@ def _docx_finding(doc, x: dict, pngs: dict, final: bool) -> None:
     _para(c, _or_np(x["observation"]))
     _para(c, "Potential impact", bold=True)
     _para(c, _or_np(x["impact"]))
+    if x["override_text"]:
+        _para(c, x["override_text"])
     if x["evidence_ids"]:
         _para(c, "Evidence: " + ", ".join(x["evidence_ids"]), size=8.5)
     if x["integrity_warnings"]:
@@ -593,12 +612,15 @@ def build_docx(d: dict, ctx: dict, pngs: dict, path) -> None:
     doc.add_heading("Appendices", 1)
     doc.add_heading("A. Unvalidated leads", 2)
     _docx_table(doc, ("ID", "Title", "Severity", "Status", "URL"),
-                [(x["finding_id"], _marked_title(x), x["severity"], x["review_status"], x["url"]) for x in ctx["leads"]]
+                [(x["finding_id"], _marked_title(x), _lead_severity(x), x["review_status"], x["url"]) for x in ctx["leads"]]
                 or [("None", "", "", "", "")])
     doc.add_heading("B. False positives and rejected findings", 2)
     _docx_table(doc, ("ID", "Title", "Status", "Note"),
                 [(x["finding_id"], _marked_title(x), x["review_status"], x["triage_note"] or x["likely_false_positive"] or "")
                  for x in ctx["rejected"]] or [("None", "", "", "")])
+    if ctx["scanner_issues"]:
+        doc.add_heading("Scanner issues", 2)
+        _docx_table(doc, ("Issue", "Tool", "Affected URLs", "Alerts"), _scanner_rows(ctx))
     c = d["coverage"]
     doc.add_heading("C. Checklist coverage", 2)
     _docx_table(doc, ("Rows", "Count"), [(label, str(c[key])) for label, key in (

@@ -27,6 +27,7 @@ GATES = {
     "G8": "Duplicate path of another finding",
     "G9": "Report fields or figures missing",
 }
+RUN_GATES = {"G10": "Hints neither tested nor dismissed"}      # run-level: warns, never blocks a finding
 SEV_RANK = {"info": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
 DEAD_STATUSES = ("tested_clean", "not_applicable")
 HYGIENE_CWES = {"16", "693", "1021", "1004", "614", "524", "525", "1275", "346"}
@@ -203,6 +204,16 @@ def failing(store: Store, run_id: str) -> list[dict]:
             for r in evaluate_run(store, run_id).values() if r["fails"]]
 
 
+def hint_gate(store: Store, run_id: str) -> dict:
+    """G10 open hints: hints raised for this run that are neither tested nor dismissed. A warning; it never blocks."""
+    from . import hints
+    h = hints.open_hints(store, run_id, limit=10)
+    return {"gate": "G10", "name": RUN_GATES["G10"], "result": "PASS" if not h["total"] else "WARN",
+            "reason": "no open hints" if not h["total"] else
+            f"{h['total']} hint(s) open: answer each with ack_hint (tested with evidence, or not_applicable with a reason)",
+            "open_hints": [{"hint_id": x["hint_id"], "id": x["id"], "target": x["target"]} for x in h["hints"]]}
+
+
 def stored_notes(f) -> list[dict]:
     try:
         v = json.loads(f.get("review_notes") or "[]")
@@ -236,8 +247,10 @@ def critique_findings(run_id):
                                                                  redact.scrub(g["reason"])[:500], ts))
             store.emit(run_id, "critique.run", {"findings": len(res), "failing": sum(1 for r in res.values() if r["fails"])})
         bad = [r for r in res.values() if r["fails"]]
+        g10 = hint_gate(store, run_id)
         return redact.scrub({
             "run_id": run_id, "findings": list(res.values()), "failing": len(bad), "passing": len(res) - len(bad),
+            "run_gates": [g10],
             "note": ("every finding passes all gates" if not bad else
                      f"{len(bad)} finding(s) have a FAIL; fix them before ending the run: " +
                      "; ".join(f"{r['finding_id']} {','.join(r['fails'])}" for r in bad[:10]))})

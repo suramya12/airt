@@ -16,18 +16,20 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 import ssl
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime
 
 from . import authz, evidence, redact, sessions
 from .adapters.burp import chain_active, chain_declared
-from .common import OpError, data_root
+from .common import OpError, data_root, now_iso
 from .ops import _truthy, op
-from .scope import load_manifest
+from .scope import load_manifest, origin_of
 from .store import Store
 
 BLOCKED_HEADERS = {"cookie", "authorization", "proxy-authorization", "host", "content-length",
@@ -37,6 +39,7 @@ TIMEOUT = 20
 REDIRECT_STATUSES = (301, 302, 303, 307, 308)
 MAX_HOPS = 5
 SLICE_MAX, MAX_HITS, CONTEXT, MAX_MATCH_CHARS, MAX_PATTERN = 20000, 50, 120, 400, 500
+HEALTH_ERROR_THRESHOLD, HEALTH_INITIAL_SECONDS, HEALTH_MAX_SECONDS = 5, 30, 600
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -109,6 +112,84 @@ def _sent_count(store: Store, run_id: str) -> int:
                               (run_id,)).fetchone()[0]
 
 
+def _target_health(store: Store, run_id: str) -> dict:
+    errors, last_error, saw_response = 0, None, False
+    for row in store.conn.execute("SELECT ts_utc,payload_json FROM events "
+                                  "WHERE run_id=? AND type='probe.sent' ORDER BY id DESC", (run_id,)):
+        payload = json.loads(row["payload_json"])
+        if payload.get("error"):
+            errors += 1
+            last_error = last_error or row["ts_utc"]
+        elif payload.get("evidence"):
+            saw_response = True
+            break                               # redirect hops alone do not complete an operation
+    backoff, retry_after = 0, 0
+    if errors >= HEALTH_ERROR_THRESHOLD:
+        exponent = min(errors - HEALTH_ERROR_THRESHOLD, HEALTH_MAX_SECONDS.bit_length())
+        backoff = min(HEALTH_MAX_SECONDS, HEALTH_INITIAL_SECONDS * 2 ** exponent)
+        elapsed = (datetime.fromisoformat(now_iso()) - datetime.fromisoformat(last_error)).total_seconds()
+        retry_after = max(0, math.ceil(backoff - max(0, elapsed)))
+    return {"run_id": run_id, "consecutive_network_errors": errors,
+            "last_network_error_at": last_error, "backoff_seconds": backoff, "retry_after_seconds": retry_after,
+            "state": ("target_unavailable" if retry_after else "network_error" if errors else
+                      "response_received" if saw_response else "unknown")}
+
+
+def _require_target_available(store: Store, run_id: str):
+    after = _target_health(store, run_id)["retry_after_seconds"]
+    if after:
+        raise OpError(f"model requests paused after consecutive network errors; retry after {after} seconds",
+                      "target_unavailable")
+
+
+def _canary_urls(store: Store, run_id: str, scope) -> dict:
+    """One static and one dynamic URL to probe with: the run's own surfaces when it has them (query dropped), else the
+    primary origin's /favicon.ico and /."""
+    def pick(static: bool) -> str:
+        for r in store.conn.execute(
+                "SELECT example_url FROM surface WHERE run_id=? AND method='GET' AND example_url IS NOT NULL "
+                "AND path_template " + ("" if static else "NOT ") + "LIKE '%{static}' ORDER BY first_seen, id", (run_id,)):
+            sp = urllib.parse.urlsplit(r["example_url"])
+            url = urllib.parse.urlunsplit((sp.scheme, sp.netloc, sp.path or "/", "", ""))
+            if scope.check_url(url)[0]:
+                return url
+        return scope.primary_origin.rstrip("/") + ("/favicon.ico" if static else "/")
+    return {"static": pick(True), "dynamic": pick(False)}
+
+
+@op(("run_id",), ("probe",),
+    "Read the model-request backoff and last recorded outcome. Sends no traffic by default. With probe true it "
+    "sends one static and one dynamic in-scope GET canary (counted in the request budget, same rules as "
+    "send_request, so it needs model requests approved) and reports each answer; while a back-off hold is running "
+    "nothing is sent. A completed response ends the back-off and re-opens coverage cells recorded blocked with "
+    "target_unavailable.", exposure="passive")
+def target_health(run_id, probe=False):
+    store = Store(data_root())
+    try:
+        run = store.get_run(run_id)
+        health = _target_health(store, run_id)
+        canary = None
+        if _truthy(probe):
+            scope = load_manifest(store.get_engagement(run["engagement_id"])["manifest_path"])
+            canary = {}
+            for kind, url in _canary_urls(store, run_id, scope).items():
+                if _target_health(store, run_id)["retry_after_seconds"]:
+                    canary[kind] = {"url": url, "skipped": "back-off hold running; nothing was sent"}
+                    continue
+                try:
+                    out = perform(store, run_id, "GET", url, purpose=f"target_health canary ({kind})")[0]
+                    canary[kind] = {"url": url, "status": out["status"], "evidence_id": out["evidence_id"]}
+                except OpError as e:
+                    canary[kind] = {"url": url, "error": e.code, "detail": str(e)[:200]}
+            health = _target_health(store, run_id)
+        from . import coverage
+        if health["state"] == "response_received":
+            health["reopened_cells"] = coverage.reopen_unavailable(store, run_id)
+        return {**health, **({"canary": canary} if canary is not None else {})}
+    finally:
+        store.close()
+
+
 def _int(value, name: str, default: int, lo: int, hi: int | None = None) -> int:
     if value in (None, ""):
         return default
@@ -158,12 +239,95 @@ def _fetch(opener, method, url, hdrs, data):
     return status, msg, raw, int((time.monotonic() - t0) * 1000)
 
 
+def _dig(obj, path: str):
+    """A value from parsed JSON by a dotted path (dict keys and list indexes), or None."""
+    for part in path.split("."):
+        if isinstance(obj, dict) and part in obj:
+            obj = obj[part]
+        elif isinstance(obj, list) and part.isdigit() and int(part) < len(obj):
+            obj = obj[int(part)]
+        else:
+            return None
+    return obj
+
+
+def _capture_spec(capture_token):
+    """Validated capture_token: {name (token:<n>), source (json|header), where, header, scheme}."""
+    if capture_token in (None, "", {}):
+        return None
+    if isinstance(capture_token, str):
+        try:
+            capture_token = json.loads(capture_token)
+        except ValueError:
+            raise OpError("capture_token must be a JSON object", "bad_input")
+    if not isinstance(capture_token, dict):
+        raise OpError("capture_token must be an object", "bad_input")
+    extra = set(capture_token) - {"session", "from", "inject_header", "scheme"}
+    if extra:
+        raise OpError(f"capture_token has unknown keys {sorted(extra)}", "bad_input")
+    name = str(capture_token.get("session") or "").strip()
+    name = name if name.startswith(sessions.TOKEN_PREFIX) else sessions.TOKEN_PREFIX + name
+    source = str(capture_token.get("from") or "")
+    kind, _, where = source.partition(":")
+    if kind not in ("json", "header") or not where.strip():
+        raise OpError('capture_token.from is "json:<dotted.path>" or "header:<Name>"', "bad_input")
+    scheme = str(capture_token.get("scheme") or "").strip()
+    if scheme not in ("", "Bearer"):
+        raise OpError('capture_token.scheme is "" or "Bearer"', "bad_input")
+    return {"name": name, "kind": kind, "where": where.strip(),
+            "header": sessions.check_token_header(capture_token.get("inject_header")), "scheme": scheme}
+
+
+def _capture(store: Store, run_id: str, spec: dict, text: str, msg, url: str) -> dict:
+    """Pull the token out of the response and keep it host-side, bound to the origin that issued it. Registers the
+    value before anything is stored."""
+    tok = sessions.open_token(store, run_id, spec["name"])
+    if spec["kind"] == "header":
+        value = msg.get(spec["where"])
+    else:
+        try:
+            value = _dig(json.loads(text), spec["where"])
+        except ValueError:
+            value = None
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        value = str(value)
+    if not isinstance(value, str) or not value.strip() or len(value) > 4096 or any(c in value for c in "\r\n\0"):
+        return {"captured": False, "session": spec["name"], "reason": "no usable token at that place in the response"}
+    tok.store_value(value.strip(), spec["header"], spec["scheme"], origin_of(url) or "")
+    return {"captured": True, "session": spec["name"], "hash_prefix": tok.describe()["hash_prefix"],
+            "inject_header": spec["header"], "scheme": spec["scheme"]}
+
+
+JAR_FRESH = "no cookie yet"
+REDIRECTS = (301, 302, 303, 307, 308)
+
+
+def _prime(store: Store, run_id: str, session: str, url: str, prime_url) -> dict | None:
+    """First POST in a cookie jar: GET the start page in that jar first (the cookie a login form sets), once."""
+    marker = sessions._file(store, run_id, session).with_suffix(".primed")
+    if marker.exists():
+        return None
+    parts = urllib.parse.urlsplit(url)
+    target = str(prime_url).strip() if prime_url not in (None, "") else f"{parts.scheme}://{parts.netloc}/"
+    out = perform(store, run_id, "GET", target, None, None, None, "AIRT jar priming (first POST in this session)",
+                  session=session, prime_url=False)[0]
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(now_iso(), encoding="utf-8")
+    return {"url": target, "evidence_id": out["evidence_id"], "status": out["status"]}
+
+
 def perform(store: Store, run_id, method, url, headers=None, body=None, row_id=None, purpose=None, match=None,
-            body_offset=None, body_length=None, follow_redirects=False, session=None):
+            body_offset=None, body_length=None, follow_redirects=False, session=None, save_body=False,
+            capture_token=None, prime_url=None):
     """Send one model-written request under every send_request rule (op authorization, scope, window,
     budget, pause, method and header rules, redirect handling) and store it as evidence. Returns
     (the send_request result, detail) where detail also carries the unscrubbed body text for
     callers that must inspect it (validate_finding, recheck_scanner_findings)."""
+    capture = _capture_spec(capture_token)
+    primed = None
+    if (str(method).upper().strip() == "POST" and prime_url is not False and session not in (None, "")
+            and not str(session).strip().startswith(sessions.TOKEN_PREFIX)):
+        primed = _prime(store, run_id, sessions.check_name(session), str(url), prime_url)
     run = store.get_run(run_id)
     eng = store.get_engagement(run["engagement_id"])
     scope = load_manifest(eng["manifest_path"])
@@ -209,7 +373,20 @@ def perform(store: Store, run_id, method, url, headers=None, body=None, row_id=N
     offset = _int(body_offset, "body_offset", 0, 0)
     length = _int(body_length, "body_length", SLICE_MAX, 1, SLICE_MAX)
     follow = _truthy(follow_redirects)
-    sess = sessions.open_jar(store, run_id, session) if session not in (None, "") else None
+    _require_target_available(store, run_id)
+    sess = tok = None
+    if session not in (None, ""):
+        if str(session).strip().startswith(sessions.TOKEN_PREFIX):
+            tok = sessions.open_token(store, run_id, str(session).strip())
+            if not tok.exists:
+                raise OpError(f"no token jar '{tok.name}' in this run (capture one with capture_token)", "not_found")
+        else:
+            sess = sessions.open_jar(store, run_id, session)
+    if tok and (not tok.origin or origin_of(url) != tok.origin):   # a token goes only to the origin that issued it
+        raise OpError(f"token jar '{tok.name}' belongs to {tok.origin or 'an unknown origin'}; it is not sent to "
+                      "another origin", "token_origin_mismatch")
+    send_hdrs = {**hdrs, tok.header: tok.header_value} if tok else hdrs      # injected here, never recorded
+    cookies_before = len(list(sess.jar)) if sess else 0
 
     burp = chain_active()          # Burp chaining: after every check above, never instead of them
     handlers = [_NoRedirect, urllib.request.HTTPSHandler(context=_ssl_context(scope, burp))]
@@ -223,14 +400,17 @@ def perform(store: Store, run_id, method, url, headers=None, body=None, row_id=N
     cur_url, cur_method, cur_data = url, method, data
     while True:
         try:
-            status, msg, raw, ms = _fetch(opener, cur_method, cur_url, hdrs, cur_data)
+            hop_hdrs = send_hdrs if not tok or origin_of(cur_url) == tok.origin else hdrs   # redirect to another origin
+            status, msg, raw, ms = _fetch(opener, cur_method, cur_url, hop_hdrs, cur_data)
         except (urllib.error.URLError, OSError) as e:
             with store.tx():
                 for h in sent:
                     store.emit(run_id, "probe.sent", {**h, "via_burp": via})
                 store.emit(run_id, "probe.sent", {"method": cur_method, "url": cur_url, "error": type(e).__name__,
                                                   "via_burp": via})
-                store.add_requests_used(run_id, run["requests_used"] + len(sent))
+                store.conn.execute("UPDATE runs SET requests_used=requests_used+? WHERE run_id=?",
+                                   (len(sent), run_id))     # atomic: batches run in parallel
+            _require_target_available(store, run_id)
             raise OpError(f"request failed: {type(e).__name__}: {getattr(e, 'reason', e)}", "network_error")
         sent.append({"method": cur_method, "url": cur_url, "status": status})
         loc = msg.get("Location")
@@ -257,9 +437,16 @@ def perform(store: Store, run_id, method, url, headers=None, body=None, row_id=N
         cur_url = target
     if sess:
         sess.save()                 # Set-Cookie answers kept; values registered before anything is stored
+        sessions._file(store, run_id, sess.name).with_suffix(".primed").write_text(now_iso(), encoding="utf-8")
     truncated = len(raw) > MAX_READ
     raw = raw[:MAX_READ]
     text = raw.decode("utf-8", "replace")
+    captured = _capture(store, run_id, capture, text, msg, cur_url) if capture else None   # registers the value first
+    stored_text = redact.scrub(text)
+    excerpt = stored_text[:EXCERPT]
+    lengths = {"body_truncated": truncated or len(excerpt) < len(stored_text),
+               "excerpt_chars": len(excerpt), "body_length_total": None if truncated else len(stored_text),
+               "body_capture_truncated": truncated}
     redirect = None
     if loc:
         target = urllib.parse.urljoin(cur_url, loc)
@@ -269,33 +456,35 @@ def perform(store: Store, run_id, method, url, headers=None, body=None, row_id=N
                              "stopped_max_redirects": stop == "stopped_max_redirects",
                              "stopped_budget": stop == "stopped_budget"})
     response = {"status": status, "headers": _response_headers(msg), "body_bytes": len(raw),
-                "body_truncated": truncated, "body_sha256": hashlib.sha256(raw).hexdigest(),
-                "body_excerpt": text[:EXCERPT], "body_full": text, "elapsed_ms": ms, "redirect": redirect}
+                **lengths, "body_sha256": hashlib.sha256(raw).hexdigest(),
+                "body_excerpt": excerpt, "body_full": stored_text, "elapsed_ms": ms, "redirect": redirect}
     if follow:
         response.update({"final_url": cur_url, "redirect_chain": chain})
     request = {"method": method, "url": url, "headers": hdrs, "body": body or ""}
-    if sess:
-        request["session"] = sess.name
+    if sess or tok:
+        request["session"] = (sess or tok).name
     observation = {"request": request, "purpose": purpose or "", "response": response, "via_burp": via}
     rec = evidence.store_json(store.data_root, observation, adapter="send_request", run_id=run_id,
                               row_id=row_id or "", environment=scope.environment, build=run["build"],
-                              account_alias=sess.name if sess else "anonymous", extra={"author": "model"})
+                              account_alias=(sess or tok).name if (sess or tok) else "anonymous",
+                              extra={"author": "model"})
     with store.tx():
         store.insert("evidence", {k: rec[k] for k in ("id", "sha256", "path", "kind", "adapter",
                                                       "run_id", "row_id", "ts_utc")}, replace=True)
-        store.add_requests_used(run_id, run["requests_used"] + len(sent))
+        store.conn.execute("UPDATE runs SET requests_used=requests_used+? WHERE run_id=?",
+                           (len(sent), run_id))     # atomic: batches run in parallel
         for i, h in enumerate(sent):
             payload = {**h, "via_burp": via}
-            if sess:
-                payload["session"] = sess.name
+            if sess or tok:
+                payload["session"] = (sess or tok).name
             if follow:
                 payload["hop"] = i
             if i == len(sent) - 1:
                 payload.update({"evidence": rec["id"], "row_id": row_id or "", "purpose": (purpose or "")[:200]})
             store.emit(run_id, "probe.sent", payload)
     out = {"run_id": run_id, "evidence_id": rec["id"], "status": status,
-           "headers": response["headers"], "body_excerpt": text[:EXCERPT],
-           "body_bytes": len(raw), "body_truncated": truncated, "elapsed_ms": ms,
+           "headers": response["headers"], "body_excerpt": excerpt,
+           "body_bytes": len(raw), **lengths, "elapsed_ms": ms,
            "redirect": redirect, "via_burp": via, "budget": {"used": used + len(sent), "max": mr["max_requests"]},
            "note": "a request you wrote; AIRT does not set a verdict from it. Report what "
                    "it shows and link the evidence ID."}
@@ -303,28 +492,66 @@ def perform(store: Store, run_id, method, url, headers=None, body=None, row_id=N
         out.update({"final_url": cur_url, "redirect_chain": chain})
     if sess:
         out.update({"session": sess.name, "session_cookies": sorted({c.name for c in sess.jar})})
+    if tok:
+        out["session"] = tok.name
+    if captured:
+        out["token_capture"] = captured
+    if primed:
+        out["primed"] = primed
+    hint = _login_hint(method, status, sess, cookies_before)
+    if hint:
+        out["hint"] = hint
     if not burp and chain_declared():
         out["burp_chain_note"] = "burp.chain is on but the Burp proxy did not answer; sent directly"
     elif burp and burp["ca_cert_configured"] and not burp["ca_cert"]:
         out["burp_chain_note"] = "burp.ca_cert file not found; TLS verification follows the manifest tls.verify"
+    if _truthy(save_body):
+        out["saved_body"] = _save_body(store, run_id, rec["id"], stored_text, truncated)
     if rx is not None:
-        out["matches"], out["matches_truncated"] = _hits(rx, text)
+        out["matches"], out["matches_truncated"] = _hits(rx, stored_text)
     if paged:
-        out.update({"body_slice": text[offset:offset + length], "body_slice_offset": offset,
-                    "body_total_chars": len(text)})
+        out.update({"body_slice": stored_text[offset:offset + length], "body_slice_offset": offset,
+                    "body_total_chars": len(stored_text)})
     detail = {"evidence_id": rec["id"], "status": status, "headers": response["headers"], "text": text,
               "body_sha256": response["body_sha256"], "redirect": redirect, "via_burp": via}
     return redact.scrub(out), detail
 
 
+def _login_hint(method, status: int, sess, cookies_before: int) -> str | None:
+    """A POST that fails on the server or redirects does not always mean the login failed: say what to check."""
+    if sess is None or str(method).upper().strip() != "POST":
+        return None
+    gained = len(list(sess.jar)) > cookies_before
+    if status >= 500 and gained:
+        return ("the POST answered %d but the session gained a cookie: the sign-in may have worked. Check an "
+                "authenticated page (a GET with this session) before concluding it failed." % status)
+    if (status >= 500 or status in REDIRECTS) and not list(sess.jar):
+        return ("the POST answered %d and the session jar is still empty: the login probably did not take. Check "
+                "an authenticated page and the form's required fields before concluding either way." % status)
+    return None
+
+
+def _save_body(store: Store, run_id: str, evidence_id: str, text: str, capture_truncated: bool) -> dict:
+    """Write the sanitized response body (the whole capture, not the excerpt) into the run's workspace folder.
+    Only responses to in-scope requests get here: perform checks scope before anything is sent."""
+    folder = store.data_root / "workspace" / run_id / "bodies"
+    folder.mkdir(parents=True, exist_ok=True)
+    data = text.encode("utf-8")
+    (folder / f"{evidence_id}.body").write_bytes(data)
+    return {"path": f"bodies/{evidence_id}.body", "relative_to": f"workspace/{run_id}",
+            "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data), "capture_truncated": capture_truncated}
+
+
 @op(("run_id", "method", "url"),
     ("headers", "body", "row_id", "purpose", "match", "body_offset", "body_length", "follow_redirects", "session",
-     "test_class", "test_param", "test_family"),
+     "test_class", "test_param", "test_family", "save_body", "capture_token", "prime_url",
+     "state_changing", "finding_id", "before_evidence_id"),
     "Send ONE HTTP request you wrote (your own payload) to an in-scope URL and get the response. "
     "Only on manifests with model_requests enabled, after the analyst's run approval. Redirects are "
     "not followed unless follow_redirects is true (up to 5 hops, each checked against scope; the first "
     "out-of-scope hop stops it); Cookie/Authorization headers are not allowed. headers is an object; "
-    "purpose says what you are testing. The full response body (up to 1 MiB) is stored in the evidence; "
+    "purpose says what you are testing. get_evidence returns a view and the verified file path for the stored "
+    "body (capture capped at 1 MiB). body_truncated covers both the excerpt and capture limits. "
     "match (a regex) returns up to 50 hits from the full body with context, body_offset/body_length "
     "(max 20000) return a slice of it. session names a cookie jar (see session_list, session_from_account): "
     "AIRT adds its matching cookies and keeps Set-Cookie answers; you never see the values. match "
@@ -335,24 +562,61 @@ def perform(store: Store, run_id, method, url, headers=None, body=None, row_id=N
     "test_family names the payload family this request tries (one of the class's families, see the class "
     "playbook skill and coverage_status.next); record_coverage refuses tested_clean (depth_not_met) until the "
     "requests to that cell cover the class's min_families distinct families. A business_logic request for a "
-    "workflow assumption uses test_param like WF1.A2.",
+    "workflow assumption uses test_param like WF1.A2. save_body (true) writes the full sanitized response body "
+    "into the run's workspace folder and returns saved_body {path (relative to the run's workspace folder), "
+    "sha256, bytes}; use get_evidence for the stored body otherwise. capture_token {session, from "
+    "(json:<dotted.path> or header:<Name>), inject_header (default Authorization), scheme ('' or Bearer)} keeps a "
+    "token from the response host-side in the jar token:<session> (you see only its hash prefix); "
+    "session=token:<name> then adds that header to the request. Your own Authorization header stays refused. "
+    "The first POST in a cookie jar is preceded by a GET of the start page (or prime_url) in that jar. A hint "
+    "in the result says when a failing POST may still have signed in. state_changing true (with finding_id) marks "
+    "a transfer or account or user change: it needs the analyst's approved decision for that exact request "
+    "(request_state_change first), is allowed once, and records the undo request; before_evidence_id cites your "
+    "earlier read.",
     exposure="active")
 def send_request(run_id, method, url, headers=None, body=None, row_id=None, purpose=None, match=None,
                  body_offset=None, body_length=None, follow_redirects=False, session=None,
-                 test_class=None, test_param=None, test_family=None):
-    from . import coverage
+                 test_class=None, test_param=None, test_family=None, save_body=False, capture_token=None,
+                 prime_url=None, state_changing=False, finding_id=None, before_evidence_id=None):
+    from . import coverage, state_change
     if test_class not in (None, "") and str(test_class).strip() not in coverage.class_order():
         raise OpError(f"test_class must be one of {coverage.class_order()}", "bad_input")
     coverage.check_family(str(test_class).strip() if test_class not in (None, "") else None, test_family)
     store = Store(data_root())
     try:
-        out = perform(store, run_id, method, url, headers, body, row_id, purpose, match,
-                      body_offset, body_length, follow_redirects, session)[0]
+        approved = None
+        if _truthy(state_changing):
+            fid = str(finding_id or "").strip()
+            if not fid:
+                raise OpError("state_changing needs finding_id (the finding this request proves)", "bad_input")
+            before = str(before_evidence_id or "").strip()
+            if before and not store.conn.execute("SELECT 1 FROM evidence WHERE id=? AND run_id=?",
+                                                 (before, run_id)).fetchone():
+                raise OpError(f"before_evidence_id {before} is not evidence of this run", "bad_input")
+            approved = state_change.consume(store, run_id, fid, state_change.request_hash(
+                str(method), str(url), _headers(headers), body, session))
+        elif finding_id not in (None, "") or before_evidence_id not in (None, ""):
+            raise OpError("finding_id and before_evidence_id apply only with state_changing true", "bad_input")
+        out, detail = perform(store, run_id, method, url, headers, body, row_id, purpose, match,
+                              body_offset, body_length, follow_redirects, session, save_body, capture_token,
+                              prime_url)
+        if approved:
+            note = {"decision_id": approved["decision"]["id"], "finding_id": str(finding_id).strip(),
+                    "evidence_id": out["evidence_id"], "status": out["status"],
+                    "before_evidence_id": str(before_evidence_id or "").strip() or None,
+                    "undo": approved["requested"]["undo"], "request_sha256": approved["requested"]["request_sha256"]}
+            store.emit(run_id, "state_change.sent", note)
+            out["state_change"] = {**note, "note": "this approval is used up. Cite the evidence ids as before and "
+                                   "after proof; the recorded undo is yours to send with a normal send_request."}
         try:                                    # bookkeeping never turns a sent request into an error
             scope = load_manifest(store.get_engagement(store.get_run(run_id)["engagement_id"])["manifest_path"])
             out["coverage"] = coverage.note_request(store, scope, run_id, str(method).upper().strip(), str(url).strip(),
                                                     body, out["evidence_id"], test_class, test_param,
                                                     test_family, out.get("session"))
+            coverage.observe_response(store, run_id, str(method), str(url).strip(), headers, body, detail)
+            coverage.reopen_unavailable(store, run_id)
+            from . import hints
+            hints.attach(out, hints.observe_http(store, run_id, str(method), str(url).strip(), body, headers, detail))
         except Exception as e:
             out["coverage"] = {"error": type(e).__name__}
         return out

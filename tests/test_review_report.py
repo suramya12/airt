@@ -73,9 +73,9 @@ def test_propose_records_and_detects_duplicates(demo):
     d = propose(run_id, ev, url=ws.target + "/login", title="reflected xss IN login", cwe=None)
     assert d["duplicate_of"] == b["finding_id"]                          # lowercased title key
     other_param = propose(run_id, ev, url=ws.target + "/login?q=1", param="name")
-    assert other_param["attached_to"] == a["finding_id"] and other_param["instance_id"]   # same CWE: another affected URL
+    assert other_param["attached_to"] is None and other_param["related"] == [a["finding_id"]]
     listing = ops.call("list_findings", {"run_id": run_id})
-    assert listing["counts_by_status"] == {"proposed": 2, "duplicate": 2}
+    assert listing["counts_by_status"] == {"proposed": 3, "duplicate": 2}
     first = next(f for f in listing["findings"] if f["finding_id"] == a["finding_id"])
     assert [x["finding_id"] for x in first["duplicates"]] == [c["finding_id"]]
     assert first["source_kind"] == "model" and first["evidence_ids"] == [ev] and first["cvss_vector"]
@@ -239,11 +239,11 @@ def test_scanner_import_merges_duplicates(workspace, tmp_path):
              "instances": [{"uri": ws.target + "/search?a=1", "param": "q"}, {"uri": ws.target + "/search?a=2", "param": "q"},
                            {"uri": ws.target + "/search?a=3", "param": "id"}]}
     out = ops.call("zap_import_report", {"run_id": run_id, "report_path": str(zap_report(tmp_path, ws.target, [alert]))})
-    assert (out["source_alerts"], out["findings"], out["duplicates_merged"]) == (3, 2, 1)
+    assert (out["source_alerts"], out["findings"], out["duplicates_merged"]) == (3, 1, 2)
     again = ops.call("zap_import_report", {"run_id": run_id, "report_path": str(zap_report(tmp_path, ws.target, [alert]))})
     assert (again["findings"], again["duplicates_merged"]) == (0, 3)
     imported = ops.call("list_findings", {"run_id": run_id, "source_kind": "tool", "severity": "high"})
-    assert imported["count"] == 2 and all(f["review_status"] == "proposed" for f in imported["findings"])
+    assert imported["count"] == 1 and all(f["review_status"] == "proposed" for f in imported["findings"])
     assert ops.call("list_findings", {"run_id": run_id, "source_kind": "model"})["count"] == 0
 
 

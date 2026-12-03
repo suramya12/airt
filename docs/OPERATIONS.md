@@ -1,0 +1,77 @@
+# AIRT operations
+
+Every operation AIRT registers, generated from the code by `scripts/gen_docs.py` (do not edit the table by hand). The model calls these as MCP tools; you can run any of them with the launcher, for example `.irt.ps1 status --run-id <RUN>`. [Back to the README](../README.md).
+
+## What each operation really does
+
+"Starts" means AIRT launches the work. "Reads" means it collects results that already exist.
+
+<!-- ops:start -->
+
+| Operation | What it does | Exposure | Traffic | Tested |
+|---|---|---|---|---|
+| `browser_navigate`, `browser_crawl`, `browser_extract`, `browser_screenshot`, `browser_attack_surface` | Starts a Playwright browser on in-scope pages | passive | Through AIRT's scope router | Live (demo app) |
+| `browser_interact` | Starts form fills and clicks you'd call state-changing | active | Scope router; active | Live (demo app) |
+| `send_request`, `validate_finding`, `recheck_scanner_findings` | Starts one model-written HTTP request (or a replay); `save_body` keeps the full body in the run folder; `control_session` picks the control's session | active | AIRT scope checks, budget, target back-off, optional Burp chain | Live (demo app) |
+| `target_health` | Shows whether model requests are held after repeated network errors; `probe: true` sends two in-scope canaries and re-opens cells blocked by an outage | passive | None, or two canaries (budgeted) | Unit tests |
+| `send_requests` | Up to 100 `send_request` items in one call, every check per item, parallel up to `budgets.max_concurrency` | active | Same as `send_request` | Local test server |
+| `import_openapi` | Reads an OpenAPI 2/3 or Swagger description (JSON or YAML, in scope) and adds every operation as a surface with parameters and an example body | passive | One in-scope GET (URL form) | Unit tests |
+| `request_scope_amendment`, `amend_scope` | The model asks for more origins or paths with a reason; you approve the amendment in a popup, which writes a new manifest version and re-binds the run's approval (`amend_scope` is not available to the model) | passive: `request_scope_amendment`; human_only: `amend_scope` | None | Fake popup provider |
+| `request_state_change` | The model asks to send one state-changing proof request with its undo request; after your `decide` popup, exactly one such send is allowed, with before and after evidence | passive | None until approved | Unit tests |
+| `session_from_account`, `session_list`, `session_clear` | Signs in through the browser and keeps a cookie jar for `send_request`; token jars (`capture_token`) are listed by hash prefix only | passive: `session_list`, `session_clear`; active: `session_from_account` | Scope router | Live (demo app) |
+| `browser_login` | You sign in yourself (SSO, MFA, CAPTCHA) in a visible browser window; the in-scope cookies go into the jar `manual:<name>` (not available to the model) | human_only | Scope router; only manifest `login_hosts` may leave scope | Live (demo app, form filled by Playwright) |
+| `request_browser_login` | The model asks you to sign in: records a waiting item and returns the command to run; opens nothing | passive | None | Unit tests |
+| `proxy_traffic` | Lists what went through the scope proxy: HTTP method, host, path template, parameter names, hits (never query values) | passive | None | Local test server |
+| `run_shell` | Starts a command or tool on your machine, or in the sealed container when `runner.mode: docker` | active | AIRT scope proxy (see limits); sealed: the proxy is the only path | Live (demo app); sealed: live (Docker Desktop, Windows) |
+| `runner_selftest`, `runner_cleanup` | Checks that the sealed container really has no other way out (four probes, one GET to the target); removes the run's relay containers and internal network | passive: `runner_cleanup`; active: `runner_selftest` | Scope proxy (one in-scope GET) | Live (Docker Desktop, Windows) |
+| `run_shell` with a toolbelt tool, `import_tool_output` | Starts sqlmap, ffuf, nuclei and others with AIRT's proxy, rate limit, and scope check added; imports their results | passive | AIRT scope proxy | Stub tools |
+| `coverage_status`, `record_coverage`, `add_surface`, `complete_run` | Tracks every page, parameter, and attack still to test; refuses to complete early | passive | None | Live (demo app) |
+| `add_workflow`, `access_matrix` | Records a multi-step business flow and its assumptions as test cells; lists signed-in pages against every session | passive | None | Local test server |
+| `critique_findings`, `plan_escalation` | Checks findings against the ten reviewer gates; returns a brief for chaining a proved finding | passive | None | Local test server |
+| `capture_evidence_screenshot` | Draws a proof request and response as a Repeater-style image | passive | None (offline render) | Unit tests |
+| `zap_spider`, `zap_active_scan` | Starts a ZAP spider or active scan in an AIRT scope context, then imports alerts | passive: `zap_spider`; active: `zap_active_scan` | ZAP to target directly | Fake ZAP server |
+| `zap_passive_read` | Reads ZAP's passive alerts after its queue drains | passive | None from AIRT | Fake ZAP server |
+| `zap_import_report`, `burp_import_issues`, `burp_import_items` | Reads a saved report or Burp "Save items" export | passive | None | Fixtures |
+| `import_har` | Reads a HAR 1.2 file from browser DevTools or another proxy; keeps in-scope exchanges as evidence with secrets withheld | passive | None | Unit tests |
+| `plan_retest`, `record_retest`, `retest_replay`, `list_retests` | Plans a retest of a finding in a new run, records what it shows, replays the original request there; proposes an outcome | passive: `plan_retest`, `record_retest`, `list_retests`; active: `retest_replay` | Scope router, in the retest run (replay) | Live (demo app) |
+| `decide_retest` | The analyst's outcome of a retest, in a popup (not available to the model) | human_only | None | Fake popup provider |
+| `compare_runs` | Compares the endpoints and tested classes of two runs of one client; read-only | passive | None | Live (demo app) |
+| `verify_evidence`, `get_evidence` | Rehashes evidence files and refuses (or flags in the report) any that changed | passive | None | Live (demo app) |
+| `lookup_reference` | Looks up a CWE, OWASP WSTG test, or MITRE ATT&CK technique offline | passive | None | Unit tests |
+| `burp_scan` | Starts a Burp Pro scan through its REST API | active | Burp to target directly | Fake Burp server |
+| `newman_run` | Starts newman on a Postman collection you supply | active | newman to target directly | Fixtures |
+| `request_handoff`, `submit_handoff` | Hands a GUI step to the orchestrator's computer control, then ingests the screenshots and exports | passive | Whatever the GUI tool sends | Unit tests |
+| `propose_finding`, `triage_finding`, `annotate_row`, `build_report` | Records findings, verdicts, and the report | passive | None | Unit tests |
+| `propose_findings`, `update_findings`, `split_instance` | Batch forms (up to 100 items, one result per item); moves an affected URL into its own finding | passive | None | Unit tests |
+| `attach_artifact` | You attach a text export from another tool (up to 50 MB) as evidence, after a popup; secrets withheld, source hash kept (not available to the model) | human_only | None | Fake popup provider |
+| Pilot mode (built-in chat) | AIRT drives map, test, prove and report through the ops above; the model answers small JSON jobs | as the ops it calls | Same as the ops it calls | Scripted provider, demo app |
+| `worker_traces`, `share_note` | Shows what the other chat workers did and lets a worker post a lead for them (needs manifest autonomy.share_traces and the run approval); notes never change scope, ownership or approvals | passive | None | Unit tests |
+| `ack_hint` | Answer a hint AIRT raised (hint_id from a result's `hints` or coverage_status hints_open; a list or comma-separated ids answers several the same way). | passive | None | Unit tests |
+| `authorize_active` | HUMAN ONLY. Approve (or decline) active testing for a run in one popup; covers all active ops. | human_only | None | Unit tests |
+| `authz_status` | Whether active testing is authorized for a run, and what is needed if not. | passive | None | Unit tests |
+| `create_manifest` | Write an approved engagement manifest from intake fields. | passive | None | Unit tests |
+| `decide` | HUMAN ONLY. Approve or decline a pending decision in a popup window. | human_only | None | Unit tests |
+| `describe_scope` | Show an engagement manifest (no secrets): scope, accounts, policies, window. | passive | None | Unit tests |
+| `doctor` | Environment checks: python, browser, catalog, data root, projects, chat clients, scanner ports. | passive | None | Unit tests |
+| `dry_run` | Preview the plan: proposed checks, prerequisites, data destinations. | passive | None | Unit tests |
+| `export_csv` | Write the checklist CSV: source columns unchanged plus AIRT columns. | passive | None | Unit tests |
+| `get_row` | One row with mapping, state, verdict, evidence ids, attempts. | passive | None | Unit tests |
+| `list_findings` | List findings recorded for a run, with provenance, review status and row links. | passive | None | Unit tests |
+| `list_scopes` | List the approved engagement manifests available to start from. | passive | None | Unit tests |
+| `next_task` | The next focused task: one open cell with its parameter role and reflection context, the payload families tried and missing, the open hints for it, the matching family bullet of the class playbook, a baseline request and what a proof needs; when no cell is open, the next reflection lens. | passive | None | Unit tests |
+| `pause` | Pause between rows; waiting rows keep waiting. | passive | None | Unit tests |
+| `read_skill` | Read an installed AIRT skill (workflow, playbook, report) by name, e.g. airt-run-checklist. | passive | None | Unit tests |
+| `record_lens` | Answer one reflection lens for one surface group before complete_run (coverage_status lists lenses_open with the question; groups are auth, api, site and directory prefixes like /account/). | passive | None | Unit tests |
+| `resume` | Resume a paused, stopped, or interrupted run; interrupted rows become new attempts. | passive | None | Unit tests |
+| `review_finding` | HUMAN ONLY. The analyst's final word on a finding: confirmed, false_positive or reopen. | human_only | None | Unit tests |
+| `run_worker` | Start or attach to the single worker for a run. | passive | None | Unit tests |
+| `session_drop` | Delete one session jar by its full name (for example captured:<name>, from session_list). | passive | None | Unit tests |
+| `start_engagement` | Import a checklist, map rows to checks, create a run (no network). | passive | None | Unit tests |
+| `status` | Counts by state and verdict, rows accounted vs tested, worker liveness. | passive | None | Unit tests |
+| `stop` | Stop the run; cancels waits, closes browser contexts. | passive | None | Unit tests |
+| `trust_status` | HUMAN ONLY. Whether the approval popup can be shown on this machine (opens no window). | human_only | None | Unit tests |
+| `update_finding` | Fill the report fields of one of your findings: observation (what was seen, where; the demonstrated outcome; `description` is the same), impact (the potential impact, kept apart), scenario (short exploitation bullets, a JSON list or lines), remediation (bullets), references ([{title, url}] with descriptive titles), screenshots ([{evidence_id, caption}] of PNG evidence from this run; capture_evidence_screenshot and browser_screenshot can attach them directly), and a CVSS:4.0 vector with its cvss_score (3.1 vectors are checked and scored by AIRT). | passive | None | Unit tests |
+| `verify_log` | Verify the hash chain of the event log. | passive | None | Unit tests |
+| `waiting` | Pending decisions, rows parked with what they need, open handoffs, sign-ins the analyst still has to do (login_requests) and scope amendments waiting for the analyst (scope_amendments). | passive | None | Unit tests |
+
+<!-- ops:end -->

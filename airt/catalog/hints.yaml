@@ -1,0 +1,232 @@
+# Agentic hints and reflection lenses (P13). AIRT notices; the model decides.
+# A hint is a nudge attached to an op result when an observation matches. It never sets a verdict, sends a request
+# or closes a cell. Texts stay general: never name an app, a path or a parameter of a specific target.
+#
+# when.observation: one of the observation functions (param_role, value_reflected, response_kind, cookie_content,
+#   form_kind, channel_pair, method_accepts, body_format, class_hit, class_tested_once, auth_scheme, source_artifacts,
+#   sessions, crawl_done, transport). when.values: the observation values that trigger it (omit for any).
+# scope: how often it fires: param (once per surface+param), surface (once per surface), run (once per run).
+# consider: class ids (and lens ids) worth thinking about. skill: what to read before acting.
+
+version: 1
+
+hints:
+  - id: H-sink-many
+    when: {observation: param_role, values: [url, path, file, page, template, locale]}
+    say: >-
+      A value like this often feeds more than one sink: a file include, a redirect, a server-side fetch, a template
+      and the page itself. Which of those does it reach here? Test each sink it could reach, not only the first.
+    consider: [path_traversal, open_redirect, ssrf, xss_reflected, ssti]
+    scope: param
+    skill: airt-method
+
+  - id: H-reflect-context
+    when: {observation: value_reflected}
+    say: >-
+      The value comes back. Note the exact context (text, attribute, script, header, Location) and write the
+      breakout for that context, not a generic payload. Check whether it is also stored and shown elsewhere.
+    consider: [xss_reflected, xss_stored, crlf_injection, open_redirect]
+    scope: param
+    skill: airt-pb-xss
+
+  - id: H-same-param
+    when: {observation: class_tested_once}
+    say: >-
+      You closed one class on this parameter while other classes that apply to it are still open. A parameter that
+      is weak in one way is often weak in others; work the rest before moving on.
+    consider: [inputs_and_sinks]
+    scope: param
+    skill: airt-method
+
+  - id: H-sweep
+    when: {observation: class_hit}
+    say: >-
+      You found this weakness here. Pages and parameters built the same way often share it: test the same class
+      on sibling parameters and similar pages, and add each hit as an affected URL of the same finding.
+    consider: [inputs_and_sinks]
+    scope: surface
+    skill: airt-pb-triage-and-chaining
+
+  - id: H-channel
+    when: {observation: channel_pair}
+    say: >-
+      The same data or action is reachable another way (an API next to a web form, another version, another
+      client). Rules enforced on one channel (ownership, amount limits, roles, validation) are often missing on the
+      other. Test the same rules on both.
+    consider: [business_logic, idor, access_control_matrix, mass_assignment, channels]
+    scope: surface
+    skill: airt-pb-business-logic
+
+  - id: H-api-docs
+    when: {observation: response_kind, values: [api_docs]}
+    say: >-
+      This is API documentation. Exposed to an unauthenticated user it is a finding in itself, and it is a map:
+      add every operation it lists as a surface and test each, including the administrative ones.
+    consider: [info_disclosure, access_control_matrix, exposure]
+    scope: run
+    skill: airt-pb-info-disclosure
+
+  - id: H-cookie-data
+    when: {observation: cookie_content}
+    say: >-
+      This cookie decodes to readable data. What does it hold, can you change it, and does the server trust the
+      changed value (identity, role, price, account, preferences)?
+    consider: [info_disclosure, auth_session, business_logic, client_state]
+    scope: surface
+    skill: airt-pb-auth-session
+
+  - id: H-secret-form
+    when: {observation: form_kind, values: [secret]}
+    say: >-
+      This form carries secrets. Check how the browser and caches treat it (autocomplete, caching headers on the
+      response, transport), whether the secret ever travels in a URL, and how the server handles repeated attempts
+      and wrong values (lockout, different messages for unknown users).
+    consider: [auth_session, info_disclosure, rate_limit_bypass]
+    scope: surface
+    skill: airt-pb-auth-session
+
+  - id: H-value-form
+    when: {observation: form_kind, values: [value]}
+    say: >-
+      This form moves value. Think about who owns the source, negative and zero amounts, rounding, limits, repeats
+      and concurrency, and whether the server re-checks what the page checked. Prove with the smallest reversible
+      change, after approval.
+    consider: [business_logic, race_condition, idor, business_rules]
+    scope: surface
+    skill: airt-pb-business-logic
+
+  - id: H-upload
+    when: {observation: form_kind, values: [file]}
+    say: >-
+      A file input. Where does the file land, under what name, served with what content type, and is it parsed
+      (images, documents, archives, XML)? Each of those is its own test.
+    consider: [file_upload, path_traversal, xxe, xss_stored]
+    scope: surface
+    skill: airt-pb-file-upload
+
+  - id: H-no-csrf-token
+    when: {observation: form_kind, values: [no_csrf_token]}
+    say: >-
+      This state-changing form has no anti-forgery token. Check the session cookie's SameSite setting and whether
+      the server checks Origin or Referer before calling it a finding.
+    consider: [csrf]
+    scope: surface
+    skill: airt-pb-csrf
+
+  - id: H-method
+    when: {observation: method_accepts}
+    say: >-
+      This endpoint also accepts its parameters by another method or in the query string. Secrets in URLs end up in
+      logs, history and referrers, and an alternate method often skips a check the main one enforces.
+    consider: [auth_session, csrf, info_disclosure, access_control_matrix]
+    scope: surface
+    skill: airt-method
+
+  - id: H-body-format
+    when: {observation: body_format, values: [json]}
+    say: >-
+      This endpoint takes a JSON body. Servers often accept the same fields in more than one format. Send them once
+      as XML and once as a form: XML that is parsed opens XML attacks on an endpoint nobody tested for them, and a
+      plain form makes the request forgeable from another site.
+    consider: [xxe, csrf, mass_assignment]
+    scope: surface
+    skill: airt-pb-xxe
+
+  - id: H-error
+    when: {observation: response_kind, values: [error]}
+    say: >-
+      The error reveals internals. Which input caused it, what does it reveal (database, framework, file paths,
+      versions), and does the same input reach a query, a file or a command?
+    consider: [info_disclosure, sqli, path_traversal, command_injection]
+    scope: surface
+    skill: airt-pb-info-disclosure
+
+  - id: H-redirect
+    when: {observation: response_kind, values: [redirect]}
+    say: >-
+      This response redirects, and the target may come from input. Is the destination built from a parameter, a
+      header or stored data, and is it checked against the site's own origin?
+    consider: [open_redirect, crlf_injection, host_header]
+    scope: surface
+    skill: airt-pb-open-redirect
+
+  - id: H-source
+    when: {observation: source_artifacts}
+    say: >-
+      Read this page's comments, hidden fields, inline config and client storage. They often hold credentials,
+      internal paths, debug switches or ids the server trusts.
+    consider: [info_disclosure, mass_assignment, client_state]
+    scope: surface
+    skill: airt-pb-info-disclosure
+
+  - id: H-id-seq
+    when: {observation: param_role, values: [id]}
+    say: >-
+      A numeric or sequential identifier. Does the server check that this object belongs to the caller? Try a
+      neighbour's id as each identity and anonymously, and look for the same id in other routes.
+    consider: [idor, access_control_matrix, identities]
+    scope: param
+    skill: airt-pb-idor
+
+  - id: H-auth-mix
+    when: {observation: auth_scheme, values: [mixed, bearer, api_key]}
+    say: >-
+      This app has more than one way to authenticate. Test each: how tokens are made and signed, whether they
+      expire or survive logout, and whether every route checks them.
+    consider: [jwt, auth_session, access_control_matrix]
+    scope: run
+    skill: airt-pb-jwt
+
+  - id: H-roles
+    when: {observation: sessions, values: [two_or_more]}
+    say: >-
+      You have more than one identity. Run the access matrix: every privileged page and action, per identity and
+      anonymously, with expected and observed outcomes.
+    consider: [access_control_matrix, idor, identities]
+    scope: run
+    skill: airt-pb-access-control-matrix
+
+  - id: H-transport
+    when: {observation: transport}
+    say: >-
+      Look at transport once per origin: certificate validity and expiry, protocol and cipher strength, HSTS, plain
+      HTTP still answering, and mixed content on signed-in pages.
+    consider: [info_disclosure, auth_session, exposure]
+    scope: run
+    skill: airt-pb-info-disclosure
+
+  - id: H-pages
+    when: {observation: crawl_done}
+    say: >-
+      Pages linked only after sign-in, from menus built by scripts, or from documentation are easy to miss. Did the
+      crawl run signed in, and did you add the routes that API docs and scripts name?
+    consider: [inputs_and_sinks, channels]
+    scope: run
+    skill: airt-method
+
+# Reflection lenses: answered per surface group before complete_run. An answer cites evidence ids or gives a
+# reason of at least 20 characters. Answering may open new cells; that is the point.
+lenses:
+  - id: inputs_and_sinks
+    question: >-
+      For each parameter, which sinks does it reach (query, file, redirect, fetch, template, page, header, log),
+      and did you test every class that applies to each sink?
+  - id: client_state
+    question: >-
+      What does the client hold (cookies, storage, hidden fields, comments, tokens), and does the server trust any
+      of it without re-checking?
+  - id: channels
+    question: >-
+      Is the same data or action reachable another way (API, another method, another version, another client),
+      and did you test the same rules there?
+  - id: identities
+    question: >-
+      Did you test every privileged page and action as every identity you have and as anonymous?
+  - id: business_rules
+    question: >-
+      For every action that moves value or changes state, which assumptions did you break (owner, amount, order,
+      repeat, concurrency, limits)?
+  - id: exposure
+    question: >-
+      What does the app reveal without being attacked (documentation, errors, banners, headers, caching, transport,
+      files left on the server)?

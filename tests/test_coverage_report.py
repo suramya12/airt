@@ -62,16 +62,27 @@ def surface_id(ws, run_id, template):
     return s["id"]
 
 
-def prove_sqli(ws, run_id):
-    """A SQL-error echo on /search and /item: evidence + two proposed instances of one finding."""
+def prove_sqli(ws, run_id, legacy_instances=True):
+    """Build report fixtures, including an optional pre-P12 finding with two distinct parameter roles."""
     e1 = send(run_id, ws.target + "/search?q=%27", test_class="sqli", test_param="q")["evidence_id"]
     e2 = send(run_id, ws.target + "/item?id=%27", test_class="sqli", test_param="id")["evidence_id"]
     f = ops.call("propose_finding", {"run_id": run_id, "title": "SQL error echoed from search", "severity": "high",
                                      "evidence_ids": [e1], "cwe": "CWE-89", "url": ws.target + "/search?q=%27",
                                      "param": "q"})
-    g = ops.call("propose_finding", {"run_id": run_id, "title": "SQL error echoed from item", "severity": "high",
-                                     "evidence_ids": [e2], "cwe": "CWE-89", "url": ws.target + "/item?id=%27",
-                                     "param": "id"})
+    if legacy_instances:
+        from airt import findings
+        store = Store(ws.data)
+        try:
+            with store.tx():
+                iid, _ = findings.add_instance(store, f["finding_id"], url=ws.target + "/item?id=%27",
+                                               param="id", evidence_ids=[e2])
+            g = {"instance_id": iid}
+        finally:
+            store.close()
+    else:
+        g = ops.call("propose_finding", {"run_id": run_id, "title": "SQL error echoed from item", "severity": "high",
+                                         "evidence_ids": [e2], "cwe": "CWE-89", "url": ws.target + "/item?id=%27",
+                                         "param": "id"})
     return e1, e2, f, g
 
 
@@ -253,14 +264,14 @@ def test_non_autonomous_unmapped_rows_stay_not_applicable(workspace):
 
 
 # --------------------------------------------------------------------------- 2 finding instances
-def test_same_cwe_attaches_as_instance_and_separate_needs_a_note(workspace):
+def test_same_cwe_different_role_is_related_and_separate_needs_a_note(workspace):
     ws = workspace(build="b1", demo_idle=300)
     run_id = go(ws)
-    e1, e2, f, g = prove_sqli(ws, run_id)
-    assert g["attached_to"] == f["finding_id"] and g["instance_id"] and g["finding_id"] == f["finding_id"]
+    e1, e2, f, g = prove_sqli(ws, run_id, legacy_instances=False)
+    assert g["attached_to"] is None and g["instance_id"] and g["related"] == [f["finding_id"]]
     listed = ops.call("list_findings", {"run_id": run_id})
     (one,) = [x for x in listed["findings"] if x["finding_id"] == f["finding_id"]]
-    assert len(one["instances"]) == 2 and {i["param"] for i in one["instances"]} == {"q", "id"}
+    assert [i["param"] for i in one["instances"]] == ["q"]
     ev = send(run_id, ws.target + "/item?id=2%27", test_class="sqli", test_param="id")["evidence_id"]
     base = {"run_id": run_id, "title": "Second SQL issue", "severity": "high", "evidence_ids": [ev], "cwe": "CWE-89",
             "url": ws.target + "/item?id=2%27", "param": "id"}

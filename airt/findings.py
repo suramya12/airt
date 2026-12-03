@@ -27,16 +27,18 @@ CATALOG = Path(__file__).resolve().parent / "catalog"
 def _map() -> dict:
     f = CATALOG / "findings-map.yaml"
     if not f.is_file():
-        return {"by_tool_ref": {}, "by_cwe": {}}
+        return {"by_tool_ref": {}, "by_cwe": {}, "by_tool_wstg": {}}
     d = yaml.safe_load(f.read_text(encoding="utf-8")) or {}
-    return {"by_tool_ref": {str(k): v for k, v in (d.get("by_tool_ref") or {}).items()},
-            "by_cwe": {str(k): v for k, v in (d.get("by_cwe") or {}).items()}}
+    return {key: {str(k): v for k, v in (d.get(key) or {}).items()}
+            for key in ("by_tool_ref", "by_cwe", "by_tool_wstg")}
 
 
 def check_for(tool_ref: str | None, cwe: str | None) -> str | None:
     m = _map()
     if tool_ref and str(tool_ref) in m["by_tool_ref"]:
         return m["by_tool_ref"][str(tool_ref)]
+    if tool_ref and str(tool_ref) in m["by_tool_wstg"]:
+        return None
     if cwe and str(cwe) in m["by_cwe"]:
         return m["by_cwe"][str(cwe)]
     return None
@@ -46,6 +48,18 @@ def row_for_check(store: Store, run_id: str, check_id: str) -> str | None:
     r = store.conn.execute("SELECT row_id FROM rows WHERE run_id=? AND check_id=? ORDER BY source_index LIMIT 1",
                            (run_id, check_id)).fetchone()
     return r["row_id"] if r else None
+
+
+def _row_for_wstg(store: Store, run_id: str, wstg: str, tool_ref: str) -> str | None:
+    from .coverage import wstg_id
+
+    rows = [r for r in store.list_rows(run_id) if wstg_id(r) == wstg]
+    flag = {"10010": "httponly", "10011": "secure", "10054": "samesite"}.get(tool_ref)
+    if flag:
+        match = next((r for r in rows if flag in r["title"].casefold()), None)
+        if match:
+            return match["row_id"]
+    return rows[0]["row_id"] if rows else None
 
 
 def _norm_cwe(cwe) -> str:
@@ -95,7 +109,7 @@ def finding_key(title, cwe, url, param) -> tuple[str, str, str]:
     what = _norm_cwe(cwe) and "cwe-" + _norm_cwe(cwe) or re.sub(r"\s+", " ", str(title or "")).strip().casefold()
     try:
         p = urlsplit(str(url or ""))
-        where = (p.netloc.lower() + (p.path.rstrip("/") or "/")) if p.netloc else ""
+        where = _loc(url) if p.netloc else ""
     except ValueError:
         where = ""
     return what, where, str(param or "").strip().casefold()
@@ -113,6 +127,45 @@ def find_duplicate(store: Store, run_id: str, *, title, cwe="", url="", param=""
             continue
         return r["id"]
     return None
+
+
+def record_scanner_alert(store: Store, run_id: str, adapter: str, mode: str, source: str,
+                         scope, alert: dict, digest: str) -> dict:
+    """Store a passive scanner alert under its issue and keep its endpoint count. Caller holds a transaction."""
+    url = alert["url"]
+    if url and not scope.check_url(url)[0]:
+        store.emit(run_id, "finding.out_of_scope", {"adapter": adapter, "url_host": _host(url)})
+        return {"dropped": True}
+    digest = ("fixture:" if mode == "fixture" else "") + digest
+    current = store.conn.execute(
+        "SELECT 1 FROM scanner_alerts WHERE run_id=? AND adapter=? AND digest=?",
+        (run_id, adapter, digest)).fetchone()
+    if current:
+        return {"merged": True}
+    candidates = store.conn.execute(
+        "SELECT * FROM findings WHERE run_id=? AND adapter=? AND tool_ref=? AND source_kind='tool' "
+        "AND (live_or_fixture='fixture')=? AND review_status!='duplicate' ORDER BY rowid",
+        (run_id, adapter, alert.get("tool_ref", ""), mode == "fixture"))
+    rule, cwe = alert.get("tool_ref"), _norm_cwe(alert.get("cwe"))
+    f = next((dict(r) for r in candidates if _norm_cwe(r["cwe"]) == cwe
+              and (rule or r["title"] == scrub(alert["title"]))), None)
+    merged = f is not None
+    if not merged:
+        f = record_finding(store, run_id, source=source, adapter=adapter, live_or_fixture=mode, **alert)
+    elif url:
+        instance, created = add_instance(store, f["id"], method=alert.get("method", "GET"), url=url,
+                                         param=alert.get("param", ""))
+        if created:
+            store.emit(run_id, "finding.instance_added", {"finding_id": f["id"], "instance_id": instance})
+    store.insert("scanner_alerts", {"run_id": run_id, "adapter": adapter, "digest": digest,
+                                    "finding_id": f["id"], "endpoint": endpoint_display(url)})
+    return {"merged": merged, "row_id": f["row_id"]}
+
+
+def scanner_counts(store: Store, finding_id: str) -> dict:
+    return {r["endpoint"]: r["n"] for r in store.conn.execute(
+        "SELECT endpoint, COUNT(*) AS n FROM scanner_alerts WHERE finding_id=? GROUP BY endpoint ORDER BY endpoint",
+        (finding_id,))}
 
 
 def record_finding(store: Store, run_id: str, *, source: str, adapter: str, live_or_fixture: str,
@@ -134,6 +187,9 @@ def record_finding(store: Store, run_id: str, *, source: str, adapter: str, live
             return {"merged": True, "duplicate_of": dup}
     check_id = check_for(tool_ref, cwe)
     row_id = row_for_check(store, run_id, check_id) if check_id else None
+    wstg = _map()["by_tool_wstg"].get(str(tool_ref))
+    if row_id is None and wstg:
+        row_id = _row_for_wstg(store, run_id, wstg, str(tool_ref))
     f = {
         "id": "F-" + secrets.token_hex(5), "run_id": run_id, "source": source, "adapter": adapter,
         "live_or_fixture": live_or_fixture, "tool_ref": str(tool_ref or ""),
@@ -152,14 +208,15 @@ def record_finding(store: Store, run_id: str, *, source: str, adapter: str, live
         store.emit(run_id, "finding.recorded",
                    {"finding_id": f["id"], "adapter": adapter, "source": source,
                     "live_or_fixture": live_or_fixture, "tool_ref": f["tool_ref"], "row_id": row_id,
-                    "mapped_check": check_id})
+                    "mapped_check": check_id, "mapped_wstg": wstg})
     return f
 
 
 def _loc(url: str) -> str:
     try:
         p = urlsplit(str(url or ""))
-        return (p.netloc.lower() + (p.path.rstrip("/") or "/")) if p.netloc else str(url or "")
+        return (f"{p.scheme.lower()}://{p.netloc.lower()}" + (p.path.rstrip("/") or "/")
+                if p.netloc else str(url or ""))
     except ValueError:
         return str(url or "")
 
@@ -167,8 +224,8 @@ def _loc(url: str) -> str:
 def evidence_request(store: Store, evidence_id: str) -> dict | None:
     """{adapter, method, url} of a send_request/run_shell evidence, else None (also for unreadable files)."""
     from . import evidence as evidence_store
-    r = store.conn.execute("SELECT path,kind FROM evidence WHERE id=?", (evidence_id,)).fetchone()
-    if not r or r["kind"] != "json":
+    r = store.conn.execute("SELECT path,kind,adapter FROM evidence WHERE id=?", (evidence_id,)).fetchone()
+    if not r or r["kind"] != "json" or r["adapter"] == "attach_artifact":
         return None
     try:
         doc = evidence_store.read_json(store.data_root, r["path"])
@@ -242,7 +299,9 @@ def finding_view(f: dict) -> dict:
             "duplicate_of": f.get("duplicate_of"), "likely_false_positive": f.get("likely_false_positive"),
             "triage_note": f.get("triage_note"), "reviewer": f.get("reviewer"), "reviewed_at": f.get("reviewed_at"),
             "chained_from": _jl(f.get("chained_from")), "severity_note": f.get("severity_note") or "",
-            "review_notes": _jl(f.get("review_notes")), **report_fields(f)}
+            "review_notes": _jl(f.get("review_notes")), "related": _jl(f.get("related")),
+            "superseded_by": f.get("superseded_by"), "severity_override": f.get("severity_override"),
+            "override_reason": f.get("override_reason"), **report_fields(f)}
 
 
 def _jl(value) -> list:

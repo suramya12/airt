@@ -141,10 +141,10 @@ def test_spider_creates_context_starts_scan_and_polls(workspace, fake):
     assert names.index("context/action/newContext") < names.index("context/action/includeInContext") \
         < names.index("spider/action/scan") < names.index("spider/view/status") < names.index("spider/view/results")
     assert z.params("context/action/newContext") == [{"contextName": f"airt-{run_id}"}]
-    assert [p["regex"] for p in z.params("context/action/includeInContext")] == [r"http://demo\.test/.*"]
+    assert [p["regex"] for p in z.params("context/action/includeInContext")] == [r"http://demo\.test(/.*)?"]
     assert [p["regex"] for p in z.params("context/action/excludeFromContext")] == [r"http://demo\.test/admin.*"]
     scan, = z.params("spider/action/scan")
-    assert scan == {"url": HOST, "contextName": f"airt-{run_id}", "subtreeOnly": "true", "recurse": "true"}
+    assert scan == {"url": HOST + "/", "contextName": f"airt-{run_id}", "subtreeOnly": "true", "recurse": "true"}
     assert len(z.params("spider/view/status")) == 2 and z.params("spider/view/results") == [{"scanId": "0"}]
     assert {c[2] for c in z.calls} == {KEY}                                    # key sent as a header
 
@@ -170,7 +170,7 @@ def test_active_scan_starts_polls_and_harvests_without_port_80(workspace, fake):
     assert out["scan_started"] is True and out["source_alerts"] == 3 and out["findings"] == 2
     assert out["out_of_scope_dropped"] == 1 and out["duplicates_merged"] == 0 and out["mapped_to_rows"] >= 1
     scan, = z.params("ascan/action/scan")
-    assert scan == {"url": HOST, "contextId": "7", "recurse": "true"}
+    assert scan == {"url": HOST + "/", "contextId": "7", "recurse": "true"}
     assert len(z.params("ascan/view/status")) == 3
     assert z.params("alert/view/alerts") == [{"baseurl": HOST}]                # never "http://demo.test:80"
     again = ops.call("zap_active_scan", {"run_id": run_id})

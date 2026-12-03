@@ -13,14 +13,14 @@ Closes: `mass_assignment`. Tie every request to its cell: send_request with test
 - GraphQL input types that list more fields than the UI sends (from introspection).
 
 ## Families
-- `extra_field_injection` (Extra fields): Add privilege or state fields to a normal write and read the object back. Shapes: `role`, `is_admin`, `admin`; `plan`, `balance`, `verified`, `banned`; `owner_id` or `tenant_id`.
-- `naming_variants` (Field name spellings): The same field as snake, camel and Pascal case. Shapes: `is_admin`, `isAdmin`, `IsAdmin`.
-- `shape_variants` (Nesting and encoding): Dot paths, bracket keys and parent-resource nesting. Shapes: `user.role`; `user[role]`; `{"user": {"role": "admin"}}`.
-- `orm_operator_smuggling` (Relation and update operators): Nested connect or create operators that re-point ownership. Shapes: a nested `connect` to another record id; an update-operator wrapper around a value.
-- `patch_format_variants` (Methods and patch formats): Different serializers per method. Shapes: the same body as PUT, PATCH and POST; JSON Patch `add` op; JSON merge-patch of the whole object.
-- `duplicate_key_differential` (Duplicate keys): The validator reads one occurrence, the binder another. Shapes: a repeated `role` key with two values; a repeated form field.
-- `graphql_input_fields` (GraphQL input fields): Fields in the input type that the UI never sends. Shapes: an admin-shaped field found by introspection.
-- `batch_mixed_ownership` (Batch bodies): An array where one item is yours and another targets a different object. Shapes: two items, the second naming a second test account's object.
+- `extra_field_injection` (Extra fields): Add privilege or state fields to a normal write and read the object back. Shapes: `role`, `is_admin`, `admin`; `plan`, `balance`, `verified`, `banned`; `owner_id` or `tenant_id`. Read: the extra field stored and visible on read-back is a hit; an ignored or refused field is a miss; a 200 that echoes the field without storing it is ambiguous.
+- `naming_variants` (Field name spellings): The same field as snake, camel and Pascal case. Shapes: `is_admin`, `isAdmin`, `IsAdmin`. Read: one spelling that is bound when the others are ignored is a hit; all ignored is a miss.
+- `shape_variants` (Nesting and encoding): Dot paths, bracket keys and parent-resource nesting. Shapes: `user.role`; `user[role]`; `{"user": {"role": "admin"}}`. Read: a nested or bracket form bound to the field is a hit; none bound is a miss; an error that names the field is a lead.
+- `orm_operator_smuggling` (Relation and update operators): Nested connect or create operators that re-point ownership. Shapes: a nested `connect` to another record id; an update-operator wrapper around a value. Read: a nested operator that changes ownership or relation is a hit; a validation error is a miss.
+- `patch_format_variants` (Methods and patch formats): Different serializers per method. Shapes: the same body as PUT, PATCH and POST; JSON Patch `add` op; JSON merge-patch of the whole object. Read: a field bound by one method or serializer only is a hit; none is a miss.
+- `duplicate_key_differential` (Duplicate keys): The validator reads one occurrence, the binder another. Shapes: a repeated `role` key with two values; a repeated form field. Read: the second occurrence stored while the first passed validation is a hit; one reading everywhere is a miss.
+- `graphql_input_fields` (GraphQL input fields): Fields in the input type that the UI never sends. Shapes: an admin-shaped field found by introspection. Read: a hidden input field that is stored is a hit; an unknown-field error is a miss.
+- `batch_mixed_ownership` (Batch bodies): An array where one item is yours and another targets a different object. Shapes: two items, the second naming a second test account's object. Read: an item of another owner changed by a batch is a hit; per-item denials are a miss.
 
 ## Proof
 - Write the field, then read it back through a fresh GET or session: it persisted and a gained capability shows (admin view, other data, paid feature, verified state). Control: the same request with only normal fields.

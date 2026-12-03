@@ -1,0 +1,138 @@
+# AIRT features
+
+Everything AIRT does, by stage of an engagement, and the 38 vulnerability classes with their depth floors. [Back to the README](../README.md).
+
+![The autonomous loop: scope, one approval, map the surface, coverage matrix, test each cell with packets and hints, depth floor check, prove and reflect, report; a stop hook sends the model back while cells or lenses are open](img/airt-loop.svg)
+
+## What AIRT is and isn't
+
+| | |
+|---|---|
+| **Is** | A guardrail and record-keeping layer around a model doing web testing: scope, approvals, budgets, evidence, findings, an audit log, and a report. |
+| **Isn't** | A scanner on its own. Detection comes from the model's payloads and from ZAP or Burp running beside it. AIRT makes that work safe, provable, and recorded. |
+| **Best for** | Checklist-driven web assessments where an analyst must stay in control, and autonomous testing of a lab or staging target you're authorized to attack. |
+| **Not for (yet)** | Network pentests, mobile apps, or a claim to replace an experienced tester. Run it alongside your usual tools. |
+
+## What you get
+
+### Map the target
+
+- **Conversational intake.** Name a target and the model asks for the authorization reference, origins,
+  environment, credentials (or `none` for an open site), active-testing mode and autonomous mode, then writes the
+  scope manifest.
+- **The model sees the UI.** `browser_screenshot` saves a PNG the model can open. `browser_attack_surface` lists
+  forms and field types, query parameters, scripts, endpoints in page code, hidden fields, uploads, cookie flags,
+  security headers, and the technology it recognises (`tech`).
+- **Routes marked by how they were found.** Each surface is tagged `source` (seen in page code, never requested),
+  `traffic` (observed in a real request), or both. `coverage_status` lists the source-only ones as "seen in source,
+  not yet observed".
+- **Traffic you already have.** `import_har` reads a HAR export from DevTools or another proxy, and
+  `burp_import_items` reads Burp "Save items".
+
+### Test every cell, deeply
+
+- **A coverage matrix.** While crawling, AIRT lists every page, form, endpoint and parameter, and the classes each
+  one needs (SQL injection and XSS on every parameter, IDOR on ID-like ones, open redirect and SSRF on URL-like
+  ones, and more). The model closes a cell only by citing a request it sent there.
+- **Depth floors.** Each class has payload families and a minimum (for SQL injection: error-based, boolean blind,
+  time blind, union, second order, ORM raw fragment; at least 4). `record_coverage` answers `depth_not_met` for
+  `tested_clean` and names the missing families until enough were tried. Toolbelt runs count as the families their
+  catalog entry declares.
+- **38 classes with playbooks, and framework packs.** Every class has an `airt-pb-*` skill: fingerprint, families,
+  proof, traps, chain ideas and safe limits. When `browser_attack_surface` recognises Spring Boot, Next.js, Django,
+  Laravel, ASP.NET, Express, WordPress, or Firebase/Supabase, `coverage_status` suggests the matching `airt-fw-*`
+  skill.
+- **Its own payloads.** `send_request` sends a request the model wrote and returns the status, headers and body. It
+  can search the full body (`match`), page through it, follow redirects inside scope, and use a signed-in session
+  whose cookie values the model never sees. Bearer tokens work the same way: `capture_token` keeps a token from a
+  login response host-side and `session=token:<name>` sends it. A token jar belongs to the origin that issued it
+  and is never sent to another one. `send_requests` batches up to 100 and stops at the request budget instead of
+  running past it.
+- **API descriptions as a map.** `import_openapi` turns an OpenAPI or Swagger file into surfaces with parameters and
+  example bodies, and adds access-matrix cells when you have two or more sessions.
+- **A realistic matrix.** Static files collapse into one surface per folder, and classes whose technology never
+  appeared (JWT, GraphQL, websockets, XML, SAML, OAuth) start not applicable and re-open the moment it does.
+  Injection, XSS, access-control and auth cells are never closed automatically.
+- **Workflows and an access matrix.** `add_workflow` turns a multi-step flow (signup, checkout, refund) and the
+  assumptions it relies on into business-logic test cells. With two or more sessions, `access_matrix` lists every
+  signed-in page against every session and anonymous; a cell closes only with one request per session and an
+  expected-versus-observed outcome.
+- **Shell and pentest tools** (autonomous mode). `run_shell` runs commands and the toolbelt (sqlmap, ffuf, nuclei,
+  katana, dalfox, arjun, sslscan, jwt_tool, commix, wafw00f) in a per-run work folder. AIRT adds the proxy and a
+  rate limit, checks every target URL against scope, and refuses dangerous flags (`--os-shell`, out-of-band
+  callbacks). The [sealed runner](TOOLS.md#sealed-runner-recommended-for-autonomous-runs) makes the proxy the only way out.
+- **Real scanner runs.** `zap_spider` and `zap_active_scan` start ZAP inside a scope context, poll it under your
+  budget and pause controls, and import the alerts. Burp Pro scans through its API; newman runs your Postman
+  collection.
+- **It thinks like a pentester, not a checklist.** AIRT watches what it sees and asks questions without answering
+  them: a value that looks like a URL gets "does it reach a redirect, a fetch or an include?"; an API next to a
+  web form gets "are the same rules enforced on both?"; a cookie that decodes gets "does the server trust it?".
+  Each hint fires once per target, `coverage_status` lists the open ones, and the model tests or dismisses each
+  with a reason (`ack_hint`). The `airt-method` skill teaches the thought process, and every playbook family says
+  how to read the response (hit, miss, ambiguous).
+- **It reflects before it finishes.** With every cell closed, AIRT asks six reflection lenses per group of pages
+  (inputs and sinks, client state, channels, identities, business rules, exposure). `complete_run` waits until each
+  has evidence or a reason, and answering often opens new cells.
+- **Built for mid-tier models too.** `next_task` hands the model one focused work packet at a time (the cell, the
+  parameter's role, families tried and missing, open hints, the playbook guidance, the baseline): small, sharp
+  decisions that Sonnet-, Haiku- and open-model-class models handle well. Pilot prompts use the same packets.
+- **It doesn't stop early.** `coverage_status` reports what's left. In Claude Code a Stop hook, and in the built-in
+  chat an auto-continue loop, sends the model back to work until coverage is complete or a hard stop applies.
+- **Parallel workers.** The built-in chat can split open cells by class across 2 to 4 workers that share every
+  limit, and fall back to other models when a provider rate-limits.
+- **Pilot mode for free and small models.** In the built-in chat AIRT can drive the whole loop itself and give the
+  model only small JSON jobs, so OpenRouter free models and local models finish a run. See
+  [Pick your chat client](GUIDE.md#pick-your-chat-client).
+- **It backs off a struggling target.** After five network errors in a row AIRT holds model requests (30 seconds,
+  doubling up to 10 minutes); `target_health` shows the hold.
+
+### Prove what it finds
+
+- **Findings that hold up.** `propose_finding` records a finding with evidence IDs. `validate_finding` replays the
+  exact request plus a control that must not match. `recheck_scanner_findings` clears scanner false positives.
+- **Every affected URL.** The same weakness (same CWE, same endpoint, same parameter) on another URL joins the
+  existing finding as another affected URL, each proved on its own; a near match becomes its own finding linked as
+  `related`, and `split_instance` separates a URL later. A model finding takes precedence over a scanner lead. The
+  sweep rule makes the model test the class on every other surface too.
+- **Scanner noise grouped.** ZAP and Burp alerts become one finding per rule and CWE with its affected URLs and
+  alert counts, and common ZAP passive rules map to the WSTG checklist rows.
+- **Severity you can defend.** `update_finding` takes `severity_override` with a required reason; the report shows
+  both next to the CVSS band.
+- **A reviewer pass.** `critique_findings` checks findings against ten gates (proof, control request, playbook
+  read, depth, limits, sweep, duplicates, severity, report fields, open hints). In the built-in chat a reviewer conversation
+  with read-only tools runs after the workers. It can add notes but never validates or confirms.
+- **Escalation.** `plan_escalation` takes a proved finding and returns a brief for what it opens up. New proof is
+  linked with `propose_finding(chained_from=[...])`, and the report shows the chain.
+
+### Report and keep the record
+
+- **A report you can hand over.** HTML, PDF, Word, Markdown, JSON and SARIF, with scope, methodology, coverage,
+  per-finding tables (CWE, OWASP, CVSS, impact, scenario, screenshots, remediation) and the audit-log hash.
+- **Your checklist, kept current.** Import CSV, JSON or XLSX, or use the bundled OWASP WSTG black-box checklist.
+  AIRT runs its own checks; the model proposes verdicts for the rest, with evidence.
+- **Evidence you can check.** Every evidence file is stored under its SHA-256 and rehashed on every read. A changed
+  file raises `evidence_tampered`, and the report lists it under "Integrity warnings".
+- **A tamper-evident trail.** Every action lands in a hash-chained log. Secrets and cookie values stay out of chat,
+  logs and exports.
+- **Retests that keep history.** Retest a fix in a new run with its own approval. The report keeps the original
+  evidence next to each retest outcome, and `compare_runs` shows what changed between two engagements.
+- **An offline reference.** `lookup_reference` answers `CWE-89`, `WSTG-INPV-05`, `T1190` or a keyword, with no
+  network.
+
+## Vulnerability classes
+
+Each class has a playbook skill (`airt-pb-<class>`) and a depth floor: the minimum number of distinct payload
+families (out of those listed in `airt/catalog/coverage-rules.yaml`) that must be tried before a cell can be closed
+as clean.
+
+| Area | Classes (minimum families / families) |
+|---|---|
+| Injection | `sqli` 4/6 · `nosqli` 3/6 · `command_injection` 3/6 · `ldap_injection` 3/6 · `ssti` 3/7 · `xxe` 3/8 · `crlf_injection` 3/6 · `deserialization` 3/7 · `prototype_pollution` 3/8 |
+| Client side | `xss_reflected` 4/7 · `xss_stored` 3/6 · `csrf` 3/8 · `cors` 3/7 · `clickjacking` 1/4 · `open_redirect` 3/7 · `websocket` 3/8 |
+| Access control | `idor` 3/7 · `access_control_matrix` 3/8 · `mass_assignment` 3/8 · `business_logic` 4/8 · `race_condition` 3/7 · `rate_limit_bypass` 3/8 |
+| Authentication | `auth_session` 4/8 · `jwt` 4/8 · `oauth_oidc` 4/8 · `saml` 4/8 · `mfa_bypass` 3/8 · `password_reset` 4/8 · `account_takeover` 3/7 |
+| Server side | `ssrf` 3/8 · `path_traversal` 3/8 · `file_upload` 4/8 · `request_smuggling` 3/7 · `cache_poisoning` 3/7 · `host_header` 3/7 · `graphql` 4/8 |
+| Exposure and AI | `info_disclosure` 2/8 · `llm_app` 4/8 |
+
+Framework packs: `airt-fw-springboot`, `airt-fw-nextjs`, `airt-fw-django`, `airt-fw-laravel`, `airt-fw-aspnet`,
+`airt-fw-node-express`, `airt-fw-wordpress`, `airt-fw-firebase-supabase`.

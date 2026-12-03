@@ -8,6 +8,7 @@ withheld); they are scrubbed again here.
 from __future__ import annotations
 
 import html
+import json
 
 from . import evidence as evidence_store
 from . import redact
@@ -82,9 +83,18 @@ def _request_text(req: dict) -> str:
     head = [f'<span class="ln">{_esc(req.get("method") or "GET")} {_esc(target)} HTTP/1.1</span>']
     if p and p.netloc:
         head.append(f'<span class="k">Host</span>: {_esc(p.netloc)}')
-    hdrs = _headers_html(sorted((req.get("headers") or {}).items()))
+    session = req.get("session")
+    jar_header = "authorization" if str(session).startswith("token:") else "cookie"
+    headers = [(k, "[withheld]" if k.casefold() in ("authorization", "proxy-authorization", "cookie") else v)
+               for k, v in (req.get("headers") or {}).items() if not (session and k.casefold() == jar_header)]
+    hdrs = _headers_html(sorted(headers))
     if hdrs:
         head.append(hdrs)
+    if session:
+        if str(session).startswith("token:"):
+            head.append(f'<span class="k">Authorization</span>: [token jar {_esc(session)}, withheld]')
+        else:
+            head.append(f'<span class="k">Cookie</span>: [jar {_esc(session)}, values withheld]')
     body = str(req.get("body") or "")
     return "\n".join(head) + ("\n\n" + _body_html(body, None) if body else "")
 
@@ -135,24 +145,31 @@ def render_png(page_html: str, width: int = CANVAS) -> tuple[bytes, int]:
     return png, len(attempts)
 
 
-@op(("evidence_id",), ("highlight", "caption", "finding_id"),
+@op(("evidence_id",), ("highlight", "caption", "finding_id", "run_id"),
     "Make a report figure from a send_request (or validate_finding replay, or run_shell) evidence: a "
     "Repeater-style PNG with the full request (request line, headers, body) above the response. highlight is a regex; "
     "long bodies are cut to a window around its hits, which are marked. The response is drawn as text, "
     "never rendered, and nothing is fetched. With finding_id the figure is added to that finding's "
-    "screenshots (with caption). Returns the PNG's evidence id and path.")
-def capture_evidence_screenshot(evidence_id, highlight=None, caption=None, finding_id=None):
+    "screenshots (with caption). If supplied, run_id must match the evidence's run. "
+    "Returns the PNG's evidence id and path.")
+def capture_evidence_screenshot(evidence_id, highlight=None, caption=None, finding_id=None, run_id=None):
     from . import probe, review
     store = Store(data_root())
     try:
         row = store.conn.execute("SELECT * FROM evidence WHERE id=?", (str(evidence_id).strip(),)).fetchone()
         if not row:
             raise OpError(f"unknown evidence id '{evidence_id}'", "evidence_not_found")
+        if run_id is not None and run_id != row["run_id"]:
+            raise OpError(f"evidence {row['id']} belongs to another run", "evidence_wrong_run")
         run_id = row["run_id"]
         if row["kind"] != "json":
             raise OpError(f"evidence {row['id']} is not a request/response record", "bad_input")
         try:
-            doc = evidence_store.read_json(store.data_root, row["path"])
+            raw, state = evidence_store.checked_bytes(store.data_root, row)
+            if state != "ok":
+                raise OpError(f"evidence {row['id']} is {state}",
+                              "evidence_tampered" if state == "mismatch" else "evidence_not_found")
+            doc = json.loads(raw.decode("utf-8"))
         except (OSError, ValueError):
             raise OpError(f"evidence {row['id']} could not be read", "bad_input")
         if doc.get("adapter") not in ("send_request", "run_shell"):

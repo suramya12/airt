@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import getpass
 import json
+import os
 import secrets
 from datetime import datetime, timedelta, timezone
 
@@ -64,7 +65,7 @@ def _event_payload(store: Store, type_: str, auth_id: str) -> dict | None:
 def public_view(a: dict) -> dict:
     """Authorization fields safe to show a model: never approval internals."""
     keys = ("id", "run_id", "exposure_class", "scope_digest", "origins", "account", "reason",
-            "effect_if_declined", "created_at", "expires_at", "nonce", "status")
+            "effect_if_declined", "created_at", "decided_at", "expires_at", "nonce", "status")
     out = {k: a.get(k) for k in keys}
     out["auth_id"] = out.pop("id")
     return out
@@ -115,6 +116,18 @@ def needs_popup(scope) -> bool:
             or getattr(scope, "autonomous", False))
 
 
+def approval_command(run_id: str) -> str:
+    launcher = ".\\airt.cmd" if os.name == "nt" else "./airt.sh"
+    return f"{launcher} authorize_active --run-id {run_id}"
+
+
+def _budget_text(scope) -> str:
+    limits = [f"{label}: {scope.budgets[key]}" for key, label in
+              (("max_requests", "requests"), ("max_minutes", "minutes"), ("max_concurrency", "concurrency"))
+              if key in scope.budgets]
+    return ". Run budgets: " + ", ".join(limits) if limits else ""
+
+
 # ------------------------------------------------------------------ state changes (each with its event)
 def create_authorization(store: Store, run, scope, exposure_class: str = "active",
                          now: datetime | None = None) -> dict:
@@ -131,7 +144,7 @@ def create_authorization(store: Store, run, scope, exposure_class: str = "active
         "origins": origins, "account": account, "environment": scope.environment,
         "action_text": (f"Run active security tests ({exposure_class} scans, API collection runs, "
                         f"payload checks) against {origins} as {account}" + _model_requests_text(scope)
-                        + _optin_text(scope)),
+                        + _optin_text(scope) + _budget_text(scope)),
         "reason": "Active testing sends crafted traffic to the target; it needs the analyst's go-ahead once per run.",
         "effect_if_declined": "All active rows become not assessed ('active testing declined'); passive results still delivered.",
         "expires_at": iso(expires), "nonce": secrets.token_hex(16),
@@ -229,7 +242,7 @@ def is_authorized(store: Store, run, exposure_class: str = "active",
                   now: datetime | None = None) -> tuple[bool, str, dict | None]:
     """True only if a current approved authorization covers this class for this run. Creates nothing."""
     now = now or datetime.now(timezone.utc)
-    a = latest_for_class(store, run["run_id"], exposure_class, active_only=True)
+    a = latest_for_class(store, run["run_id"], exposure_class)
     if a is None:
         return False, "no_authorization", None
     if a["status"] != "approved":
@@ -242,14 +255,15 @@ def ensure_proposal(store: Store, run, scope, exposure_class: str = "active",
                     now: datetime | None = None) -> dict:
     """Return the live pending/approved authorization for the class, creating a pending one if none."""
     now = now or datetime.now(timezone.utc)
-    a = latest_for_class(store, run["run_id"], exposure_class, active_only=True)
-    if a and a["status"] in ("pending", "approved"):
-        if a["status"] == "pending":
-            try:
-                if now >= parse_ts(a["expires_at"]):
-                    revoke(store, a["id"], "expired")
-                    return create_authorization(store, run, scope, exposure_class, now)
-            except (ValueError, TypeError):
-                pass
-        return a
-    return create_authorization(store, run, scope, exposure_class, now)
+    with store.tx():
+        a = latest_for_class(store, run["run_id"], exposure_class)
+        if a and a["status"] in ("pending", "approved"):
+            if a["status"] == "pending":
+                try:
+                    if now >= parse_ts(a["expires_at"]):
+                        revoke(store, a["id"], "expired")
+                        return create_authorization(store, run, scope, exposure_class, now)
+                except (ValueError, TypeError):
+                    pass
+            return a
+        return create_authorization(store, run, scope, exposure_class, now)

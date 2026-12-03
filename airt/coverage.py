@@ -33,7 +33,8 @@ STATUSES = ("open", "tested_clean", "vulnerable", "not_applicable", "blocked")
 VARIANT_CAP = 25
 MAX_CELLS = 200
 REFUSALS = ("out_of_scope", "budget", "method_blocked", "header_blocked", "run_not_active", "out_of_window",
-            "active_not_authorized", "secret_in_request", "blocked", "refused", "model_requests_disabled")
+            "active_not_authorized", "secret_in_request", "blocked", "refused", "model_requests_disabled",
+            "target_unavailable")
 GATE_MAX_BLOCKS = 3
 ACTIVE_WITHIN = timedelta(hours=12)
 SKIP_HINTS = ("submit", "button", "image", "reset")
@@ -147,11 +148,20 @@ _UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}
 _HEX = re.compile(r"[0-9a-fA-F]{16,}")
 
 
+STATIC_EXT = frozenset(("css", "js", "mjs", "png", "jpg", "jpeg", "gif", "svg", "ico", "webp", "avif", "bmp", "woff",
+                        "woff2", "ttf", "otf", "eot", "map", "mp3", "mp4", "webm"))
+STATIC_SEGMENT = "{static}"
+STATIC_CLASSES = ("info_disclosure",)       # the only classes that still apply to a static asset directory
+
+
 def path_template(path: str) -> str:
-    """Numeric, UUID and long hex path segments become {id}; ;jsessionid style suffixes are dropped."""
+    """Numeric, UUID and long hex path segments become {id}; ;jsessionid style suffixes are dropped. A static asset
+    (image, stylesheet, font, script file) becomes {static}: one surface per directory."""
     segs = []
     for s in (path or "/").split("/"):
         s = s.split(";", 1)[0]
+        if s and "." in s and s.rsplit(".", 1)[1].lower() in STATIC_EXT:
+            s = STATIC_SEGMENT
         segs.append("{id}" if s and (s.isdigit() or _UUID.fullmatch(s) or _HEX.fullmatch(s)) else s)
     return "/".join(segs) or "/"
 
@@ -213,6 +223,8 @@ def _merge_params(old: list, new: list) -> list:
 # ------------------------------------------------------------------ cells from rules
 def cells_for(method: str, template: str, params: list[dict]) -> list[tuple[str, str]]:
     R, m, cells = rules(), method.upper(), []
+    if template.rsplit("/", 1)[-1] == STATIC_SEGMENT:
+        return [("*", c) for c in STATIC_CLASSES if c in class_entries()]
     for p in params:
         n, low, loc, hint = p["name"], p["name"].lower(), p["location"], p.get("type_hint") or "text"
         if loc == "header" or hint in SKIP_HINTS or hint == "file":
@@ -269,6 +281,8 @@ def register_surface(store: Store, scope, run_id: str, method: str, url: str, pa
     sp = urlsplit(url)
     template = path_template(sp.path or "/")
     plist = _merge_params([], _clean_params(list(params)) + query_params(url))
+    if template.rsplit("/", 1)[-1] == STATIC_SEGMENT:
+        plist = []                                      # cache-busting query strings are not test inputs
     if "{id}" in template and not any(p["location"] == "path" for p in plist):
         plist.append({"name": "{id}", "location": "path", "type_hint": "numeric"})
     ex = example if example is not None else normalize_url(url)
@@ -296,6 +310,7 @@ def register_surface(store: Store, scope, run_id: str, method: str, url: str, pa
                 "example_url,provenance) VALUES (?,?,?,?,?,?,?,?,?,?)",
                 (run_id, sid, method, template, json.dumps(merged), source, page_evidence_id, now_iso(), ex, origins_json))
         new = ensure_cells(store, run_id, sid, method, template, merged)
+        apply_applicability(store, run_id)
     return sid, new
 
 
@@ -391,6 +406,131 @@ def note_request(store: Store, scope, run_id: str, method: str, url: str, body, 
             d = depth_state(store, run_id, cell_sid, cell_param, cls)
             out["cell"]["depth"] = {"min_families": d["min"], "tried": d["tried"], "missing": d["missing"]}
     return out
+
+
+# ------------------------------------------------------------------ tech-aware applicability
+AUTO_NA = "auto: not applicable - "
+TECH_REASONS = {
+    "jwt": "no JWT-shaped token has been seen in this run",
+    "graphql": "no GraphQL endpoint has been seen in this run",
+    "websocket": "no websocket has been seen in this run",
+    "xxe": "no XML content type has been seen in this run",
+    "saml": "no SAML endpoint has been seen in this run",
+    "oauth_oidc": "no OAuth or OpenID endpoint has been seen in this run",
+}
+# Injection, XSS, access control and authentication cells are never closed automatically.
+NEVER_AUTO = frozenset(("sqli", "xss_reflected", "xss_stored", "nosqli", "ldap_injection", "command_injection", "ssti",
+                        "crlf_injection", "idor", "access_control_matrix", "mass_assignment", "auth_session",
+                        "mfa_bypass", "password_reset", "account_takeover", "csrf", "business_logic"))
+_JWT = re.compile(r"eyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*")
+_GQL_PATH = re.compile(r"(?i)(graphql|/gql\b)")
+_GQL_BODY = re.compile(r"(?i)(__schema|__typename|must provide (a )?query|graphql)")
+_SAML_BODY = re.compile(r"(?i)(SAMLRequest|SAMLResponse|EntityDescriptor|urn:oasis:names:tc:SAML)")
+_OAUTH_HINT = re.compile(r"(?i)(client_id=|response_type=|authorization_endpoint|\"token_type\"|openid-configuration|"
+                         r"code_challenge)")
+_WS_HINT = re.compile(r"(?i)(\bwss?://|new\s+WebSocket\(|socket\.io|signalr)")
+
+
+def tech_seen(store: Store, run_id: str) -> set[str]:
+    seen = set()
+    for r in store.conn.execute("SELECT payload_json FROM events WHERE run_id=? AND type='coverage.tech_seen'",
+                                (run_id,)):
+        try:
+            seen.add(str(json.loads(r["payload_json"]).get("tech")))
+        except ValueError:
+            continue
+    return seen
+
+
+def _tech_hits(store: Store, run_id: str, url: str, request_headers, body, detail: dict, have: set[str]) -> dict:
+    """tech -> how it was seen, for the technologies in TECH_REASONS this response shows and `have` lacks."""
+    status = int(detail.get("status") or 0)
+    text = str(detail.get("text") or "")
+    resp = detail.get("headers") or []
+    pairs = [(str(k).lower(), str(v)) for k, v in resp] if isinstance(resp, list) else []
+    ctype = " ".join(v for k, v in pairs if k == "content-type").lower()
+    location = " ".join(v for k, v in pairs if k == "location")
+    hay = text + "\n" + "\n".join(v for k, v in pairs if k != "set-cookie") + "\n" + str(body or "")[:20000]
+    path = urlsplit(url).path
+    hits: dict = {}
+    if "jwt" not in have:
+        if _JWT.search(hay) or any(_JWT.search(v) for v in sessions_values(store, run_id)):
+            hits["jwt"] = "token shape in a response or session"
+    if "graphql" not in have and _GQL_PATH.search(path) and status not in (404, 410) and \
+            ("json" in ctype or "graphql" in ctype or _GQL_BODY.search(text)):
+        hits["graphql"] = "endpoint answered"
+    if "graphql" not in have and "graphql" not in hits and "__schema" in text:
+        hits["graphql"] = "schema in a response"
+    if "websocket" not in have and (status == 101 or any(k == "upgrade" and "websocket" in v.lower() for k, v in pairs)
+                                    or _WS_HINT.search(text)):
+        hits["websocket"] = "upgrade or websocket URL in a response"
+    if "xxe" not in have:
+        # XML the client sent counts only when the server did not turn the format away (415, 406)
+        req_ct = str(request_headers or "").lower() if status not in (406, 415) else ""
+        xml_ct = [c for c in (ctype, req_ct) if "xml" in c and "xhtml" not in c and "svg" not in c]
+        if xml_ct or str(body or "").lstrip()[:6] == "<?xml ":
+            hits["xxe"] = "XML content type"
+    if "saml" not in have and (_SAML_BODY.search(hay) or "saml" in location.lower()):
+        hits["saml"] = "SAML markers"
+    if "oauth_oidc" not in have and (_OAUTH_HINT.search(hay) or _OAUTH_HINT.search(location)):
+        hits["oauth_oidc"] = "OAuth markers"
+    return hits
+
+
+def sessions_values(store: Store, run_id: str) -> set[str]:
+    from . import sessions
+    try:
+        return sessions.redaction_values(store, run_id)
+    except Exception:
+        return set()
+
+
+def observe_response(store: Store, run_id: str, method: str, url: str, request_headers, body, detail: dict) -> list[str]:
+    """Called after every send_request: note which technologies the run has now shown (the event carries no values),
+    then re-open the cells those technologies had closed automatically."""
+    have = tech_seen(store, run_id)
+    if set(TECH_REASONS) <= have:
+        return []
+    hits = _tech_hits(store, run_id, url, request_headers, body, detail, have)
+    for tech, how in hits.items():
+        store.emit(run_id, "coverage.tech_seen", {"tech": tech, "how": how, "url": blank_query(url),
+                                                  "method": method.upper()[:10]})
+    if hits:
+        apply_applicability(store, run_id)
+    return sorted(hits)
+
+
+def reopen_unavailable(store: Store, run_id: str) -> int:
+    """Cells recorded blocked with target_unavailable re-open once the target has answered again."""
+    n = store.conn.execute("UPDATE coverage SET status='open', note=NULL, updated_at=? WHERE run_id=? AND "
+                           "status='blocked' AND note LIKE '%target_unavailable%'", (now_iso(), run_id)).rowcount
+    if n:
+        store.emit(run_id, "coverage.reopened", {"cells": n, "reason": "target answered again"})
+    return n
+
+
+def apply_applicability(store: Store, run_id: str) -> dict:
+    """Open cells of classes whose precondition was never observed become not_applicable with an automatic reason;
+    cells that already hold evidence are left alone. When the evidence appears the automatic ones re-open. A
+    not_applicable the model recorded (any other note) is never touched."""
+    seen = tech_seen(store, run_id)
+    closed = reopened = 0
+    ts = now_iso()
+    with store.tx():
+        for cls, reason in TECH_REASONS.items():
+            if cls in NEVER_AUTO:
+                continue
+            if cls in seen:
+                reopened += store.conn.execute(
+                    "UPDATE coverage SET status='open', note=NULL, updated_at=? WHERE run_id=? AND vuln_class=? "
+                    "AND status='not_applicable' AND note LIKE 'auto: not applicable - %'", (ts, run_id, cls)).rowcount
+            else:
+                closed += store.conn.execute(
+                    "UPDATE coverage SET status='not_applicable', note=?, updated_at=? WHERE run_id=? AND vuln_class=? "
+                    "AND status='open' AND evidence_ids='[]'", (AUTO_NA + reason, ts, run_id, cls)).rowcount
+        if reopened:
+            store.emit(run_id, "coverage.reopened", {"cells": reopened, "technologies": sorted(seen & set(TECH_REASONS))})
+    return {"closed": closed, "reopened": reopened}
 
 
 # ------------------------------------------------------------------ depth floors
@@ -635,7 +775,13 @@ def _class_stats(store: Store, run_id: str) -> dict:
     return by_class
 
 
-def status_data(store: Store, run_id: str, limit: int = 30) -> dict:
+def _hint_summary(store: Store, run_id: str, classes=None) -> dict:
+    from . import hints
+    h = hints.open_hints(store, run_id, classes)
+    return {"hints_open": h["hints"], "hints_open_total": h["total"]}
+
+
+def status_data(store: Store, run_id: str, limit: int = 30, classes=None) -> dict:
     run, scope = _run_scope(store, run_id)
     totals = {s: 0 for s in STATUSES}
     for r in store.conn.execute("SELECT status, COUNT(*) n FROM coverage WHERE run_id=? GROUP BY status", (run_id,)):
@@ -710,35 +856,61 @@ def status_data(store: Store, run_id: str, limit: int = 30) -> dict:
     if failing:
         reasons.append(f"{len(failing)} findings fail reviewer checks (critique_findings)")
     attempts = store.conn.execute("SELECT COUNT(*) FROM coverage_attempts WHERE run_id=?", (run_id,)).fetchone()[0]
-    return {"run_id": run_id, "run_status": run["status"], "complete": not reasons, "incomplete_because": reasons,
+    from . import lenses
+    reflect = {"lenses_open": [], "lenses_open_total": 0, "lens_groups": []}
+    if not reasons:                                   # reflection comes last: only a run that is otherwise complete
+        reflect = lenses.summary(store, run_id)
+        if reflect["lenses_open_total"]:
+            reasons.append(f"{reflect['lenses_open_total']} reflection lens answers missing (record_lens; see "
+                           "lenses_open)")
+    return {"run_id": run_id, **reflect, "run_status": run["status"], "complete": not reasons, "incomplete_because": reasons,
             "hard_stop": stop, "warnings": [w for w in [shell_warning(store, run, scope)] if w],
             "surfaces": surfaces, **provenance_summary(store.conn, run_id),
             "cells": {"total": sum(totals.values()), "by_status": totals, "by_class": by_class,
-                      "family_attempts": attempts},
+                      "family_attempts": attempts,
+                      "auto_not_applicable": store.conn.execute(
+                          "SELECT COUNT(*) FROM coverage WHERE run_id=? AND status='not_applicable' AND note LIKE "
+                          "'auto: not applicable - %'", (run_id,)).fetchone()[0]},
             "frontier": fr,
             "rows": {"model_testing": len(mt), "model_testing_without_class": len(no_class),
                      "model_testing_without_class_ids": no_class[:30]},
             "findings_missing_report_fields": incomplete, "findings_unvalidated": unvalidated,
             "findings_with_open_class_cells": open_class, "findings_failing_checks": failing,
-            "tech": tech_summary(store, run_id), "next": nxt}
+            "tech": tech_summary(store, run_id), "next": nxt, **_hint_summary(store, run_id, classes)}
 
 
-@op(("run_id",), ("limit",),
+def _class_list(value) -> list | None:
+    if value in (None, ""):
+        return None
+    if isinstance(value, str):
+        value = [x for x in re.split(r"[,\s]+", value.strip('[]"')) if x]
+    return [str(x).strip().strip('"') for x in value] if isinstance(value, (list, tuple)) else None
+
+
+@op(("run_id",), ("limit", "classes"),
     "What is left to test: cells (surface x parameter x vulnerability class) by status and class, pages still "
     "to crawl (frontier), checklist rows still model_testing, findings missing report fields or screenshots, "
     "findings whose class still has open cells, `next` (the next `limit` open cells grouped by surface, "
     "default 30, with the playbook to follow), `hard_stop` (why testing cannot continue, or null), "
-    "`chat_spend` (the built-in chat's tokens and USD spent on this run against its per-run caps, when it has "
+    "`hints_open` (up to 10 open hints from AIRT, newest first; answer each with ack_hint), `classes` (a list of "
+    "class ids: only hints for those classes and run-wide ones are shown), "
+    "`lenses_open` (reflection questions per surface group, listed once everything else is done; answer them "
+    "with record_lens), `chat_spend` (the built-in chat's tokens and USD spent on this run against its per-run caps, when it has "
     "any) and `complete` (true only when nothing is left). Never end your turn while complete is false unless "
     "hard_stop is set.")
-def coverage_status(run_id, limit=30):
+def coverage_status(run_id, limit=30, classes=None):
     store = Store(data_root())
     try:
         try:
             n = int(limit)
         except (TypeError, ValueError):
             raise OpError("limit must be an integer", "bad_input")
-        out = status_data(store, run_id, n)
+        out = status_data(store, run_id, n, _class_list(classes))
+        try:                         # the first work packet, so a model can act without a second call
+            from . import packets
+            out["packet"] = packets.build(store, run_id, _class_list(classes))
+        except Exception:
+            out["packet"] = None
         out["note"] = ("complete: call build_report" if out["complete"] else
                        "hard stop: say which and what the analyst can change" if out["hard_stop"] else
                        "keep testing: take `next`, send_request with test_class/test_param, then record_coverage")
@@ -988,9 +1160,11 @@ def record_coverage(run_id, cells):
                                                      "by_status": _count([p[3] for p in plan])})
             closed = auto_annotate_rows(store, run_id)
         st = status_data(store, run_id, 5)
-        return {"run_id": run_id, "recorded": len(plan), "open_remaining": st["cells"]["by_status"]["open"],
-                "frontier_queued": st["frontier"]["queued"], "rows_closed_from_coverage": closed,
-                "complete": st["complete"], "next": st["next"]}
+        from . import hints
+        res = {"run_id": run_id, "recorded": len(plan), "open_remaining": st["cells"]["by_status"]["open"],
+               "frontier_queued": st["frontier"]["queued"], "rows_closed_from_coverage": closed,
+               "complete": st["complete"], "next": st["next"]}
+        return hints.attach(res, hints.observe_cells(store, run_id, [(p[0]["id"], p[1]) for p in plan]))
     finally:
         store.close()
 
@@ -1052,6 +1226,10 @@ def complete_run(run_id, note=""):
         if run["status"] in ("finished", "stopped"):
             return {"run_id": run_id, "status": run["status"], "note": "the run has already ended"}
         st = status_data(store, run_id, 10)
+        if not st["complete"] and not st["hard_stop"] and st["lenses_open_total"]:
+            raise OpError(f"{st['lenses_open_total']} reflection lens answers are missing: answer each lens in "
+                          "coverage_status lenses_open with record_lens (evidence ids, or a reason of 20+ characters), "
+                          "testing anything the reflection turns up first", "lenses_open")
         if not st["complete"] and not st["hard_stop"]:
             raise OpError("coverage is incomplete (" + "; ".join(st["incomplete_because"]) + "); keep testing "
                           "with coverage_status, or ask the analyst to stop the run", "coverage_incomplete")
@@ -1071,7 +1249,9 @@ def _gate_text(st: dict) -> str:
     for g in st["next"]:
         for c in g["cells"]:
             nxt.append(f"{g['method']} {g['example_url'] or g['path_template']} {c['param']}/{c['vuln_class']}")
-    return (f"AIRT coverage gate: {st['cells']['by_status']['open']} open test cells, {st['frontier']['queued']} "
+    lens = (f"{st['lenses_open_total']} reflection lens answers missing (record_lens; read the airt-method skill). "
+            if st.get("lenses_open_total") else "")
+    return (lens + f"AIRT coverage gate: {st['cells']['by_status']['open']} open test cells, {st['frontier']['queued']} "
             f"pages not crawled, {st['rows']['model_testing']} checklist rows untested, "
             f"{len(st['findings_missing_report_fields'])} findings missing report fields, "
             f"{len(st['findings_failing_checks'])} findings failing reviewer checks. "
@@ -1081,7 +1261,7 @@ def _gate_text(st: dict) -> str:
 
 def _fingerprint(st: dict) -> str:
     raw = f"{st['cells']['by_status']['open']}|{st['frontier']['queued']}|{st['rows']['model_testing']}|" \
-          f"{len(st['findings_missing_report_fields'])}|{st['cells']['by_status']['vulnerable']}|"           f"{st['cells']['family_attempts']}|{len(st['findings_failing_checks'])}"
+          f"{len(st['findings_missing_report_fields'])}|{st['cells']['by_status']['vulnerable']}|"           f"{st['cells']['family_attempts']}|{len(st['findings_failing_checks'])}|{st.get('lenses_open_total', 0)}"
     return hashlib.sha256(raw.encode()).hexdigest()[:16]
 
 

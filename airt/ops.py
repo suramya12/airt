@@ -192,6 +192,8 @@ def _prepare(target_url, scope_id, credential_profile, checklist_path, column_ma
 @op(("target_url", "scope_id", "credential_profile", "checklist_path"), ("column_map",),
     "Import a checklist, map rows to checks, create a run (no network).")
 def start_engagement(target_url, scope_id, credential_profile, checklist_path, column_map=None):
+    from . import authz
+
     p = _prepare(target_url, scope_id, credential_profile, checklist_path, column_map)
     scope, store = p["scope"], Store(data_root())
     run_id = f"RUN-{datetime.now(timezone.utc):%Y%m%d-%H%M%S}-{_secrets.token_hex(2)}"
@@ -243,13 +245,15 @@ def start_engagement(target_url, scope_id, credential_profile, checklist_path, c
     finally:
         store.close()
     n = p["counts"]["executable"]
+    next_action = f"run_worker --run-id {run_id} to execute the {n} executable check(s)"
+    if authz.needs_popup(scope):
+        next_action = f"Analyst approval: {authz.approval_command(run_id)}, then {next_action}"
     return {
         "engagement": scope.engagement_id, "scope_id": scope_id, "environment": scope.environment,
         "target": target_url, "account_alias": p["alias"], "open_target": p["open_target"],
         "checklist": {"name": p["path"].name, "sha256": p["sha"]}, "run_id": run_id,
         "rows": p["counts"],
-        "next_action": f"run_worker --run-id {run_id} to execute the {n} executable check(s); "
-                       "the other rows stay visible for triage",
+        "next_action": f"{next_action}; the other rows stay visible for triage",
     }
 
 
@@ -344,8 +348,8 @@ def _browser_pages(store: Store, run_id: str) -> int:
     return n
 
 
-@op(("run_id",), (), "Pending decisions, rows parked with what they need, open handoffs, and sign-ins the analyst "
-    "still has to do (login_requests).")
+@op(("run_id",), (), "Pending decisions, rows parked with what they need, open handoffs, sign-ins the analyst "
+    "still has to do (login_requests) and scope amendments waiting for the analyst (scope_amendments).")
 def waiting(run_id):
     store = Store(data_root())
     try:
@@ -362,8 +366,10 @@ def waiting(run_id):
                   for r in store.list_rows(run_id) if r["state"] in ("waiting", "interrupted") or r["needs"]]
         from .handoff import open_handoffs
         from .login import open_login_requests
+        from .scope_amend import open_scope_amendments
         return {"run_id": run_id, "pending_decisions": pending, "parked_rows": parked,
                 "open_handoffs": open_handoffs(store, run_id), "login_requests": open_login_requests(store, run_id),
+                "scope_amendments": open_scope_amendments(store, run_id),
                 "worker": _worker_info(store, run_id)}
     finally:
         store.close()
@@ -425,12 +431,16 @@ def get_evidence(evidence_id):
             return {"evidence_id": e["id"], "kind": e["kind"], "sha256": e["sha256"], "path": str(path),
                     "run_id": e["run_id"], "row_id": e["row_id"]}
         doc = json.loads(raw.decode("utf-8"))
+        if e["adapter"] == "attach_artifact":
+            obs = doc["observation"]
+            if len(obs["text"]) > BODY_VIEW:
+                obs["text"] = obs["text"][:BODY_VIEW]
+                obs["text_truncated"] = True
         resp = (doc.get("observation") or {}).get("response")
         if isinstance(resp, dict) and isinstance(resp.get("body_full"), str) and len(resp["body_full"]) > BODY_VIEW:
             total = len(resp["body_full"])       # the file keeps the whole body; the view stays small
             resp["body_full"] = resp["body_full"][:BODY_VIEW]
-            resp["body_full_note"] = (f"shown first {BODY_VIEW} of {total} characters; use send_request "
-                                      "match / body_offset / body_length on a new request to see more")
+            resp["body_full_note"] = f"shown first {BODY_VIEW} of {total} stored characters; view the verified evidence file"
         shots = []
         shot = (doc.get("observation") or {}).get("screenshot")
         if isinstance(shot, str) and shot.startswith("EV-"):
@@ -440,7 +450,7 @@ def get_evidence(evidence_id):
                 if state != "ok":
                     raise OpError(f"evidence {shot} is {state}", "evidence_tampered" if state == "mismatch" else "evidence_not_found")
                 shots.append(str(store.data_root / s["path"]))
-        return {"evidence_id": e["id"], "kind": "json", "sha256": e["sha256"], "evidence": doc,
+        return {"evidence_id": e["id"], "kind": "json", "sha256": e["sha256"], "path": str(path), "evidence": doc,
                 "screenshot_paths": shots}
     finally:
         store.close()
@@ -627,7 +637,11 @@ def authorize_active_with_provider(provider, run_id, decline=False) -> dict:
                     "note": "manifest sets active_testing: auto; active ops run without a popup"}
         a = authz.ensure_proposal(store, run, scope, "active")
         if a["status"] == "approved":
-            return {"run_id": run_id, "auth_id": a["id"], "status": "approved",
+            ok, reason, current = authz.is_authorized(store, run, "active")
+            if not ok:
+                return {"run_id": run_id, "auth_id": a["id"], "status": "invalid", "reason": reason}
+            return {"run_id": run_id, "auth_id": current["id"], "status": "approved",
+                    "decided_at": current["decided_at"],
                     "note": "active testing is already authorized for this run"}
         _print_auth(a)
         digest = authz.auth_digest(a)
@@ -644,8 +658,9 @@ def authorize_active_with_provider(provider, run_id, decline=False) -> dict:
         except PresenceUnavailable as e:
             return {"run_id": run_id, "auth_id": a["id"], "status": "pending", "reason": f"provider_unavailable: {e}"}
         if answer == "approved":
-            authz.approve(store, a["id"], digest, "popup")
+            approved = authz.approve(store, a["id"], digest, "popup")
             return {"run_id": run_id, "auth_id": a["id"], "status": "approved",
+                    "decided_at": approved["decided_at"],
                     "next_action": f"run_worker --run-id {run_id}"}
         if answer == "declined":
             authz.decline(store, a["id"])
@@ -886,7 +901,7 @@ def doctor():
 for _mod in ("airt.adapters.ops", "airt.browser.ops", "airt.intake", "airt.probe", "airt.shell", "airt.review",
              "airt.report", "airt.sessions", "airt.handoff", "airt.coverage", "airt.evidence_shot",
              "airt.toolbelt", "airt.retest", "airt.compare", "airt.login", "airt.traffic", "airt.worker_share", "airt.runner",
-             "airt.workflow", "airt.critique", "airt.escalate"):
+             "airt.workflow", "airt.critique", "airt.escalate", "airt.artifact", "airt.openapi", "airt.scope_amend", "airt.state_change", "airt.batch", "airt.hints", "airt.lenses", "airt.packets"):
     try:
         __import__(_mod)
     except ImportError:

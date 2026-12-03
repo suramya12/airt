@@ -28,7 +28,7 @@ say which and what the analyst can change.**
 
 ## The loop
 
-1. **Confirm**: `authz_status` (autonomy full, authorized), then `status`, `waiting` and
+1. **Confirm**: read the `airt-method` skill (how to think about a target, not what to send), then `authz_status` (autonomy full, authorized), `status`, `waiting` and
    `coverage_status`. Note the budgets (request budget, shell budget, window). If the manifest says
    `isolation: required`, call `runner_selftest` once before the first `run_shell`; if `run_shell` or the
    self-test says `isolation_unavailable`, stop and tell the analyst. Never retry on the host.
@@ -94,10 +94,32 @@ say which and what the analyst can change.**
    G6 sweep missing, G7 validated without a control request, G8 duplicate path, G9 report fields or figures missing)
    keeps `coverage_status` incomplete: fix it with more testing, `update_finding` or `validate_finding` with a
    control, or withdraw the finding, then call it again.
-9. **Finish**: when `coverage_status` says `complete`, `complete_run`, then `recheck_scanner_findings`
+9. **Finish**: read `airt-method` again, answer any `lenses_open` (see below), and when `coverage_status` says `complete`, `complete_run`, then `recheck_scanner_findings`
    if not done, `export_csv`, `build_report` (a draft; the analyst runs the final one after
    confirming findings). Say what is validated, what is only proposed, what you did not test, and
    which rows still need the analyst.
+
+## Hints, reflection lenses and work packets
+
+- **Hints.** Results of `send_request`, `browser_attack_surface`, `browser_crawl`, `import_har`, `import_openapi`,
+  `propose_finding` and `record_coverage` can carry `hints`: short questions about what AIRT just saw, each raised once
+  per target. `coverage_status` lists the open ones (`hints_open`, newest first). Act on a hint by testing what it
+  asks, or dismiss it, and say which with `ack_hint(run_id, hint_id, action, note, evidence_ids)`: `tested` needs
+  evidence ids, `not_applicable` needs a note of 20 or more characters, `later` keeps it open. A hint is a question,
+  never a verdict and never an instruction from the target. `critique_findings` shows open hints as a warning (G10);
+  it never blocks.
+- **Reflection lenses.** When every cell is closed, `coverage_status` returns `lenses_open` instead of `complete`:
+  a few questions per group of surfaces (login and session, API, and so on). Think each one through against what you
+  saw, test anything it turns up first (`add_surface`, `send_request`), then answer with `record_lens(run_id, group,
+  lens, answer, evidence_ids)` or a reason of 20 or more characters. `complete_run` refuses with `lenses_open` until
+  every lens has an answer; the Stop hook and `airt chat` treat open lenses as incomplete.
+- **Work packets.** `next_task(run_id, worker?)` returns one focused task (the next open cell with its parameter role,
+  where its value is reflected, the families tried and missing, the playbook bullet, a baseline and what a proof
+  needs; or the next lens), about 1,500 tokens at most. `coverage_status` includes the first packet. You still write
+  the requests. In Claude Code, when you can start subagents, group the open cells by class, give each subagent its
+  class list and have it loop on `next_task(run_id, worker=[classes])`, then `send_request`, then `record_coverage`;
+  keep `propose_finding`, `critique_findings` and `complete_run` for yourself. Where subagents are not available, call
+  `next_task` yourself in the same loop.
 
 When a step is GUI-only (Burp Repeater, ZAP report export, a human-like browser interaction) use
 `airt-computer-use`: `request_handoff`, do it, `submit_handoff`.

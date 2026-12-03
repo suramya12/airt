@@ -1,0 +1,139 @@
+# Changelog
+
+What changed for the analyst in each release, newest first. AIRT only tests targets you are authorized to test; every
+release keeps the same limits: scope from the manifest, one approval popup per run, secrets never in results or logs.
+
+## 2.0.0 (2026-12-03)
+
+Covers everything since 1.1.2. Pilot mode and the hints, lenses and work packets change how the harness is driven.
+
+- **Pilot mode** in the built-in chat (the default there): AIRT itself maps the target, picks each test, writes the
+  record and builds the report, and asks the model only small questions (write one request, judge one response,
+  write the prose of one finding). Free and mid-tier models can run a full engagement this way. The chat has an
+  intake form to start an engagement without a model, and a pilot panel with progress and counters.
+- **Hints, reflection lenses and work packets.** AIRT now notices things a careful tester would (a value that looks
+  like a URL, a cookie that decodes to readable text, a form with no token) and attaches short hints to results; the
+  model answers them with `ack_hint`. Before a run can finish, each group of pages gets a few reflection
+  questions to answer (`record_lens`). `next_task` hands the model one focused task at a time. A new `airt-method`
+  skill teaches how to think about a target, and every payload family in the 38 playbooks now says how to read a hit,
+  a miss and an unclear result. Hints read camelCase names, ids in the path, a form whose action also answers a GET,
+  a page and an API route about the same thing, and a JSON body that might also be accepted as XML or a form.
+- **Field-test fixes.** Secrets are withheld everywhere (bearer tokens, header values, session ids). Scanner findings
+  are grouped into one finding per rule and CWE with their affected URLs, and mapped to the checklist rows. A finding from the model replaces the matching
+  scanner lead. The ZAP context uses the bare origin. `save_body` keeps the full response body in the run folder, and
+  `control_session` picks the session of the control request.
+- **Token jars, OpenAPI import, batches.** `capture_token` keeps a bearer token in a host-side jar without showing
+  it, and sends it only to the origin that issued it. `import_openapi` adds every operation of an in-scope API
+  description as a test surface. `send_requests`, `propose_findings` and `update_findings` take up to 100 items in
+  one call; a batch stops at the request budget.
+- **Scope amendment and state-changing proof.** The model can ask for more origins or paths
+  (`request_scope_amendment`); you approve it in a popup and the run's approval is re-bound. A request that changes
+  state for real needs your approval first, then exactly one send with before and after evidence. The popup shows
+  the request body you are approving.
+- **Safer against flaky targets.** After repeated network errors the target is put on hold; a probe with two canary
+  requests checks recovery and re-opens the cells that the outage blocked. Static assets collapse into one surface per folder, and classes whose
+  technology never appeared start not applicable until it does.
+- **Analyst attach.** `attach_artifact` lets you add a text export from another tool as evidence after a popup. In agent
+  mode the built-in chat sends only the tools the current phase needs (`chat.toolset`), which cuts tokens per turn;
+  approval and attach ops stay human-only. Model-facing tool schemas now type true/false inputs as booleans.
+- **Docs.** A short README with an architecture diagram, a run sequence and the coverage flow. The detail moved to
+  `docs/` (guide, features, operations, tools, limitations). The op table in `docs/OPERATIONS.md` is generated from
+  the code, and tests keep the docs, skills and versions consistent.
+  New `SECURITY.md` and `CONTRIBUTING.md`.
+
+## 1.1.2 (2026-12-03)
+
+- `airt.cmd` starts AIRT from cmd and when PowerShell blocks scripts.
+- The kit now ships the built-in chat page and the provider presets.
+- The release build refuses to ship a tracked file that is not on its allowlist.
+
+## 1.1.1 (2026-12-03)
+
+- README rewritten, with new diagrams.
+- New `docs/ARCHITECTURE.md` with the system diagrams.
+
+## 1.1.0 (2026-12-03)
+
+- **Depth floors:** every vulnerability class lists payload families, and `tested_clean` is refused until enough
+  distinct families were really tried on that page and parameter.
+- 38 class playbooks (`airt-pb-*`) and eight framework packs (Spring Boot, Next.js, Django, Laravel, ASP.NET,
+  Node/Express, WordPress, Firebase/Supabase), chosen from the detected technology.
+- Business-logic workflows (`add_workflow`) and an access matrix across sessions.
+- Critique gates review findings before the run can finish; `plan_escalation` suggests chains for a proved finding.
+- The built-in chat can fall back to other models when a provider is overloaded.
+
+## 1.0.1 (2026-12-03)
+
+- The sealed runner is tested live on Docker Desktop (Windows), with a lint-clean live test you can opt into.
+
+## 1.0.0 (2026-12-03)
+
+- **Sealed runner:** `run_shell` can run commands and tools inside a container with no network except AIRT's scope
+  proxy, and fails closed if isolation is unavailable.
+- `runner_selftest` proves the container has no other way out; `runner_cleanup` removes its network and relays.
+- Per-user Docker path detection; the tool images are checked against per-asset checksums.
+- `isolation: required` in the manifest refuses host-mode commands.
+
+## 0.10.0 (2026-12-03)
+
+- Spend caps per run (`max_usd_per_run`, `max_tokens_per_run`) counted over every chat and worker of the run.
+- `browser_login`: you sign in yourself (SSO, MFA, CAPTCHA) in a visible browser; the model never sees the cookies.
+- `proxy_traffic` lists what went through the scope proxy.
+- Up to four parallel chat workers, each owning its own vulnerability classes.
+- Opt-in captured sessions and trace sharing between workers.
+
+## 0.9.0 (2026-12-03)
+
+- Retests: plan a retest of a finding in a new run, replay the original request, record what it shows. You decide
+  the outcome in a popup.
+- Reports gain a "Retest results" section; `compare_runs` compares two runs of the same client.
+
+## 0.8.0 (2026-12-02)
+
+- Evidence integrity: `verify_evidence` rehashes stored files, and a changed file is refused and flagged in the report.
+- `import_har` reads a HAR file from browser DevTools or another proxy as observations.
+- `lookup_reference` finds CWE, WSTG and ATT&CK entries offline.
+- Findings remember which route produced them; retest guidance is stored with each finding.
+
+## 0.7.0 (2026-12-02)
+
+- Built-in chat for any provider (OpenRouter, Anthropic, OpenAI, Gemini, Groq, DeepSeek, Mistral, Ollama, LM Studio, or
+  a custom endpoint) with the same tools and rules as Claude Code. Keys go into the OS keychain.
+- Local web page on 127.0.0.1 with a one-time token; no approve button, approvals stay in your terminal popup.
+
+## 0.6.0 (2026-12-02)
+
+- **Coverage matrix:** every page, parameter and vulnerability class is a test cell; a gate sends the model back to
+  work until the matrix is complete or a hard stop is reported.
+- Per-finding report in HTML, PDF and Word, with affected URLs and figures.
+- Pentest toolbelt (sqlmap, ffuf, nuclei and more) through `run_shell`, with AIRT's proxy, rate limit and checks.
+- Field-test fixes from early engagements.
+
+## 0.5.0 (2026-12-02)
+
+- Findings: propose, validate by replay with a control request, and review. Only you confirm a finding.
+- Report generation; signed-in testing with cookie jars; Burp Community support through saved items.
+- Computer-control handoff for GUI-only steps, with the results stored as evidence.
+
+## 0.4.0 (2026-12-02)
+
+- Autonomous mode (`autonomy: full`): after one approval popup the model maps the target, sends its own requests and
+  runs shell commands through AIRT's scope proxy.
+- Screenshots and browser operations through the scope router.
+
+## 0.3.0 (2026-12-02)
+
+- Opt-in model-written requests (`send_request`) with scope, method, header, size and budget checks.
+- Redirects are reported and followed only with scope checks at every hop.
+
+## 0.2.0 (2026-12-02)
+
+- Standalone harness for Claude Code, Codex and an API chat, with skills and the AGENTS.md rules.
+- Every operation is tagged passive or active; one run-level authorization covers the active ones.
+- Intake, ZAP and Burp adapters, a Playwright browser, and open targets without credentials.
+
+## 0.1.0 (2026-12-02)
+
+- First engine: checklist import and mapping, engagement manifests, a run database with an append-only, hash-chained
+  event log.
+- Approvals only through a desktop popup that the model cannot click.

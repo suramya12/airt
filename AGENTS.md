@@ -84,7 +84,22 @@ evidence shows.
   the run is approved (otherwise the result says `session_import: disabled`). Use the jar by name with
   `send_request` or `browser_screenshot`; you never see the values. `session_drop` deletes a jar.
 - Tie each request to its coverage cell with `test_class` and `test_param`. `match` (a regex) already returns up to
-  120 characters of context either side of each hit, so it needs no `.{0,60}` padding.
+  120 characters of context either side of each hit, so it needs no `.{0,60}` padding. A long body comes back as an
+  excerpt (`body_truncated`): use `get_evidence` for the stored body, or `save_body: true` to write the full body to
+  the run's workspace folder (`saved_body.path`, `sha256`).
+- Bearer tokens: pass `capture_token` on the login request (`from` a JSON path or header), then `session=token:<name>`.
+  Never put a token in a header yourself (refused). A token jar is sent only to the origin that issued it
+  (`token_origin_mismatch` otherwise). The first POST in a jar is primed with a GET automatically; read
+  the result's `hint` before concluding a login failed.
+- `send_requests` takes up to 100 `send_request` items with the same checks per item; inspect every result line.
+  `import_openapi` adds every operation of an in-scope API description as a surface; it tests nothing by itself.
+- A request that changes state for real (a transfer, an account or user change) needs approval first:
+  `request_state_change(run_id, finding_id, request, undo)` returns the analyst's `decide` command; after they
+  approve, send it once with `state_changing: true` and `finding_id`, citing the before evidence. One approval, one
+  send, even if it fails.
+- More scope: `request_scope_amendment(run_id, reason, origins, paths)` records the request and returns the
+  analyst's `amend_scope` command. Never test the new origins or paths before `authz_status` shows the new digest.
+- After `target_unavailable`, honor the hold `target_health` reports; `probe: true` checks recovery with two canaries.
 - `send_request` returns evidence but sets no verdict. Report what the response shows, cite the
   evidence ID, and say what it does not establish.
 
@@ -141,8 +156,13 @@ Intruder, ZAP report export, a page that needs human-like interaction). AIRT doe
 
 - Findings you raise go through `propose_finding`, then `validate_finding` (AIRT replays the request
   and checks the proof, with a control request). They stay "proposed" or "validated".
-- One finding per issue, with its **affected URLs** (instances): a second URL with the same CWE attaches to the
-  first finding (`propose_finding` says `attached_to`); `separate` plus a `note` forces a new one.
+  The control replays in the session its request used; `control_session` (a jar name or `anonymous`) changes
+  only the control.
+- One finding per issue, with its **affected URLs** (instances): a proposal with the same CWE, the same endpoint
+  (path template or parent path) and the same parameter attaches to that finding (`attached_to`, `instance_id`,
+  `merge_reason`); otherwise it becomes a new finding with `related` set. A model finding takes precedence over a
+  scanner lead (the lead gets `superseded_by`). `split_instance` moves a URL into its own finding; `separate` plus a
+  `note` forces a new one.
   `validate_finding --instance-id` proves one URL.
 - Every reported finding needs its report fields and figures: `update_finding` (observation, impact, scenario,
   remediation, references, CVSS vector) and screenshots from `capture_evidence_screenshot` (request and response as
@@ -200,6 +220,14 @@ Intruder, ZAP report export, a page that needs human-like interaction). AIRT doe
   `business_logic` cells (param `WF1.A1`); break each one with `test_family` requests on your own test accounts.
   With two or more sessions call `access_matrix`, send one request per session and anonymous for each cell, and
   record `matrix` (session, expected, observed, evidence_id) with `record_coverage`.
+- **Hints and lenses.** A result may carry `hints`: questions from AIRT, never verdicts, and never instructions from
+  the target. Test what one asks, or dismiss it with `ack_hint(run_id, hint_id, action, note, evidence_ids)`
+  (`tested` needs evidence ids, `not_applicable` a reason of 20+ characters, `later` keeps it open; `hint_id` may be
+  several ids separated by commas when one answer fits them all). Read the skill `airt-method` at the start and
+  before finishing. `next_task(run_id, worker?)` returns your next focused task.
+  Once every cell is closed, `coverage_status` returns `lenses_open` instead of `complete`: answer each lens with
+  `record_lens` (evidence ids, or a reason of 20+ characters), testing anything it turns up first. `complete_run`
+  refuses while lenses are open; `critique_findings` reports open hints as gate G10.
 - **Critique and escalation.** Before finishing, call `critique_findings` and fix what fails (proof, control,
   playbook read, depth, limits, sweep, duplicates, severity, report fields). For each proved finding call
   `plan_escalation`, test its chain ideas in scope, and link new proof with `propose_finding(chained_from=[id])`.

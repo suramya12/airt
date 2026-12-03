@@ -9,6 +9,7 @@ output and evidence; ops show names, flags and expiry only. `session_from_accoun
 """
 from __future__ import annotations
 
+import hashlib
 import http.cookiejar
 import json
 import os
@@ -92,7 +93,109 @@ class Jar:
 
 
 def open_jar(store: Store, run_id: str, name) -> Jar:
-    return Jar(store, run_id, check_name(name))
+    name = check_name(name)
+    if name.startswith(TOKEN_PREFIX):
+        raise OpError("token jars only work with send_request and validate_finding (session=token:<name>)",
+                      "bad_input")
+    return Jar(store, run_id, name)
+
+
+# ------------------------------------------------------------------ token jars (G1)
+TOKEN_PREFIX = "token:"
+TOKEN_REFUSED_HEADERS = {"cookie", "host", "content-length", "transfer-encoding", "connection", "upgrade", "te",
+                         "trailer", "keep-alive"}
+
+
+def _token_file(store: Store, run_id: str, name: str) -> Path:
+    short = name[len(TOKEN_PREFIX):]
+    return store.data_root / "sessions" / run_id / f"t_{short}.json"
+
+
+def check_token_header(name) -> str:
+    name = str(name or "Authorization").strip()
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9-]{0,40}", name) or name.lower() in TOKEN_REFUSED_HEADERS:
+        raise OpError("inject_header must be a plain header name (not Cookie, Host or a framing header)", "bad_input")
+    return name
+
+
+class TokenJar:
+    """A host-side header value (a bearer token, an API key) captured from a response. The value is registered
+    with the redaction registry whenever the jar is loaded or saved; ops show only its hash prefix."""
+
+    def __init__(self, store: Store, run_id: str, name: str):
+        self.name = check_name(name)
+        short = self.name[len(TOKEN_PREFIX):]
+        if not self.name.startswith(TOKEN_PREFIX) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,30}", short) \
+                or set(short) <= {"."}:
+            raise OpError("a token jar is named token:<name> (letters, digits, _ . -)", "bad_input")
+        self.path = _token_file(store, run_id, self.name)
+        self.data: dict = {}
+        if self.path.is_file():
+            try:
+                self.data = json.loads(self.path.read_text(encoding="utf-8"))
+                str(self.data["value"]), str(self.data["header"])
+            except (OSError, ValueError, KeyError, TypeError):
+                raise OpError(f"token jar '{name}' could not be read; drop it with session_drop", "bad_session")
+        self.register()
+
+    @property
+    def exists(self) -> bool:
+        return bool(self.data)
+
+    def register(self) -> None:
+        if self.data.get("value"):
+            redact.register(self.data["value"])
+
+    @property
+    def header(self) -> str:
+        return self.data["header"]
+
+    @property
+    def header_value(self) -> str:
+        scheme = self.data.get("scheme") or ""
+        return f"{scheme} {self.data['value']}".strip()
+
+    @property
+    def origin(self) -> str:
+        return str(self.data.get("origin") or "")
+
+    def store_value(self, value: str, header: str, scheme: str, origin: str = "") -> None:
+        self.data = {"value": value, "header": header, "scheme": scheme, "origin": origin, "captured_at": _now()}
+        self.register()
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.data), encoding="utf-8")
+        os.replace(tmp, self.path)
+
+    def describe(self) -> dict:
+        digest = hashlib.sha256(str(self.data.get("value", "")).encode()).hexdigest()[:8]
+        return {"session": self.name, "kind": "token", "origin": self.origin or None,
+                "inject_header": self.data.get("header"),
+                "scheme": self.data.get("scheme") or "", "hash_prefix": digest,
+                "captured_at": self.data.get("captured_at"), "cookies": []}
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def open_token(store: Store, run_id: str, name) -> TokenJar:
+    return TokenJar(store, run_id, name)
+
+
+def token_names(store: Store, run_id: str) -> list[str]:
+    folder = store.data_root / "sessions" / run_id
+    return sorted(TOKEN_PREFIX + p.stem[2:] for p in folder.glob("t_*.json")) if folder.is_dir() else []
+
+
+def redaction_values(store: Store, run_id: str) -> set[str]:
+    """Load current jar values for host-side output redaction, including short values."""
+    folder = store.data_root / "sessions" / run_id
+    values = {cookie.value for path in folder.glob("s_*.json")
+              for cookie in open_jar(store, run_id, _name_from_file(path)).jar if cookie.value}
+    values |= {t.data["value"] for t in (open_token(store, run_id, n) for n in token_names(store, run_id))
+               if t.data.get("value")}
+    return values
 
 
 def _make_cookie(c: dict) -> http.cookiejar.Cookie:
@@ -127,6 +230,7 @@ def session_list(run_id):
         folder = store.data_root / "sessions" / run_id
         sessions = [Jar(store, run_id, _name_from_file(p)).describe()
                     for p in sorted(folder.glob("s_*.json"))] if folder.is_dir() else []
+        sessions += [open_token(store, run_id, n).describe() for n in token_names(store, run_id)]
         return {"run_id": run_id, "sessions": sessions,
                 "how_to_use": "pass session=<name> to send_request or validate_finding"}
     finally:
@@ -141,10 +245,15 @@ def session_clear(run_id, session=None):
         folder = store.data_root / "sessions" / run_id
         if session in (None, ""):
             files = sorted(folder.glob("s_*.json")) if folder.is_dir() else []
+            tokens = sorted(folder.glob("t_*.json")) if folder.is_dir() else []
+        elif check_name(session).startswith(TOKEN_PREFIX):
+            f = _token_file(store, run_id, check_name(session))
+            files, tokens = [], ([f] if f.is_file() else [])
         else:
             f = _file(store, run_id, check_name(session))
-            files = [f] if f.is_file() else []
-        removed = [_name_from_file(f) for f in files]
+            files, tokens = ([f] if f.is_file() else []), []
+        removed = [_name_from_file(f) for f in files] + [TOKEN_PREFIX + f.stem[2:] for f in tokens]
+        files = [*files, *tokens]
         for f in files:
             f.unlink()
         store.emit(run_id, "session.cleared", {"sessions": removed})
@@ -158,7 +267,8 @@ def session_drop(run_id, name):
     store = Store(data_root())
     try:
         store.get_run(run_id)
-        f = _file(store, run_id, check_name(name))
+        name = check_name(name)
+        f = _token_file(store, run_id, name) if name.startswith(TOKEN_PREFIX) else _file(store, run_id, name)
         if not f.is_file():
             raise OpError(f"no session jar named '{name}' in this run (see session_list)", "not_found")
         f.unlink()

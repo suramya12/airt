@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 590" width="1200" height="590" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif">
+  <title>How AIRT is built</title>
+  <desc>You chat with a model in Claude Code, Codex CLI or the built-in chat. The model calls AIRT's typed operations. AIRT checks scope, approval and budgets on every call, records evidence in a hash-chained log, and drives the model's requests, the browser, scanners and sealed shell tools against the authorized target. Only you can answer the approval popup. The report is built from the evidence.</desc>
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1F2328"/></marker>
+    <marker id="ag" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#B58A12"/></marker>
+    <style>
+      .card{fill:#fff;stroke:#C9CED6;stroke-width:2}
+      .pill{fill:#F3F5F8;stroke:#D0D7DE;stroke-width:1.5}
+      .t{font-size:22px;font-weight:700;fill:#1F2328}
+      .p{font-size:18px;font-weight:600;fill:#1F2328}
+      .s{font-size:16px;fill:#57606A}
+      .l{font-size:16px;fill:#1F2328}
+      .g{font-size:16px;font-weight:600;fill:#8A6A0A}
+      .flow{stroke:#1F2328;stroke-width:2.5;fill:none}
+      .gold{stroke:#B58A12;stroke-width:2.5;fill:none;stroke-dasharray:7 6}
+    </style>
+  </defs>
+  <rect width="1200" height="590" rx="14" fill="#F7F7F5"/>
+
+  <!-- You -->
+  <rect x="60" y="28" width="180" height="48" rx="24" fill="#1E3A5F"/>
+  <text x="150" y="58" text-anchor="middle" font-size="18" font-weight="700" fill="#fff">You, the analyst</text>
+  <path class="flow" d="M150,76 V128" marker-end="url(#ah)"/>
+  <text class="l" x="162" y="108">chat</text>
+
+  <!-- Chat client -->
+  <rect class="card" x="40" y="130" width="220" height="320" rx="16"/>
+  <text class="t" x="62" y="166">Chat client</text>
+  <text class="s" x="184" y="166">pick one</text>
+  <rect class="pill" x="58" y="186" width="184" height="50" rx="10"/>
+  <text class="p" x="150" y="217" text-anchor="middle">Claude Code</text>
+  <rect class="pill" x="58" y="248" width="184" height="50" rx="10"/>
+  <text class="p" x="150" y="279" text-anchor="middle">Codex CLI</text>
+  <rect class="pill" x="58" y="310" width="184" height="112" rx="10"/>
+  <text class="p" x="150" y="343" text-anchor="middle">Built-in chat</text>
+  <text class="s" x="150" y="371" text-anchor="middle">any provider,</text>
+  <text class="s" x="150" y="393" text-anchor="middle">or a local model</text>
+
+  <path class="flow" d="M260,217 H338" marker-end="url(#ah)"/>
+  <text class="l" x="299" y="207" text-anchor="middle">MCP / CLI</text>
+
+  <!-- AIRT -->
+  <rect x="340" y="130" width="360" height="320" rx="16" fill="#fff" stroke="#1E3A5F" stroke-width="3.5"/>
+  <text class="t" x="374" y="166">AIRT</text>
+  <text class="s" x="434" y="166">runs on your machine</text>
+  <rect class="pill" x="372" y="186" width="304" height="62" rx="10"/>
+  <text class="p" x="524" y="213" text-anchor="middle">Typed operations</text>
+  <text class="s" x="524" y="235" text-anchor="middle">the model's only door</text>
+  <path class="flow" d="M524,248 V270" marker-end="url(#ah)"/>
+  <rect x="372" y="272" width="304" height="62" rx="10" fill="#FFF8E5" stroke="#B58A12" stroke-width="2.5"/>
+  <text class="p" x="524" y="299" text-anchor="middle">Scope · approval · budgets</text>
+  <text class="s" x="524" y="321" text-anchor="middle">checked on every call</text>
+  <path class="flow" d="M524,334 V356" marker-end="url(#ah)"/>
+  <rect class="pill" x="372" y="358" width="304" height="62" rx="10"/>
+  <text class="p" x="524" y="385" text-anchor="middle">Evidence + hash-chained log</text>
+  <text class="s" x="524" y="407" text-anchor="middle">every request and decision</text>
+
+  <!-- approval popup: only you -->
+  <path class="gold" d="M240,52 H356 V303 H370" marker-end="url(#ag)"/>
+  <text class="g" x="250" y="42">approval popup, yours alone</text>
+
+  <path class="flow" d="M700,303 H778" marker-end="url(#ah)"/>
+  <text class="l" x="739" y="293" text-anchor="middle">allowed</text>
+
+  <!-- What AIRT drives -->
+  <rect class="card" x="780" y="130" width="230" height="320" rx="16"/>
+  <text class="t" x="802" y="166">AIRT drives</text>
+  <rect class="pill" x="798" y="186" width="194" height="50" rx="10"/>
+  <text class="p" x="895" y="217" text-anchor="middle">Model's requests</text>
+  <rect class="pill" x="798" y="246" width="194" height="50" rx="10"/>
+  <text class="p" x="895" y="277" text-anchor="middle">Browser</text>
+  <rect class="pill" x="798" y="306" width="194" height="50" rx="10"/>
+  <text class="p" x="895" y="337" text-anchor="middle">ZAP · Burp · newman</text>
+  <rect class="pill" x="798" y="366" width="194" height="50" rx="10"/>
+  <text class="p" x="895" y="397" text-anchor="middle">Sealed shell tools</text>
+  <text class="s" x="895" y="439" text-anchor="middle">in-scope traffic only</text>
+
+  <path class="flow" d="M1010,290 H1056" marker-end="url(#ah)"/>
+
+  <!-- Target -->
+  <rect x="1058" y="240" width="116" height="100" rx="16" fill="#fff" stroke="#2DA44E" stroke-width="3.5"/>
+  <text class="p" x="1116" y="285" text-anchor="middle">Authorized</text>
+  <text class="p" x="1116" y="309" text-anchor="middle">target</text>
+
+  <!-- Report -->
+  <path class="flow" d="M524,450 V498" marker-end="url(#ah)"/>
+  <text class="l" x="538" y="480">built from the evidence</text>
+  <rect class="card" x="324" y="500" width="400" height="64" rx="16"/>
+  <text class="p" x="524" y="526" text-anchor="middle">Report</text>
+  <text class="s" x="524" y="549" text-anchor="middle">HTML · PDF · Word · Markdown · JSON · SARIF</text>
+</svg>

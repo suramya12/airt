@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT))
 from airt import __version__  # noqa: E402
 
 ALLOW = [
-    "AGENTS.md", "CLAUDE.md", "README.md", "LICENSE", ".gitignore", ".gitattributes",
+    "AGENTS.md", "CLAUDE.md", "README.md", "CHANGELOG.md", "SECURITY.md", "CONTRIBUTING.md", "LICENSE", ".gitignore", ".gitattributes",
     "requirements-api.txt", ".claude/settings.json", ".claude/skills/*/SKILL.md", "docs/img/*", "airt.ps1", "airt.cmd", "airt.sh", "setup.ps1", "setup.sh",
     "requirements.lock", "pyproject.toml", "config.example.yaml", "docker-compose.yml",
     ".agents/skills/*/SKILL.md",
@@ -30,8 +30,8 @@ ALLOW = [
     "projects/demo/**/*.yaml",
     "examples/*",
     "docs/*.md",
-    "tests/*.py",
-    "scripts/build_release.py",
+    "tests/*.py", "tests/fixtures/*.json",
+    "scripts/build_release.py", "scripts/gen_docs.py", "scripts/op_notes.yaml",
     "runner/Dockerfile", "runner/*.py",
 ]
 DENY = [

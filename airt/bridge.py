@@ -7,6 +7,7 @@ are never offered, so a model can request an approval but never grant one.
 from __future__ import annotations
 
 import contextlib
+import inspect
 import json
 import sys
 
@@ -19,7 +20,18 @@ _INT_KEYS = {"body_offset", "body_length"}
 _ENUM_KEYS = {"shell": ["powershell", "cmd", "none"]}
 
 
-def _prop(key: str) -> dict:
+def _bool_params(o) -> set[str]:
+    """Inputs the op's function declares with a True/False default: typed boolean for the model ("true" still works,
+    the ops read them with a tolerant truthy check)."""
+    try:
+        return {k for k, p in inspect.signature(o.fn).parameters.items() if isinstance(p.default, bool)}
+    except (TypeError, ValueError):
+        return set()
+
+
+def _prop(key: str, bools=()) -> dict:
+    if key == "items":
+        return {"type": "array", "items": {"type": "object"}, "description": "inputs for each item in order"}
     if key == "argv":
         return {"type": "array", "items": {"type": "string"},
                 "description": "program and arguments, run directly with shell 'none' (no quoting layer)"}
@@ -29,7 +41,7 @@ def _prop(key: str) -> dict:
         return {"type": "integer", "minimum": 0, "description": key.replace("_", " ")}
     if key in _OBJECT_KEYS:
         return {"type": "object", "description": key.replace("_", " ")}
-    if key in _BOOL_KEYS:
+    if key in _BOOL_KEYS or key in bools:
         return {"type": "boolean", "description": key.replace("_", " ")}
     return {"type": "string", "description": key.replace("_", " ")}
 
@@ -44,8 +56,9 @@ def tool_specs() -> list[dict]:
             doc += (" [ACTIVE: sends attack or state-changing traffic; blocked until the analyst approves "
                     "`authorize_active --run-id <RUN>` in the popup, or the manifest sets active_testing: auto]")
         keys = list(o.required) + list(o.optional)
+        bools = _bool_params(o)
         specs.append({"name": name, "description": doc, "input_schema": {
-            "type": "object", "properties": {k: _prop(k) for k in keys},
+            "type": "object", "properties": {k: _prop(k, bools) for k in keys},
             "required": list(o.required), "additionalProperties": False}})
     return specs
 

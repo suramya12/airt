@@ -8,13 +8,27 @@ by_tool_ref:
   "10011": cookie-secure        # Cookie Without Secure Flag
   "10015": cache-control        # Incomplete or No Cache-control Header
   "10049": cache-control        # Storable and Cacheable Content
-  # Passive plugins with no catalog check yet, deliberately unmapped (they stay visible as candidate
-  # findings; map them here when a check covers them): 10020 X-Frame-Options, 10021 X-Content-Type-Options,
-  # 10036 Server header leak, 10037 X-Powered-By leak, 10038 / 10055 CSP, 10054 cookie SameSite, 10202 anti-CSRF.
   # --- Burp issue type ids
   "burp-5247137": hsts          # Strict transport security not enforced
   "burp-5243392": cookie-secure # TLS cookie without secure flag set
   "burp-5243648": cookie-httponly  # Cookie without HttpOnly flag set
+# Fall back to the nearest WSTG topic when there is no matching executable check.
+by_tool_wstg:
+  "10010": WSTG-SESS-02         # HttpOnly
+  "10011": WSTG-SESS-02         # Secure
+  "10015": WSTG-ATHN-06         # Cache control
+  "10017": WSTG-CLNT-13         # Cross-domain script inclusion
+  "10020": WSTG-CLNT-09         # X-Frame-Options
+  "10021": WSTG-CONF-02         # X-Content-Type-Options
+  "10027": WSTG-INFO-05         # Suspicious comments
+  "10035": WSTG-CONF-07         # HSTS
+  "10036": WSTG-INFO-02         # Server banner
+  "10037": WSTG-INFO-08         # X-Powered-By
+  "10038": WSTG-CLNT-02         # Content Security Policy
+  "10049": WSTG-ATHN-06         # Cacheable content
+  "10054": WSTG-SESS-02         # SameSite
+  "10055": WSTG-CLNT-02         # Content Security Policy
+  "10202": WSTG-SESS-05         # Anti-CSRF token
 by_cwe:
   "319": hsts                   # Cleartext transmission
   "614": cookie-secure          # Sensitive cookie without Secure

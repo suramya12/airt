@@ -14,13 +14,13 @@ Closes: `race_condition`. Tie every request to its cell: send_request with test_
 - Cap: at most 20 parallel requests, a few trials, resources you created. Never load tools.
 
 ## Families
-- `limit_overrun` (Limit overrun): Several identical requests at once against a single-use resource. Shapes: 10 parallel redeems of your own one-time code; 10 parallel invite acceptances of an invite you made.
-- `single_endpoint_two_values` (Two values, one endpoint): Two different values sent together to skip a confirmation. Shapes: two different email changes together; two different coupon codes together.
-- `multi_endpoint_race` (Two endpoints): A price check in one request and the checkout in another; a create call and its confirm call. Shapes: add-to-cart racing a price update; transfer racing a balance check.
-- `token_collision` (Token collision): Two resets in the same time tick produce the same token. Shapes: two parallel reset requests for your own account, tokens compared.
-- `partial_construction` (Partial construction): An object visible before its security constraint is applied. Shapes: a read of a fresh account or object during creation.
-- `rate_limit_race` (Counter race): A small batch lands before the counter increments; report the authorization outcome, not volume. Shapes: 10 parallel wrong codes then the right one on your own account.
-- `graphql_alias_batch` (Aliases in one request): Identical mutations as aliases, to see whether execution is serial. Shapes: 5 aliased copies of one redeem mutation.
+- `limit_overrun` (Limit overrun): Several identical requests at once against a single-use resource. Shapes: 10 parallel redeems of your own one-time code; 10 parallel invite acceptances of an invite you made. Read: more successes than the limit allows is a hit; exactly one is a miss; repeat once before calling it noise.
+- `single_endpoint_two_values` (Two values, one endpoint): Two different values sent together to skip a confirmation. Shapes: two different email changes together; two different coupon codes together. Read: a confirmation skipped by two values in one request is a hit; a validation error is a miss.
+- `multi_endpoint_race` (Two endpoints): A price check in one request and the checkout in another; a create call and its confirm call. Shapes: add-to-cart racing a price update; transfer racing a balance check. Read: a price or state used by the second request that the first request changed is a hit; consistent results are a miss.
+- `token_collision` (Token collision): Two resets in the same time tick produce the same token. Shapes: two parallel reset requests for your own account, tokens compared. Read: two resets with the same token in one time tick are a hit; distinct tokens are a miss.
+- `partial_construction` (Partial construction): An object visible before its security constraint is applied. Shapes: a read of a fresh account or object during creation. Read: an object visible before its constraint is applied is a hit; an atomic creation is a miss.
+- `rate_limit_race` (Counter race): A small batch lands before the counter increments; report the authorization outcome, not volume. Shapes: 10 parallel wrong codes then the right one on your own account. Read: a batch that lands before the counter moves is a hit; a counter that holds is a miss; report the outcome, not volume.
+- `graphql_alias_batch` (Aliases in one request): Identical mutations as aliases, to see whether execution is serial. Shapes: 5 aliased copies of one redeem mutation. Read: aliased mutations that run in parallel and over-apply are a hit; serial execution is a miss.
 
 ## Proof
 - The effect counted, not the status code: more successes than allowed (one coupon on two orders, balance credited twice, vote count +2), with before and after state read through a fresh call. Repeat the run: at least 3 of 5 trials show it. Control: a serial request shows the single-request limit holds.

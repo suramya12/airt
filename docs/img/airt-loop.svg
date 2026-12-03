@@ -52,7 +52,7 @@
     <rect class="card" x="1206" y="390" width="320" height="160" rx="18"/>
     <circle cx="1244" cy="428" r="22" fill="#1E3A5F"/><text class="n" x="1244" y="436" text-anchor="middle">5</text>
     <text class="t" x="1236" y="500">Test each cell</text>
-    <text class="s" x="1236" y="532">playbook families, tools</text>
+    <text class="s" x="1236" y="532">packets, hints, playbooks</text>
   </g>
   <g>
     <rect class="card" x="826" y="390" width="320" height="160" rx="18"/>
@@ -63,8 +63,8 @@
   <g>
     <rect class="card" x="446" y="390" width="320" height="160" rx="18"/>
     <circle cx="484" cy="428" r="22" fill="#1E3A5F"/><text class="n" x="484" y="436" text-anchor="middle">7</text>
-    <text class="t" x="476" y="500">Prove + critique</text>
-    <text class="s" x="476" y="532">control request, review gates</text>
+    <text class="t" x="476" y="500">Prove + reflect</text>
+    <text class="s" x="476" y="532">control, ten gates, six lenses</text>
   </g>
   <g>
     <rect class="card" x="66" y="390" width="320" height="160" rx="18" style="stroke:#2DA44E;stroke-width:4"/>
@@ -83,7 +83,7 @@
   <!-- stop hook: 8 back to 5 -->
   <path d="M226,550 C226,730 1446,730 1446,556" stroke="#D4A72C" stroke-width="3.5" stroke-dasharray="12 9" fill="none" marker-end="url(#aa)"/>
   <rect x="584" y="664" width="368" height="40" rx="20" fill="#F7F7F5"/>
-  <text x="768" y="692" text-anchor="middle" font-size="22" font-weight="700" fill="#9A7A12">Stop hook: coverage incomplete</text>
+  <text x="768" y="692" text-anchor="middle" font-size="22" font-weight="700" fill="#9A7A12">Stop hook: cells or lenses open</text>
 
   <!-- hard stops band -->
   <rect x="66" y="766" width="1460" height="58" rx="14" fill="#CF222E"/>

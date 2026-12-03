@@ -165,6 +165,15 @@ def test_worker_end_leaves_an_autonomous_run_active_until_complete_run(workspace
         ops.call("annotate_row", {"run_id": run_id, "row_id": rid, "proposed_verdict": "not_applicable",
                                   "note": "nothing testable here"})
     close_cells(ws, run_id)
+    assert code(lambda: ops.call("complete_run", {"run_id": run_id})) == "lenses_open"      # P13: reflection first
+    for _ in range(5):
+        left = ops.call("coverage_status", {"run_id": run_id}).get("lenses_open") or []
+        for item in left:
+            ops.call("record_lens", {"run_id": run_id, "group": item["group"], "lens": item["lens"],
+                                     "answer": "nothing here beyond the closed cells",
+                                     "reason": "the test closed every cell as not applicable"})
+        if not left:
+            break
     done = ops.call("complete_run", {"run_id": run_id, "note": "all rows closed"})
     assert done["status"] == "finished"
     assert ops.call("status", {"run_id": run_id})["run_status"] == "finished"

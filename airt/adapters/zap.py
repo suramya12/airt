@@ -41,6 +41,12 @@ def zap_origin(origin: str) -> str:
     return f"{p.scheme}://{host}" + (f":{p.port}" if p.port and p.port != default else "")
 
 
+
+def start_url(url: str) -> str:
+    """A bare origin gets a trailing slash, so ZAP sees a URL inside the run's context."""
+    rest = url.split("://", 1)[-1]
+    return url if "/" in rest else url + "/"
+
 class ZapAdapter(Adapter):
     name = "zap"
     version = VERSION
@@ -97,7 +103,9 @@ class ZapAdapter(Adapter):
     @staticmethod
     def context_regexes(scope) -> tuple[list[str], list[str]]:
         origins = [zap_origin(o) for o in scope.origins]
-        include = [re.escape(o + p) + ".*" for o in origins for p in scope.path_allow]
+        # "/" also matches the bare origin: ZAP rejects a start URL outside the context (F1).
+        include = [re.escape(o) + "(/.*)?" if p == "/" else re.escape(o + p) + ".*"
+                   for o in origins for p in scope.path_allow]
         exclude = [re.escape(o + p) + ".*" for o in origins for p in scope.path_deny]
         return include, exclude
 
@@ -146,7 +154,7 @@ class ZapAdapter(Adapter):
         if not ctx:
             raise OpError("a ZAP context is required before the spider starts", "zap_no_context")
         scan_id, stopped = self._start_and_poll(
-            "spider", {"url": target, "contextName": ctx["name"], "subtreeOnly": "true", "recurse": "true"},
+            "spider", {"url": start_url(target), "contextName": ctx["name"], "subtreeOnly": "true", "recurse": "true"},
             should_stop or (lambda: None))
         res = self._get("spider", "view", "results", {"scanId": scan_id})
         return {"urls": res.get("results", res.get("urls", [])), "stopped": stopped, "scan_id": scan_id}
@@ -175,7 +183,7 @@ class ZapAdapter(Adapter):
         if not ctx:
             raise OpError("a ZAP context is required before the active scan starts", "zap_no_context")
         scan_id, stopped = self._start_and_poll(
-            "ascan", {"url": base_url, "contextId": ctx["id"], "recurse": "true"}, should_stop or (lambda: None))
+            "ascan", {"url": start_url(base_url), "contextId": ctx["id"], "recurse": "true"}, should_stop or (lambda: None))
         alerts = self._get("alert", "view", "alerts", {"baseurl": base_url})
         return {**alerts, "stopped": stopped, "scan_id": scan_id}
 

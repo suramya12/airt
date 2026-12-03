@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 from . import evidence as evidence_store
 from . import findings, probe, redact
 from .common import OpError, data_root, now_iso
-from .ops import _truthy, op, parse_row
+from .ops import _truthy, call, op, parse_row
 from .scope import load_manifest
 from .store import Store
 from .trust.provider import PresenceUnavailable, get_platform_provider
@@ -163,17 +163,60 @@ def _editable(f) -> None:
 
 
 # ------------------------------------------------------------------ propose_finding
-def _same_cwe_parent(store: Store, run_id: str, cwe: str):
-    """The earliest live model finding of this run with the same CWE (the one a new affected URL joins)."""
-    if not cwe:
+def _endpoint_match(url: str, param: str, instance: dict) -> str | None:
+    from .coverage import path_template
+
+    if not url or not instance["url"] or param.casefold() != (instance["param"] or "").casefold():
         return None
-    for r in store.conn.execute(
-            "SELECT * FROM findings WHERE run_id=? AND COALESCE(source_kind,'tool')='model' "
-            "AND COALESCE(review_status,'proposed') NOT IN ('duplicate','false_positive','model_false_positive') "
-            "ORDER BY rowid", (run_id,)):
-        if findings._norm_cwe(r["cwe"]) == cwe:
-            return r
+    try:
+        a, b = urlsplit(url), urlsplit(instance["url"])
+    except ValueError:
+        return None
+    if not a.netloc or (a.scheme.lower(), a.netloc.lower()) != (b.scheme.lower(), b.netloc.lower()):
+        return None
+    left, right = (path_template(p.path).rstrip("/") or "/" for p in (a, b))
+    if left == right:
+        return "same_path_template_and_parameter"
+    prefix = left.rsplit("/", 1)[0]
+    if prefix == right.rsplit("/", 1)[0] and left != "/" and right != "/":
+        return "same_path_prefix_and_parameter"
     return None
+
+
+def _matches(store: Store, run_id: str, title: str, cwe: str, url: str, param: str, separate: bool):
+    parent = duplicate = None
+    reason = None
+    related, leads = [], []
+    key = findings.finding_key(title, cwe, url, param)
+    for f in findings.list_findings(store, run_id):
+        if f["superseded_by"] or f["review_status"] in ("duplicate", "false_positive", "model_false_positive"):
+            continue
+        same_cwe = bool(cwe) and findings._norm_cwe(f["cwe"]) == cwe
+        instances = findings.list_instances(store, f["id"]) or [f]
+        exact = next((i for i in instances if findings.finding_key(f["title"], f["cwe"], i["url"], i["param"]) == key), None)
+        match = next((r for r in (_endpoint_match(url, param, i) for i in instances) if r), None) if same_cwe else None
+        if f["source_kind"] == "model":
+            if same_cwe:
+                related.append(f["id"])
+            if exact and duplicate is None:
+                duplicate = (f["id"], exact.get("instance_id"))
+            if match and parent is None and f["review_status"] not in HUMAN_FINAL:
+                parent, reason = f, match
+        elif (f["source_kind"] in (None, "tool") and f["review_status"] in (None, "proposed")
+              and (exact or match)):
+            leads.append((f, instances))
+    return (None, None, None, related, []) if separate else (parent, reason, duplicate, related, leads)
+
+
+def _supersede_leads(store: Store, run_id: str, finding_id: str, leads: list) -> None:
+    for lead, instances in leads:
+        for i in instances:
+            if i["url"]:
+                findings.add_instance(store, finding_id, method=i.get("method", "GET"), url=i["url"],
+                                      param=i["param"], evidence_ids=i.get("evidence_ids") or _jlist(lead["evidence_ids"])
+                                      or ([lead["evidence_id"]] if lead["evidence_id"] else []))
+        _set(store, lead["id"], superseded_by=finding_id)
+        store.emit(run_id, "finding.superseded", {"finding_id": lead["id"], "superseded_by": finding_id})
 
 
 @op(("run_id", "title", "severity", "evidence_ids"),
@@ -183,8 +226,8 @@ def _same_cwe_parent(store: Store, run_id: str, cwe: str):
     "high, medium, low or info; evidence_ids is a list of evidence ids from this run (for example from "
     "send_request); url must be in scope; cvss_vector is CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H style "
     "(a CVSS:4.0 vector goes through update_finding). observation is the same as description. "
-    "When the run already has a live model finding with the same CWE, this URL and parameter are attached to "
-    "it as another affected URL (attached_to, instance_id) instead of a second finding; pass separate=true "
+    "A live model finding with the same CWE, endpoint pattern and parameter can receive another affected URL. "
+    "Other findings sharing the CWE are listed as related. Pass separate=true "
     "with a note saying why to force a separate finding. A repeat of an existing URL and parameter is marked "
     "duplicate. chained_from is a list of finding ids of this run that this finding builds on (an escalation: "
     "see plan_escalation); a chained finding is always recorded separately and the report shows the chain. "
@@ -235,46 +278,45 @@ def propose_finding(run_id, title, severity, evidence_ids, cwe="", owasp="", cvs
                           "existing finding", "bad_input")
         req = next((r for r in (findings.evidence_request(store, i) for i in ids) if r and r.get("url")), None)
         method = (req or {}).get("method") or "GET"
-        dup = findings.find_duplicate(store, run_id, title=title, cwe=cwe, url=url, param=param)
-        parent = None if dup or separate or not url else _same_cwe_parent(store, run_id, cwe)
-        if parent is not None:
-            key = (findings._loc(url), param.casefold())
-            for inst in findings.list_instances(store, parent["id"]):
-                if (findings._loc(inst["url"]), (inst["param"] or "").casefold()) == key:
-                    dup, parent = parent["id"], None          # that URL and parameter are already on the finding
-                    break
-        if parent is not None:
-            with store.tx():
-                iid, _ = findings.add_instance(store, parent["id"], method=method, url=url, param=param,
-                                               evidence_ids=ids)
-                store.emit(run_id, "finding.instance_added", {"finding_id": parent["id"], "instance_id": iid,
-                                                              "evidence": ids})
-            n = len(findings.list_instances(store, parent["id"]))
-            return {"run_id": run_id, "finding_id": parent["id"], "attached_to": parent["id"], "instance_id": iid,
-                    "review_status": parent["review_status"], "severity": parent["severity"], "duplicate_of": None,
-                    "row_id": row_id,
-                    "note": f"same CWE as {parent['id']}: attached as affected URL #{n}, not a second finding "
-                            "(pass separate=true with a note to force one); prove it with validate_finding "
-                            f"--instance-id {iid}"}
         sev_note = ""
         if score is not None:
             sev, sev_note = severity_note(sev, score)
-        extra = {"source_kind": "model", "review_status": "duplicate" if dup else "proposed",
+        extra = {"source_kind": "model",
                  "cvss_vector": cvss_vector or None,
                  "owasp": _text(owasp, "owasp", 100) or findings.owasp_for_cwe(cwe) or None,
                  "description": _text(description or observation, "description"),
                  "reproduction": _text(reproduction, "reproduction"),
-                 "evidence_ids": json.dumps(ids), "validation_evidence": "[]", "duplicate_of": dup,
+                 "evidence_ids": json.dumps(ids), "validation_evidence": "[]",
                  "row_id": row_id, "triage_note": f"separate finding: {note}" if separate and note else None,
                  "chained_from": json.dumps(chain) if chain else None}
         with store.tx():
+            parent, reason, duplicate, related, leads = _matches(store, run_id, title, cwe, url, param, separate)
+            dup, iid = duplicate or (None, None)
+            if parent is not None and not dup:
+                iid, _ = findings.add_instance(store, parent["id"], method=method, url=url, param=param,
+                                               evidence_ids=ids)
+                _supersede_leads(store, run_id, parent["id"], leads)
+                store.emit(run_id, "finding.instance_added", {"finding_id": parent["id"], "instance_id": iid,
+                                                              "evidence": ids, "merge_reason": reason})
+                return {"run_id": run_id, "finding_id": parent["id"], "attached_to": parent["id"],
+                        "instance_id": iid, "merge_reason": reason, "review_status": parent["review_status"],
+                        "severity": parent["severity"], "duplicate_of": None, "row_id": row_id}
+            extra.update(review_status="duplicate" if dup else "proposed", duplicate_of=dup,
+                         related=json.dumps(related) if related and not dup else None)
             f = findings.record_finding(store, run_id, source="model", adapter="model", live_or_fixture="live",
                                         title=title, severity=sev, cwe=cwe, url=url, param=param,
                                         evidence_id=ids[0], confidence="", scope=scope, extra=extra, method=method)
+            if not dup:
+                instances = findings.list_instances(store, f["id"])
+                iid = instances[0]["instance_id"] if instances else None
+                _supersede_leads(store, run_id, f["id"], leads)
             store.emit(run_id, "finding.proposed", {"finding_id": f["id"], "severity": sev, "evidence": ids,
                                                     "duplicate_of": dup, "row_id": row_id})
         out = {"run_id": run_id, "finding_id": f["id"], "review_status": extra["review_status"],
-               "severity": sev, "duplicate_of": dup, "row_id": row_id}
+               "severity": sev, "duplicate_of": dup, "row_id": row_id, "attached_to": None, "instance_id": iid,
+               "merge_reason": "duplicate_endpoint_and_parameter" if dup else None}
+        if not dup:
+            out["related"] = related
         if score is not None:
             out.update({"cvss_score": score, "cvss_severity": cvss_severity(score)})
         if sev_note:
@@ -283,7 +325,66 @@ def propose_finding(run_id, title, severity, evidence_ids, cwe="", owasp="", cvs
             out["chained_from"] = chain
         out["note"] = (f"duplicate of {dup}: recorded and linked, not counted again" if dup else
                        "recorded as proposed; run validate_finding to prove it, the analyst confirms with review_finding")
+        if not dup:
+            from . import hints
+            out["self_check"] = SELF_CHECK
+            hints.attach(out, hints.observe_finding(store, run_id, {"cwe": cwe, "url": url, "param": param}))
         return out
+    finally:
+        store.close()
+
+
+@op(("finding_id", "instance_id"), (), "Move an affected URL and its evidence to a related finding.",
+    exposure="passive")
+def split_instance(finding_id, instance_id):
+    store = Store(data_root())
+    try:
+        with store.tx():
+            f = _finding(store, finding_id)
+            _editable(f)
+            instances = findings.list_instances(store, f["id"])
+            moving = next((i for i in instances if i["instance_id"] == instance_id), None)
+            if moving is None:
+                raise OpError(f"finding {f['id']} has no affected URL '{instance_id}'", "instance_not_found")
+            remaining = [i for i in instances if i is not moving]
+            if not remaining:
+                raise OpError("a finding must retain at least one affected URL", "bad_input")
+            new_id = "F-" + secrets.token_hex(5)
+            clone = {key: f[key] for key in ("run_id", "source", "source_kind", "adapter", "live_or_fixture",
+                                             "tool_ref", "title", "severity", "cwe", "owasp", "row_id", "confidence",
+                                             "cvss_vector", "cvss_score", "severity_override", "override_reason")}
+            ev, val = moving["evidence_ids"], moving["validation_evidence"]
+            store.insert("findings", {**clone, "id": new_id, "url": moving["url"], "param": moving["param"],
+                                      "evidence_id": next(iter(ev), None), "evidence_ids": json.dumps(ev),
+                                      "validation_evidence": json.dumps(val), "created_at": now_iso(),
+                                      "review_status": ("model_false_positive" if moving["status"] == "false_positive"
+                                                        else moving["status"]), "related": json.dumps([f["id"]])})
+            store.conn.execute("UPDATE finding_instances SET finding_id=? WHERE id=?", (new_id, instance_id))
+            remaining_ev = {e for i in remaining for e in i["evidence_ids"]}
+            remaining_val = {e for i in remaining for e in i["validation_evidence"]}
+            original_ev = _jlist(f["evidence_ids"]) or ([f["evidence_id"]] if f["evidence_id"] else [])
+            original_ev = list(dict.fromkeys([e for e in original_ev if e not in ev or e in remaining_ev]
+                                            + [e for i in remaining for e in i["evidence_ids"]]))
+            original_val = [e for e in _jlist(f["validation_evidence"]) if e not in val or e in remaining_val]
+            status = f["review_status"]
+            if status == "validated" and not any(i["status"] == "validated" for i in remaining):
+                status = "proposed"
+            primary = remaining[0]
+            _set(store, f["id"], url=primary["url"], param=primary["param"], review_status=status,
+                 evidence_id=next(iter(original_ev), None), evidence_ids=json.dumps(original_ev),
+                 validation_evidence=json.dumps(original_val), related=json.dumps([*_jlist(f["related"]), new_id]))
+            moved_only = set(ev) - remaining_ev
+            for cell in store.conn.execute("SELECT rowid, evidence_ids FROM coverage WHERE finding_id=?", (f["id"],)):
+                linked = set(_jlist(cell["evidence_ids"]))
+                if linked & moved_only and not linked & remaining_ev:
+                    store.conn.execute("UPDATE coverage SET finding_id=? WHERE rowid=?", (new_id, cell["rowid"]))
+            endpoint = findings.endpoint_display(moving["url"])
+            if all(findings.endpoint_display(i["url"]) != endpoint for i in remaining):
+                store.conn.execute("UPDATE scanner_alerts SET finding_id=? WHERE finding_id=? AND endpoint=?",
+                                   (new_id, f["id"], endpoint))
+            store.emit(f["run_id"], "finding.instance_split", {"finding_id": f["id"], "instance_id": instance_id,
+                                                               "new_finding_id": new_id})
+        return {"run_id": f["run_id"], "finding_id": new_id, "instance_id": instance_id, "split_from": f["id"]}
     finally:
         store.close()
 
@@ -319,16 +420,18 @@ def _stored_request(store: Store, run_id: str, evidence_id: str, name: str) -> t
 
 
 @op(("run_id", "finding_id", "evidence_id"),
-    ("expect_regex", "expect_status", "control_evidence_id", "session", "instance_id"),
+    ("expect_regex", "expect_status", "control_evidence_id", "session", "instance_id", "control_session"),
     "Prove a finding: AIRT replays the stored request of a send_request evidence (same scope, budget, "
     "pause and header rules as send_request) and checks expect_regex (matches the full response body or "
     "headers) and/or expect_status. control_evidence_id is a harmless send_request that is replayed too; "
     "the expectation must NOT match it. session (a cookie jar name) replays as that signed-in user; "
-    "without it each replay reuses the session its stored request used, if any. instance_id names the "
+    "without it each replay reuses the session its stored request used, if any. control_session (a jar name "
+    "or `anonymous`) replays only the control in that session; when omitted the control uses `session`, else "
+    "the session its own stored request used. instance_id names the "
     "affected URL being proved (from propose_finding or record_coverage); it becomes 'validated' too. "
     "On success the finding becomes 'validated'.", exposure="active")
 def validate_finding(run_id, finding_id, evidence_id, expect_regex=None, expect_status=None,
-                     control_evidence_id=None, session=None, instance_id=None):
+                     control_evidence_id=None, session=None, instance_id=None, control_session=None):
     store = Store(data_root())
     try:
         f = _finding(store, finding_id)
@@ -353,10 +456,17 @@ def validate_finding(run_id, finding_id, evidence_id, expect_regex=None, expect_
         row_id = f["row_id"] or ev_row or None
         purpose = f"validate_finding {f['id']}"
 
-        def replay(r):
+        def replay(r, override=None):
+            """override: a jar name, "" for no session at all, or None to follow `session` / the stored request."""
+            use = session if session not in (None, "") else r.get("session")
+            if override is not None:
+                use = override or None
             return probe.perform(store, run_id, r.get("method") or "GET", r["url"], r.get("headers") or None,
-                                 r.get("body") or None, row_id, purpose,
-                                 session=session if session not in (None, "") else r.get("session"))
+                                 r.get("body") or None, row_id, purpose, session=use)
+
+        ctl_session = None
+        if control_session not in (None, ""):
+            ctl_session = "" if str(control_session).strip().lower() == "anonymous" else str(control_session).strip()
 
         _, main = replay(req)
         new_ids, checks = [main["evidence_id"]], {"expectation": _expectation(main, rx, status)}
@@ -364,7 +474,7 @@ def validate_finding(run_id, finding_id, evidence_id, expect_regex=None, expect_
         if not passed:
             why = f"expectation not met on the replay (status {main['status']}): {checks['expectation']}"
         elif control is not None:
-            _, ctl = replay(control)
+            _, ctl = replay(control, ctl_session)
             new_ids.append(ctl["evidence_id"])
             checks["control"] = _expectation(ctl, rx, status)
             if checks["control"]["all"]:
@@ -488,7 +598,7 @@ def review_finding(finding_id, decision, note=""):
 
 # ------------------------------------------------------------------ recheck_scanner_findings
 _STOP_CODES = ("budget_exhausted", "run_not_active", "out_of_window", "active_not_authorized",
-               "model_requests_disabled")
+               "model_requests_disabled", "target_unavailable")
 
 
 @op(("run_id",), (),
@@ -662,7 +772,8 @@ RETEST_VALUES = ("repeatable", "needs_state", "one_time")
 
 @op(("finding_id",),
     ("observation", "description", "impact", "scenario", "remediation", "references", "screenshots",
-     "cvss_vector", "cvss_score", "retest", "retest_note", "severity_note", "review_note", "review_author"),
+     "cvss_vector", "cvss_score", "retest", "retest_note", "severity_note", "review_note", "review_author",
+     "severity_override", "override_reason"),
     "Fill the report fields of one of your findings: observation (what was seen, where; the demonstrated "
     "outcome; `description` is the same), impact (the potential impact, kept apart), scenario (short "
     "exploitation bullets, a JSON list or lines), remediation (bullets), references ([{title, url}] with "
@@ -674,10 +785,12 @@ RETEST_VALUES = ("repeatable", "needs_state", "one_time")
     "retest_note says whether a later retest can simply replay the proof. severity_note explains a severity "
     "above the CVSS band (critique gate G5); review_note appends a short reviewer note (shown in the report's "
     "Reviewer checks box; review_author is replaced by AIRT in the built-in chat). Never changes the review "
-    "status or reviewer.")
+    "status or reviewer. severity_override sets the report severity and requires override_reason; the CVSS "
+    "score and band are retained separately.")
 def update_finding(finding_id, observation=None, description=None, impact=None, scenario=None, remediation=None,
                    references=None, screenshots=None, cvss_vector=None, cvss_score=None, retest=None,
-                   retest_note=None, severity_note=None, review_note=None, review_author=None):
+                   retest_note=None, severity_note=None, review_note=None, review_author=None,
+                   severity_override=None, override_reason=None):
     store = Store(data_root())
     try:
         f = _finding(store, finding_id)
@@ -727,6 +840,13 @@ def update_finding(finding_id, observation=None, description=None, impact=None, 
             sets["retest_note"] = _text(retest_note, "retest_note", 300)
         if severity_note not in (None, ""):
             sets["severity_note"] = _text(severity_note, "severity_note", 500)
+        if severity_override is not None or override_reason is not None:
+            _editable(f)
+            override = str(severity_override or "").strip().lower()
+            if override not in SEVERITIES:
+                raise OpError(f"severity_override must be one of {list(SEVERITIES)}", "bad_input")
+            sets.update(severity_override=override, override_reason=_text(override_reason, "override_reason", 500,
+                                                                          required=True))
         if review_note not in (None, ""):
             notes = _jlist(f["review_notes"])
             author = "reviewer" if str(review_author or "").strip().lower() == "reviewer" else "model"
@@ -742,9 +862,64 @@ def update_finding(finding_id, observation=None, description=None, impact=None, 
                "severity": fresh["severity"], "missing_report_fields": findings.missing_report_fields(fresh)}
         if sev_note and "severity" in sets:
             out["severity_note"] = sev_note
+        if fresh["severity_override"]:
+            out.update(severity_override=fresh["severity_override"], override_reason=fresh["override_reason"])
         return out
     finally:
         store.close()
+
+
+SELF_CHECK = ["What did the control request show (the same request without the payload, or as another identity)?",
+              "What does the evidence not establish? Say so in update_finding (limits).",
+              "Is another URL or parameter built the same way? Add each as an affected URL of this finding."]
+
+
+def _finding_batch(name, items, run_id):
+    if isinstance(items, str):
+        try:
+            items = json.loads(items)
+        except ValueError as exc:
+            raise OpError("items must be a JSON array", "bad_input") from exc
+    if not isinstance(items, list) or not 1 <= len(items) <= 100:
+        raise OpError("items must be an array of 1 to 100 entries", "bad_input")
+    store = Store(data_root())
+    try:
+        if run_id is not None:
+            store.get_run(run_id)
+        results = []
+        for index, item in enumerate(items, 1):
+            try:
+                if not isinstance(item, dict) or not all(isinstance(key, str) for key in item):
+                    raise OpError("item must be an object with string keys", "bad_input")
+                if "run_id" in item or "review_author" in item:
+                    raise OpError("items cannot set run_id or review_author", "bad_input")
+                args = dict(item)
+                if name == "propose_finding":
+                    args["run_id"] = run_id
+                elif run_id is not None and args.get("finding_id") not in (None, ""):
+                    if _finding(store, args["finding_id"])["run_id"] != run_id:
+                        raise OpError("finding belongs to another run", "finding_wrong_run")
+                result = {"ok": True, **call(name, args)}
+            except OpError as exc:
+                result = {"ok": False, "error": redact.scrub(str(exc)), "code": exc.code}
+            results.append({"index": index, **result})
+        return {"results": results}
+    finally:
+        store.close()
+
+
+@op(("run_id", "items"), (),
+    "Record up to 100 propose_finding items for one run. Each item receives its own result in input order. "
+    "Uses evidence already stored in the run and sends no requests.", exposure="passive")
+def propose_findings(run_id, items):
+    return _finding_batch("propose_finding", items, run_id)
+
+
+@op(("items",), ("run_id",),
+    "Apply up to 100 update_finding items. Each item receives its own result in input order. "
+    "Pass run_id to restrict updates to that run. Sends no requests.", exposure="passive")
+def update_findings(items, run_id=None):
+    return _finding_batch("update_finding", items, run_id)
 
 
 def latest_annotations(store: Store, run_id: str) -> dict:

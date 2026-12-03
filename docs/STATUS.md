@@ -1,6 +1,6 @@
 # AIRT build status
 
-Updated 2026-12-03. v1.1.2 (airt.cmd launcher; ships the chat page and provider presets the 1.1.1 kit was missing). Resume work from "Next" below.
+Updated 2026-12-03. v2.0.0 (pilot mode, agentic hints and lenses, work packets, field-test fixes, token jars, scope amendment, state-changing proof). Resume work from "Next" below.
 
 Tested on: Windows 11 Home (build 26300), Python 3.12.10, Playwright 1.49.1 (Chromium 1148),
 Codex CLI 0.172.0. macOS and Linux: launchers and setup.sh written, **untested**.
@@ -27,6 +27,12 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 | **MCP server** (`airt mcp`): initialize, tools/list, tools/call; human-only ops hidden | live (stdio subprocess) | tests/test_bridge_mcp_chat.py |
 | **API chat** (`airt chat`): tool loop, all results in one message, refusal/fallback params | fake API client (no spend) | tests/test_bridge_mcp_chat.py |
 | Claude Code wiring: CLAUDE.md imports AGENTS.md, skills mirrored, `.mcp.json` written by `integrate` | file checks | tests/test_bridge_mcp_chat.py |
+| **Pilot mode** (built-in chat): intake form, engine, detectors, pilot panel, mode switch | scripted fake provider against the demo app (finds and validates its SQL injection and reflected XSS) | tests/test_p11_pilot.py, test_p11_detect.py, test_p11_ui.py |
+| Pilot mode with a live free or local model | **awaiting** | first OpenRouter free-tier run pending |
+| Field-test fixes 1.2.0: ZAP bare-origin context, run_shell redaction, grouped scanner findings, WSTG mapping, attach rules and `split_instance`, `control_session`, `save_body`, budget presets, severity override, authz expiry agreement | unit and local test server | tests/test_p12a_*.py, test_p12c_features.py, test_zap_live.py |
+| Batch finding ops, target back-off, analyst `attach_artifact` | unit, fake popup provider | tests/test_p12b_*.py |
+| **P13 agentic hints**: hint catalog and observations, hint delivery on 7 ops, `ack_hint`, gate G10, reflection lenses gating `complete_run`, work packets (`next_task`), `Read:` guidance on 286 playbook families, `airt-method` skill | unit and demo app; benchmark against top-tier models **awaiting** | tests/test_p13_*.py |
+| Token jars and jar priming, `import_openapi`, coverage realism, target canaries, scope amendment, state-changing proof, `send_requests`, agent-mode `chat.toolset` | unit, local test server, fake popup provider | tests/test_p12d_*.py |
 | Claude Code / Codex actually connecting to `airt mcp` | **awaiting** | no `claude` CLI on the build machine; Codex MCP registration is printed, not run |
 | Live Anthropic API session through `airt chat` | **awaiting** | needs an API key; not run to avoid spend |
 | CSV/JSON/XLSX import, 109-row PT checklist, duplicates kept with distinct IDs | live (CSV private file) / fixture | tests/test_importer.py |
@@ -114,12 +120,14 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
    browser sign-in, proxy traffic and parallel chat workers (0.10), sealed shell runner, live on Windows Docker Desktop
    (1.0), depth floors, 38 class playbooks, framework packs, workflows, access matrix, critique gates, escalation and
    model fallback (1.1).
-1. First live run of the built-in chat with a paid provider (workers, reviewer, fallback on a real 429).
-2. Sealed runner on Linux and macOS Docker.
-3. Live adapter runs: one real ZAP passive+active, one Burp scan, one newman collection, each against the demo or an
+1. Pilot mode with a live free model (OpenRouter) on the demo app and one vulnerable app; P13 agentic hints,
+   reflection lenses and work packets; the benchmark (top-tier against mid-tier models).
+2. First live run of the built-in chat with a paid provider (workers, reviewer, fallback on a real 429).
+3. Sealed runner on Linux and macOS Docker.
+4. Live adapter runs: one real ZAP passive+active, one Burp scan, one newman collection, each against the demo or an
    authorized target; confirm findings map and scope-drop as in fixtures.
-4. Triage catalog for remaining checklist titles; specialist result import.
-5. Stronger approval path (org channel or OS key signature) for non-demo use; manifest signing.
-6. Verify `airt mcp` inside Claude Code and Codex end to end on an authorized target.
-7. Catalog checks for CSP, X-Frame-Options, X-Content-Type-Options, server banners, SameSite.
-8. Live run of sqlmap / ffuf / nuclei through `run_shell` in the sealed runner against the demo app.
+5. Triage catalog for remaining checklist titles; specialist result import.
+6. Stronger approval path (org channel or OS key signature) for non-demo use; manifest signing.
+7. Verify `airt mcp` inside Claude Code and Codex end to end on an authorized target.
+8. Catalog checks for CSP, X-Frame-Options, X-Content-Type-Options, server banners, SameSite.
+9. Live run of sqlmap / ffuf / nuclei through `run_shell` in the sealed runner against the demo app.

@@ -1,0 +1,23 @@
+{
+  "marker": "airt1a2b3c4d",
+  "baseline_page": "<html><body><h1>Results for demo</h1></body></html>",
+  "sql_error_text": "You have an error in your SQL syntax; check the manual near ''' at line 1",
+  "nosql_error_text": "MongoServerError: unknown operator: $foo",
+  "xss_payload": "<svg onload=x>airt1a2b3c4d",
+  "reflected_raw": "<html><body><h1>Results for <svg onload=x>airt1a2b3c4d</h1></body></html>",
+  "reflected_encoded": "<html><body><h1>Results for &lt;svg onload=x&gt;airt1a2b3c4d</h1></body></html>",
+  "reflected_tag_open": "<html><body><p>a <airt1a2b3c4d> b</p></body></html>",
+  "reflected_script_break": "<html><script>var q = \"x\";alert(1);//airt1a2b3c4d\";</script></html>",
+  "script_payload": "\";alert(1);//airt1a2b3c4d",
+  "reflected_text_only": "<html><body>you searched for airt1a2b3c4d</body></html>",
+  "lfi_passwd": "root:x:0:0:root:/root:/bin/bash\ndaemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin",
+  "lfi_ini": "[boot loader]\ntimeout=30",
+  "ssti_payload": "airt1a2b3c4d{{7*7}}",
+  "ssti_evaluated": "<p>Hello airt1a2b3c4d49</p>",
+  "ssti_echoed": "<p>Hello airt1a2b3c4d{{7*7}}</p>",
+  "cmd_payload": "; echo air''t1a2b3c4d",
+  "cmd_printed": "uid=33\nairt1a2b3c4d\n",
+  "cmd_echoed": "<p>Could not run: ; echo airt1a2b3c4d</p>",
+  "inject_header": "X-Airt-Probe",
+  "origins": ["https://localhost:8443"]
+}

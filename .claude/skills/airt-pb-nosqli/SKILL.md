@@ -12,12 +12,12 @@ Closes: `nosqli`. Tie every request to its cell: send_request with test_class, t
 - A scalar field that an operator object could replace.
 
 ## Families
-- `operator_in_value` (Operator object): Replace a scalar with an operator object and see whether the query broadens. Shapes: `{"password": {"$ne": null}}`; `{"username": {"$gt": ""}}`; `{"user": {"$in": ["a"]}}`.
-- `parser_shape` (Bracket or form shape): Operators passed through bracket keys when JSON is rejected. Shapes: `user[$ne]=x`; `password[$regex]=.*`; form body with the same keys.
-- `regex_enumeration` (Anchored regex): Prefix regexes learn values one character at a time by boolean difference; on your own test record only. Shapes: `{"$regex": "^a"}` then `^ab`; length probe with `.{5}`.
-- `where_js_timing` (Server-side JavaScript): A short, bounded delay in a where-style operator; three trials against a control. Shapes: `{"$where": "sleep(1000) || true"}` once, bounded; a true/false boolean inside `$where`.
-- `nested_operator_placement` (Deeper placement): Operators nested deeper than the first level survive a top-level key filter. Shapes: an operator inside a sub-document; an array wrapper around the value.
-- `operator_filter_check` (Sanitizer check): A filter that strips `$` in one field but not another. Shapes: the same operator in each field of the body.
+- `operator_in_value` (Operator object): Replace a scalar with an operator object and see whether the query broadens. Shapes: `{"password": {"$ne": null}}`; `{"username": {"$gt": ""}}`; `{"user": {"$in": ["a"]}}`. Read: a broader result or accepted login from an operator object is a hit; a validation error or an unchanged result is a miss.
+- `parser_shape` (Bracket or form shape): Operators passed through bracket keys when JSON is rejected. Shapes: `user[$ne]=x`; `password[$regex]=.*`; form body with the same keys. Read: operators accepted through bracket keys when JSON is refused is a hit; a type error is a miss.
+- `regex_enumeration` (Anchored regex): Prefix regexes learn values one character at a time by boolean difference; on your own test record only. Shapes: `{"$regex": "^a"}` then `^ab`; length probe with `.{5}`. Read: a prefix regex that separates matching from non-matching values stably is a hit; identical responses are a miss; use your own record only.
+- `where_js_timing` (Server-side JavaScript): A short, bounded delay in a where-style operator; three trials against a control. Shapes: `{"$where": "sleep(1000) || true"}` once, bounded; a true/false boolean inside `$where`. Read: a bounded delay that tracks the requested time against a control is a hit; overlapping timings are a miss; repeat three times.
+- `nested_operator_placement` (Deeper placement): Operators nested deeper than the first level survive a top-level key filter. Shapes: an operator inside a sub-document; an array wrapper around the value. Read: a deeper operator that survives a top-level filter is a hit; a stripped key is a miss.
+- `operator_filter_check` (Sanitizer check): A filter that strips `$` in one field but not another. Shapes: the same operator in each field of the body. Read: one field that keeps the operator while another strips it is a hit; the same filter everywhere is a miss.
 
 ## Proof
 - A login succeeds with no valid password and yields a session for a real account (control: a wrong value on the same field is rejected); or records the caller should not see; or non-overlapping timing sets. State the privilege of the account you land in.

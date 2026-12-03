@@ -147,6 +147,7 @@ def test_model_list_and_headers(fake, monkeypatch):
 def test_tool_roundtrip_retry_and_scrubbed_storage(fake, local, monkeypatch):
     key = "test-only-provider-secret"
     providers.save_settings("openrouter", "", "demo", key)
+    providers.update_section("chat", {"toolset": "full"})      # parity with MCP needs every op; auto sends a phase subset
     monkeypatch.setenv("AIRT_KIT_ROOT", str(KIT))
     assert "sanitized" in ops.call("read_skill", {"name": "airt-review-evidence"})["text"]
     monkeypatch.setenv("AIRT_KIT_ROOT", str(local[0]))

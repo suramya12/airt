@@ -1,0 +1,216 @@
+# Hand-written columns of the README op table (scripts/gen_docs.py).
+# One entry per table row: ops (registry names, in order), what (the 'What it does' text), traffic, tested.
+# name overrides the Operation cell; exposure overrides the Exposure cell. Ops not listed here get a row of
+# their own at the end with the first sentence of their doc string, 'None' traffic and 'Unit tests'.
+groups:
+- ops:
+  - browser_navigate
+  - browser_crawl
+  - browser_extract
+  - browser_screenshot
+  - browser_attack_surface
+  what: Starts a Playwright browser on in-scope pages
+  traffic: Through AIRT's scope router
+  tested: Live (demo app)
+- ops:
+  - browser_interact
+  what: Starts form fills and clicks you'd call state-changing
+  traffic: Scope router; active
+  tested: Live (demo app)
+- ops:
+  - send_request
+  - validate_finding
+  - recheck_scanner_findings
+  what: Starts one model-written HTTP request (or a replay); `save_body` keeps the full body in the run folder; `control_session` picks the control's session
+  traffic: AIRT scope checks, budget, target back-off, optional Burp chain
+  tested: Live (demo app)
+- ops:
+  - target_health
+  what: 'Shows whether model requests are held after repeated network errors; `probe: true` sends two in-scope canaries and re-opens cells blocked by an outage'
+  traffic: None, or two canaries (budgeted)
+  tested: Unit tests
+- ops:
+  - send_requests
+  what: Up to 100 `send_request` items in one call, every check per item, parallel up to `budgets.max_concurrency`
+  traffic: Same as `send_request`
+  tested: Local test server
+- ops:
+  - import_openapi
+  what: Reads an OpenAPI 2/3 or Swagger description (JSON or YAML, in scope) and adds every operation as a surface with parameters and an example body
+  traffic: One in-scope GET (URL form)
+  tested: Unit tests
+- ops:
+  - request_scope_amendment
+  - amend_scope
+  what: The model asks for more origins or paths with a reason; you approve the amendment in a popup, which writes a new manifest version and re-binds the run's approval (`amend_scope` is not available to the model)
+  traffic: None
+  tested: Fake popup provider
+- ops:
+  - request_state_change
+  what: The model asks to send one state-changing proof request with its undo request; after your `decide` popup, exactly one such send is allowed, with before and after evidence
+  traffic: None until approved
+  tested: Unit tests
+- ops:
+  - session_from_account
+  - session_list
+  - session_clear
+  what: Signs in through the browser and keeps a cookie jar for `send_request`; token jars (`capture_token`) are listed by hash prefix only
+  traffic: Scope router
+  tested: Live (demo app)
+- ops:
+  - browser_login
+  what: You sign in yourself (SSO, MFA, CAPTCHA) in a visible browser window; the in-scope cookies go into the jar `manual:<name>` (not available to the model)
+  traffic: Scope router; only manifest `login_hosts` may leave scope
+  tested: Live (demo app, form filled by Playwright)
+- ops:
+  - request_browser_login
+  what: 'The model asks you to sign in: records a waiting item and returns the command to run; opens nothing'
+  traffic: None
+  tested: Unit tests
+- ops:
+  - proxy_traffic
+  what: 'Lists what went through the scope proxy: HTTP method, host, path template, parameter names, hits (never query values)'
+  traffic: None
+  tested: Local test server
+- ops:
+  - run_shell
+  what: 'Starts a command or tool on your machine, or in the sealed container when `runner.mode: docker`'
+  traffic: 'AIRT scope proxy (see limits); sealed: the proxy is the only path'
+  tested: 'Live (demo app); sealed: live (Docker Desktop, Windows)'
+- ops:
+  - runner_selftest
+  - runner_cleanup
+  what: Checks that the sealed container really has no other way out (four probes, one GET to the target); removes the run's relay containers and internal network
+  traffic: Scope proxy (one in-scope GET)
+  tested: Live (Docker Desktop, Windows)
+- name: '`run_shell` with a toolbelt tool, `import_tool_output`'
+  ops:
+  - import_tool_output
+  what: Starts sqlmap, ffuf, nuclei and others with AIRT's proxy, rate limit, and scope check added; imports their results
+  traffic: AIRT scope proxy
+  tested: Stub tools
+- ops:
+  - coverage_status
+  - record_coverage
+  - add_surface
+  - complete_run
+  what: Tracks every page, parameter, and attack still to test; refuses to complete early
+  traffic: None
+  tested: Live (demo app)
+- ops:
+  - add_workflow
+  - access_matrix
+  what: Records a multi-step business flow and its assumptions as test cells; lists signed-in pages against every session
+  traffic: None
+  tested: Local test server
+- ops:
+  - critique_findings
+  - plan_escalation
+  what: Checks findings against the ten reviewer gates; returns a brief for chaining a proved finding
+  traffic: None
+  tested: Local test server
+- ops:
+  - capture_evidence_screenshot
+  what: Draws a proof request and response as a Repeater-style image
+  traffic: None (offline render)
+  tested: Unit tests
+- ops:
+  - zap_spider
+  - zap_active_scan
+  what: Starts a ZAP spider or active scan in an AIRT scope context, then imports alerts
+  traffic: ZAP to target directly
+  tested: Fake ZAP server
+- ops:
+  - zap_passive_read
+  what: Reads ZAP's passive alerts after its queue drains
+  traffic: None from AIRT
+  tested: Fake ZAP server
+- ops:
+  - zap_import_report
+  - burp_import_issues
+  - burp_import_items
+  what: Reads a saved report or Burp "Save items" export
+  traffic: None
+  tested: Fixtures
+- ops:
+  - import_har
+  what: Reads a HAR 1.2 file from browser DevTools or another proxy; keeps in-scope exchanges as evidence with secrets withheld
+  traffic: None
+  tested: Unit tests
+- ops:
+  - plan_retest
+  - record_retest
+  - retest_replay
+  - list_retests
+  what: Plans a retest of a finding in a new run, records what it shows, replays the original request there; proposes an outcome
+  traffic: Scope router, in the retest run (replay)
+  tested: Live (demo app)
+- ops:
+  - decide_retest
+  what: The analyst's outcome of a retest, in a popup (not available to the model)
+  traffic: None
+  tested: Fake popup provider
+- ops:
+  - compare_runs
+  what: Compares the endpoints and tested classes of two runs of one client; read-only
+  traffic: None
+  tested: Live (demo app)
+- ops:
+  - verify_evidence
+  - get_evidence
+  what: Rehashes evidence files and refuses (or flags in the report) any that changed
+  traffic: None
+  tested: Live (demo app)
+- ops:
+  - lookup_reference
+  what: Looks up a CWE, OWASP WSTG test, or MITRE ATT&CK technique offline
+  traffic: None
+  tested: Unit tests
+- ops:
+  - burp_scan
+  what: Starts a Burp Pro scan through its REST API
+  traffic: Burp to target directly
+  tested: Fake Burp server
+- ops:
+  - newman_run
+  what: Starts newman on a Postman collection you supply
+  traffic: newman to target directly
+  tested: Fixtures
+- ops:
+  - request_handoff
+  - submit_handoff
+  what: Hands a GUI step to the orchestrator's computer control, then ingests the screenshots and exports
+  traffic: Whatever the GUI tool sends
+  tested: Unit tests
+- ops:
+  - propose_finding
+  - triage_finding
+  - annotate_row
+  - build_report
+  what: Records findings, verdicts, and the report
+  traffic: None
+  tested: Unit tests
+- ops:
+  - propose_findings
+  - update_findings
+  - split_instance
+  what: Batch forms (up to 100 items, one result per item); moves an affected URL into its own finding
+  traffic: None
+  tested: Unit tests
+- ops:
+  - attach_artifact
+  what: You attach a text export from another tool (up to 50 MB) as evidence, after a popup; secrets withheld, source hash kept (not available to the model)
+  traffic: None
+  tested: Fake popup provider
+- name: Pilot mode (built-in chat)
+  ops: []
+  what: AIRT drives map, test, prove and report through the ops above; the model answers small JSON jobs
+  traffic: Same as the ops it calls
+  tested: Scripted provider, demo app
+  exposure: as the ops it calls
+- ops:
+  - worker_traces
+  - share_note
+  what: Shows what the other chat workers did and lets a worker post a lead for them (needs manifest autonomy.share_traces and the run approval); notes never change scope, ownership or approvals
+  traffic: None
+  tested: Unit tests
