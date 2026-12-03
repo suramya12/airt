@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1536 864" width="1536" height="864" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif">
+  <title>The AIRT autonomous loop</title>
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1F2328"/></marker>
+    <marker id="ab" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0969DA"/></marker>
+    <marker id="aa" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#D4A72C"/></marker>
+    <style>
+      .card{fill:#fff;stroke:#C9CED6;stroke-width:2}
+      .t{font-size:28px;font-weight:700;fill:#1F2328}
+      .s{font-size:21px;fill:#57606A}
+      .n{font-size:22px;font-weight:700;fill:#fff}
+      .flow{stroke:#1F2328;stroke-width:3;fill:none}
+    </style>
+  </defs>
+  <rect width="1536" height="864" fill="#F7F7F5"/>
+  <g transform="translate(-28,10)">
+
+  <!-- Row 1: left to right -->
+  <g>
+    <rect class="card" x="66" y="90" width="320" height="160" rx="18"/>
+    <circle cx="104" cy="128" r="22" fill="#1E3A5F"/><text class="n" x="104" y="136" text-anchor="middle">1</text>
+    <text class="t" x="96" y="200">Scope + intake</text>
+    <text class="s" x="96" y="232">authorization reference</text>
+  </g>
+  <g>
+    <rect class="card" x="446" y="90" width="320" height="160" rx="18" style="stroke:#D4A72C;stroke-width:4"/>
+    <circle cx="484" cy="128" r="22" fill="#1E3A5F"/><text class="n" x="484" y="136" text-anchor="middle">2</text>
+    <g transform="translate(722,112)" stroke="#D4A72C" stroke-width="3" fill="none"><circle cx="12" cy="10" r="8"/><path d="M-2,36 C-2,22 26,22 26,36"/></g>
+    <text class="t" x="476" y="200">One approval popup</text>
+    <text class="s" x="476" y="232">the analyst clicks it</text>
+  </g>
+  <g>
+    <rect class="card" x="826" y="90" width="320" height="160" rx="18"/>
+    <circle cx="864" cy="128" r="22" fill="#1E3A5F"/><text class="n" x="864" y="136" text-anchor="middle">3</text>
+    <text class="t" x="856" y="200">Map the surface</text>
+    <text class="s" x="856" y="232">crawl, forms, tech</text>
+  </g>
+  <g>
+    <rect class="card" x="1206" y="90" width="320" height="160" rx="18"/>
+    <circle cx="1244" cy="128" r="22" fill="#1E3A5F"/><text class="n" x="1244" y="136" text-anchor="middle">4</text>
+    <g transform="translate(1440,110)" stroke="#1E3A5F" stroke-width="2" fill="none"><rect x="0" y="0" width="56" height="42" rx="3"/><path d="M14,0 V42 M28,0 V42 M42,0 V42 M0,14 H56 M0,28 H56"/></g>
+    <text class="t" x="1236" y="200">Coverage matrix</text>
+    <text class="s" x="1236" y="232">page × param × class</text>
+  </g>
+  <path class="flow" d="M386,170 H440" marker-end="url(#ah)"/>
+  <path class="flow" d="M766,170 H820" marker-end="url(#ah)"/>
+  <path class="flow" d="M1146,170 H1200" marker-end="url(#ah)"/>
+  <path class="flow" d="M1366,250 V384" marker-end="url(#ah)"/>
+
+  <!-- Row 2: right to left -->
+  <g>
+    <rect class="card" x="1206" y="390" width="320" height="160" rx="18"/>
+    <circle cx="1244" cy="428" r="22" fill="#1E3A5F"/><text class="n" x="1244" y="436" text-anchor="middle">5</text>
+    <text class="t" x="1236" y="500">Test each cell</text>
+    <text class="s" x="1236" y="532">playbook families, tools</text>
+  </g>
+  <g>
+    <rect class="card" x="826" y="390" width="320" height="160" rx="18"/>
+    <circle cx="864" cy="428" r="22" fill="#1E3A5F"/><text class="n" x="864" y="436" text-anchor="middle">6</text>
+    <text class="t" x="856" y="500">Depth floor check</text>
+    <text class="s" x="856" y="532">minimum families per class</text>
+  </g>
+  <g>
+    <rect class="card" x="446" y="390" width="320" height="160" rx="18"/>
+    <circle cx="484" cy="428" r="22" fill="#1E3A5F"/><text class="n" x="484" y="436" text-anchor="middle">7</text>
+    <text class="t" x="476" y="500">Prove + critique</text>
+    <text class="s" x="476" y="532">control request, review gates</text>
+  </g>
+  <g>
+    <rect class="card" x="66" y="390" width="320" height="160" rx="18" style="stroke:#2DA44E;stroke-width:4"/>
+    <circle cx="104" cy="428" r="22" fill="#1E3A5F"/><text class="n" x="104" y="436" text-anchor="middle">8</text>
+    <text class="t" x="96" y="500">Report</text>
+    <text class="s" x="96" y="532">draft, then analyst confirms</text>
+  </g>
+  <path class="flow" d="M1206,470 H1152" marker-end="url(#ah)"/>
+  <path class="flow" d="M826,470 H772" marker-end="url(#ah)"/>
+  <path class="flow" d="M446,470 H392" marker-end="url(#ah)"/>
+
+  <!-- depth loop: 6 back to 5 -->
+  <path d="M1010,550 C1010,628 1286,628 1286,556" stroke="#0969DA" stroke-width="3.5" fill="none" marker-end="url(#ab)"/>
+  <text x="1148" y="636" text-anchor="middle" font-size="22" font-weight="700" fill="#0969DA">not deep enough</text>
+
+  <!-- stop hook: 8 back to 5 -->
+  <path d="M226,550 C226,730 1446,730 1446,556" stroke="#D4A72C" stroke-width="3.5" stroke-dasharray="12 9" fill="none" marker-end="url(#aa)"/>
+  <rect x="584" y="664" width="368" height="40" rx="20" fill="#F7F7F5"/>
+  <text x="768" y="692" text-anchor="middle" font-size="22" font-weight="700" fill="#9A7A12">Stop hook: coverage incomplete</text>
+
+  <!-- hard stops band -->
+  <rect x="66" y="766" width="1460" height="58" rx="14" fill="#CF222E"/>
+  <g transform="translate(108,795)" stroke="#fff" stroke-width="3.5" fill="none"><circle r="16"/><path d="M-11,11 L11,-11"/></g>
+  <text x="142" y="803" font-size="24" font-weight="700" fill="#fff">Hard stops in every step: scope, window, budget, pause</text>
+  </g>
+</svg>

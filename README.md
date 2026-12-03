@@ -1,24 +1,54 @@
-# AIRT: a guarded workbench for AI-driven web security testing
+<div align="center">
 
-AIRT lets a model run web security tests for you while you stay in charge. You drive it from chat
-in **Claude Code**, **Codex CLI**, or AIRT's own **built-in chat** (any provider: OpenRouter,
-Anthropic, OpenAI, Gemini, local models). The model works only through typed AIRT operations.
-AIRT enforces the scope you approved, asks you once before anything sends attack traffic, and
-records every request, finding, and piece of evidence in a tamper-evident log. With autonomous
-mode on, the model works like a pentester after that one approval: it reads the UI, maps the
-attack surface, writes its own payloads, runs shell tools (optionally inside a sealed container
-whose only way out is AIRT's scope proxy), proves what it finds, and writes the report.
+# AIRT
 
-It is built to be thorough: a coverage matrix of every page, parameter and vulnerability class
-(38 classes, each with its own playbook and payload families), a gate that refuses to call a
-cell clean until enough families were tried, business-logic workflows and a per-role access
-matrix, parallel workers, and a reviewer that rejects weak findings before you see them. Only you
-approve the run and confirm findings.
+**A guarded harness for AI-driven web penetration testing.**
+The model does the testing. AIRT enforces scope, depth and proof, and you approve what matters.
 
-![How AIRT works](docs/img/airt-architecture.png)
+![version](https://img.shields.io/badge/version-1.1.1-1E3A5F)
+![license](https://img.shields.io/badge/license-MIT-2DA44E)
+![python](https://img.shields.io/badge/python-3.11%2B-0969DA)
+![tests](https://img.shields.io/badge/tests-459%20passing%20offline-2DA44E)
+![status](https://img.shields.io/badge/status-beta-D4A72C)
 
-> **Use AIRT only on systems you own or have written permission to test.** Every engagement
-> needs an authorization reference. Scope is enforced in code, down to redirects.
+[How it works](#how-it-works) · [Install](#install) · [Quick start](#quick-start-an-open-target-no-login) · [Architecture](docs/ARCHITECTURE.md) · [Known limitations](#known-limitations)
+
+</div>
+
+AIRT lets a model run web security tests for you while you stay in charge. You drive it from chat in **Claude
+Code**, **Codex CLI**, or AIRT's own **built-in chat** (any provider: OpenRouter, Anthropic, OpenAI, Gemini, or a
+local model). The model works only through typed AIRT operations. AIRT enforces the scope you approved, asks you
+once before anything sends attack traffic, and records every request, finding and piece of evidence in a
+tamper-evident log.
+
+With autonomous mode on, the model works like a pentester after that one approval. It reads the UI, maps the attack
+surface, writes its own payloads, and runs pentest tools, optionally in a sealed container whose only way out is
+AIRT's scope proxy. It proves what it finds and writes the report. AIRT won't let it stop early: every page,
+parameter and vulnerability class is a test cell, and a cell isn't clean until enough payload families were tried.
+
+> [!IMPORTANT]
+> **Use AIRT only on systems you own or have written permission to test.** Every engagement needs an
+> authorization reference. Scope is enforced in code, down to redirects.
+
+## How it works
+
+![How AIRT works: chat clients call AIRT's typed operations; AIRT checks scope and approval, then drives the browser, scanners and a sealed tool runner against the authorized target](docs/img/airt-architecture.png)
+
+1. **You set the scope.** Name a target in chat. The model asks for the authorization reference, origins,
+   environment and credentials, then writes a scope manifest.
+2. **You approve once.** A desktop popup, not a chat message, approves the run. It names every power the run gets
+   and its budgets.
+3. **The model works the matrix.** It crawls, maps forms and parameters, and tests each cell with the class
+   playbook. A gate refuses "tested clean" until the class's minimum number of payload families was tried.
+4. **Findings must hold up.** AIRT replays each proof with a control request. Nine reviewer gates check proof,
+   depth, duplicates, severity and report fields before you see a finding.
+5. **You confirm, AIRT reports.** Only you confirm findings. The report (HTML, PDF, Word, Markdown, JSON, SARIF)
+   is built from the hashed evidence.
+
+![The autonomous loop: scope, one approval, map the surface, coverage matrix, test each cell, depth floor check, prove and critique, report; a stop hook sends the model back while coverage is incomplete](docs/img/airt-loop.svg)
+
+The component diagram, a request's path from model to target, and the trust boundaries are in
+**[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**.
 
 ## What AIRT is and isn't
 
@@ -27,7 +57,7 @@ approve the run and confirm findings.
 | **Is** | A guardrail and record-keeping layer around a model doing web testing: scope, approvals, budgets, evidence, findings, an audit log, and a report. |
 | **Isn't** | A scanner on its own. Detection comes from the model's payloads and from ZAP or Burp running beside it. AIRT makes that work safe, provable, and recorded. |
 | **Best for** | Checklist-driven web assessments where an analyst must stay in control, and autonomous testing of a lab or staging target you're authorized to attack. |
-| **Not for (yet)** | Network pentests, mobile apps, and anything you need a hard network sandbox for (see limits). |
+| **Not for (yet)** | Network pentests, mobile apps, or a claim to replace an experienced tester. Run it alongside your usual tools. |
 
 **Read these before your first real engagement:**
 
@@ -44,126 +74,99 @@ approve the run and confirm findings.
   orchestrator's computer control. See [Burp Community](#burp-community-and-computer-control).
 - [Known limitations](#known-limitations) lists what isn't verified yet.
 
-![What AIRT always does, what autonomous mode unlocks, and what it never does](docs/img/airt-guardrails.png)
-
-## Known limitations
-
-- ZAP spider and active-scan start, polling, and the Burp Pro REST calls are tested against fake
-  servers only. Check your first live scan's findings by hand.
-- Shell commands (`run_shell`) run on plain Windows through AIRT's scope proxy. A tool that
-  ignores proxy settings (raw sockets) gets past it. Over HTTPS the proxy checks the host, not the
-  path. Commands run as your Windows user. For a hard boundary use the sealed runner (below), or run
-  AIRT in a VM or WSL whose only way out is the proxy. See [docs/TRUST-BOUNDARY.md](docs/TRUST-BOUNDARY.md).
-- The sealed runner is verified live on one machine (Windows 11, Docker Desktop 29.9 with WSL 2): self-test,
-  blocked direct connections by IP and by name, in-scope traffic through the proxy, AIRT's 403 for out-of-scope,
-  read-only root, uid 1000, and clean-up (`tests/test_p9_live_docker.py`, `AIRT_LIVE_DOCKER=1`). Not yet run on
-  Linux or macOS Docker. The base image is pulled by tag; pin its digest yourself (see the section below).
-- Signed-in testing works through `send_request` sessions, not through `run_shell`.
-- `browser_login` needs a person at the screen (a visible browser window); its tests fill the sign-in form
-  with Playwright instead. Only cookies are kept: a login that depends on a token in `localStorage` is not
-  captured.
-- Proxy traffic becomes coverage surfaces for plain HTTP only. HTTPS tunnels are counted by origin, and the proxy
-  records no response status. At most 500 distinct entries per run are kept.
-- Parallel chat workers share one set of limits, so a per-run spend cap can be overshot by the turns that are
-  already in flight (at most one per worker). The workers' tests use a fake provider.
-- The toolbelt (sqlmap, ffuf, nuclei, and the rest) is tested with stub programs. The sealed-runner image build
-  downloads and checksum-verifies the real binaries, but no real tool has scanned a target in a test yet, and
-  `setup.ps1 -Toolbelt` (tools on the host) hasn't run on a test machine.
-- Depth floors prove that enough payload families were tried, not that each payload was a good one. The critique
-  gates are fixed rules (words, evidence links, bands), not a second opinion. G4 (playbook read) is enforced only
-  in the built-in chat, which sees `read_skill`; Claude Code and Codex open skill files directly.
-- The stop gate is a Claude Code hook and an API-chat loop. Codex has no blocking hook, so there
-  the rule to keep going is written instructions only.
-- The built-in chat is tested against fake provider servers and a local keychain stub. No paid
-  provider account or real OS keychain has been used yet; tool-calling quality depends on the model.
-- Eight common ZAP passive alerts (CSP, clickjacking, X-Content-Type-Options, server banner, and
-  others) don't link to checklist rows yet, because the catalog has no matching check. They still
-  appear as findings.
-- Approval is a desktop popup, not a cryptographic identity. A process running as your OS user
-  could forge an approval record; `verify_log` would show the edit.
-- Windows 11 is the tested platform. The macOS and Linux launchers haven't been run.
 
 ## What you get
 
-- **Conversational intake.** Name a target and the model asks for the authorization reference,
-  origins, environment, credentials (or `none` for an open site), active-testing mode, and
-  autonomous mode. Then it writes the scope manifest.
-- **The model sees the UI.** `browser_screenshot` saves a PNG the model can open, and
-  `browser_attack_surface` lists forms and field types, query parameters, scripts, endpoints in
-  page code, hidden fields, uploads, cookie flags, and security headers.
-- **Its own payloads.** `send_request` sends a request the model wrote and returns the status,
-  headers, and body. It can search the full body (`--match`), page through it, follow redirects
-  inside scope, and keep a signed-in session whose cookie values the model never sees.
-- **Shell and pentest tools** (autonomous mode). `run_shell` runs PowerShell, cmd, or a plain
-  argument list in a per-run work folder, with web traffic forced through AIRT's scope proxy.
-- **It doesn't stop early.** While crawling, AIRT lists every page, form, endpoint, and
-  parameter, and the attacks each one needs (SQL injection and XSS on every parameter, IDOR on
-  ID-like ones, open redirect and SSRF on URL-like ones, and more). The model closes each item
-  only by citing a request it sent there. `coverage_status` reports what's left, and in Claude Code
-  a Stop hook sends the model back to work until coverage is complete or a hard stop applies.
-- **Depth floors.** Each vulnerability class has families (for SQL injection: error-based, boolean blind, time
-  blind, union, second order, ORM raw fragment) and a minimum number of them. A cell is closed `tested_clean` only
-  after `send_request` calls with `test_family` covered that many distinct families; until then `record_coverage`
-  answers `depth_not_met` and names the missing ones. Toolbelt runs count as the families their catalog entry
-  declares. `coverage_status` shows families tried and missing per cell and offers the open cells with gaps first.
-- **38 classes with playbooks, and framework packs.** See "Vulnerability classes" below. When
-  `browser_attack_surface` recognises a framework (Spring Boot, Next.js, Django, Laravel, ASP.NET, Express,
-  WordPress, Firebase or Supabase), `coverage_status` suggests the matching `airt-fw-*` skill.
+### Map the target
+
+- **Conversational intake.** Name a target and the model asks for the authorization reference, origins,
+  environment, credentials (or `none` for an open site), active-testing mode and autonomous mode, then writes the
+  scope manifest.
+- **The model sees the UI.** `browser_screenshot` saves a PNG the model can open. `browser_attack_surface` lists
+  forms and field types, query parameters, scripts, endpoints in page code, hidden fields, uploads, cookie flags,
+  security headers, and the technology it recognises (`tech`).
+- **Routes marked by how they were found.** Each surface is tagged `source` (seen in page code, never requested),
+  `traffic` (observed in a real request), or both. `coverage_status` lists the source-only ones as "seen in source,
+  not yet observed".
+- **Traffic you already have.** `import_har` reads a HAR export from DevTools or another proxy, and
+  `burp_import_items` reads Burp "Save items".
+
+### Test every cell, deeply
+
+- **A coverage matrix.** While crawling, AIRT lists every page, form, endpoint and parameter, and the classes each
+  one needs (SQL injection and XSS on every parameter, IDOR on ID-like ones, open redirect and SSRF on URL-like
+  ones, and more). The model closes a cell only by citing a request it sent there.
+- **Depth floors.** Each class has payload families and a minimum (for SQL injection: error-based, boolean blind,
+  time blind, union, second order, ORM raw fragment; at least 4). `record_coverage` answers `depth_not_met` for
+  `tested_clean` and names the missing families until enough were tried. Toolbelt runs count as the families their
+  catalog entry declares.
+- **38 classes with playbooks, and framework packs.** Every class has an `airt-pb-*` skill: fingerprint, families,
+  proof, traps, chain ideas and safe limits. When `browser_attack_surface` recognises Spring Boot, Next.js, Django,
+  Laravel, ASP.NET, Express, WordPress, or Firebase/Supabase, `coverage_status` suggests the matching `airt-fw-*`
+  skill.
+- **Its own payloads.** `send_request` sends a request the model wrote and returns the status, headers and body. It
+  can search the full body (`match`), page through it, follow redirects inside scope, and use a signed-in session
+  whose cookie values the model never sees.
 - **Workflows and an access matrix.** `add_workflow` turns a multi-step flow (signup, checkout, refund) and the
   assumptions it relies on into business-logic test cells. With two or more sessions, `access_matrix` lists every
   signed-in page against every session and anonymous; a cell closes only with one request per session and an
-  expected versus observed outcome.
-- **A reviewer pass.** `critique_findings` checks the model's findings against nine gates (proof, control request,
-  playbook read, depth, limits, sweep, duplicates, severity, report fields). In the built-in chat a reviewer
-  conversation with read-only tools runs after the workers and writes review notes; it cannot validate or confirm.
-  The report shows a "Reviewer checks" box per finding.
-- **Escalation.** `plan_escalation` takes a proved finding and returns a brief to look for what it opens up; new
-  proof is linked with `propose_finding(chained_from=[...])` and the report shows the chain.
-- **Every affected URL.** The same weakness found on another URL joins the existing finding as
-  another affected URL, each proved on its own.
-- **Pentest toolbelt** (optional). sqlmap, ffuf, nuclei, katana, dalfox, arjun, sslscan,
-  jwt_tool, commix, and wafw00f through `run_shell`. AIRT adds the proxy and a rate limit, checks
-  every target URL against scope, and refuses dangerous flags (`--os-shell`, out-of-band callbacks).
-- **Real scanner runs.** `zap_spider` and `zap_active_scan` start ZAP inside a scope context, poll
-  it under your budget and pause controls, and import the alerts. Burp Pro scans through its API.
-- **Findings that hold up.** The model records what it finds with `propose_finding`, proves it
-  with `validate_finding` (AIRT replays the exact request, plus a control that must not match),
-  and rechecks scanner leads to clear false positives. Duplicates merge. You give the final
-  word with `review_finding`.
-- **Attack playbooks.** Skills for SQL injection, XSS, IDOR, SSRF, path traversal, open
-  redirect, CSRF, and session flaws: where to look, minimal probes, the control request, and
-  what counts as proof.
-- **Your checklist, kept current.** Import CSV, JSON, or XLSX, or use the bundled OWASP WSTG
-  black-box checklist. AIRT runs its own checks; the model proposes verdicts for the rest with
-  evidence.
-- **Evidence you can check.** Every evidence file is stored under its SHA-256. `get_evidence` and
-  `build_report` rehash what they read or copy; a changed file raises `evidence_tampered`, and the
-  report leaves that proof out and lists it under "Integrity warnings". `verify_evidence` checks
-  every file for a run.
-- **Retests that keep history.** After a client fixes an issue, retest it in a new run with its own
-  approval. The report keeps the original evidence next to each retest outcome, and only you decide the
-  outcome. `compare_runs` shows what changed between two engagements for the same client.
-- **Browser traffic you already have.** `import_har` reads a HAR export (DevTools or another proxy).
-- **An offline reference.** `lookup_reference` answers `CWE-89`, `WSTG-INPV-05`, `T1190`, or a
-  keyword, with links to the OWASP 2021 category and AIRT's vulnerability class. No network.
-- **Routes marked by how they were found.** Each surface is tagged `source` (seen in page code, never
-  requested), `traffic` (observed in a real request), or both; `coverage_status` lists the
-  source-only ones as "seen in source, not yet observed".
-- **A report you can hand over.** `build_report` writes Markdown, HTML, JSON, and SARIF with scope,
-  coverage, findings by severity, evidence, and the audit-log hash.
-- **A tamper-evident trail.** Every action lands in a hash-chained log. Secrets and cookie values
-  stay out of chat, logs, and exports.
+  expected-versus-observed outcome.
+- **Shell and pentest tools** (autonomous mode). `run_shell` runs commands and the toolbelt (sqlmap, ffuf, nuclei,
+  katana, dalfox, arjun, sslscan, jwt_tool, commix, wafw00f) in a per-run work folder. AIRT adds the proxy and a
+  rate limit, checks every target URL against scope, and refuses dangerous flags (`--os-shell`, out-of-band
+  callbacks). The [sealed runner](#sealed-runner-recommended-for-autonomous-runs) makes the proxy the only way out.
+- **Real scanner runs.** `zap_spider` and `zap_active_scan` start ZAP inside a scope context, poll it under your
+  budget and pause controls, and import the alerts. Burp Pro scans through its API; newman runs your Postman
+  collection.
+- **It doesn't stop early.** `coverage_status` reports what's left. In Claude Code a Stop hook, and in the built-in
+  chat an auto-continue loop, sends the model back to work until coverage is complete or a hard stop applies.
+- **Parallel workers.** The built-in chat can split open cells by class across 2 to 4 workers that share every
+  limit, and fall back to other models when a provider rate-limits.
+
+### Prove what it finds
+
+- **Findings that hold up.** `propose_finding` records a finding with evidence IDs. `validate_finding` replays the
+  exact request plus a control that must not match. `recheck_scanner_findings` clears scanner false positives.
+- **Every affected URL.** The same weakness on another URL joins the existing finding as another affected URL, each
+  proved on its own. The sweep rule makes the model test the class on every other surface too.
+- **A reviewer pass.** `critique_findings` checks findings against nine gates (proof, control request, playbook
+  read, depth, limits, sweep, duplicates, severity, report fields). In the built-in chat a reviewer conversation
+  with read-only tools runs after the workers. It can add notes but never validates or confirms.
+- **Escalation.** `plan_escalation` takes a proved finding and returns a brief for what it opens up. New proof is
+  linked with `propose_finding(chained_from=[...])`, and the report shows the chain.
+
+### Report and keep the record
+
+- **A report you can hand over.** HTML, PDF, Word, Markdown, JSON and SARIF, with scope, methodology, coverage,
+  per-finding tables (CWE, OWASP, CVSS, impact, scenario, screenshots, remediation) and the audit-log hash.
+- **Your checklist, kept current.** Import CSV, JSON or XLSX, or use the bundled OWASP WSTG black-box checklist.
+  AIRT runs its own checks; the model proposes verdicts for the rest, with evidence.
+- **Evidence you can check.** Every evidence file is stored under its SHA-256 and rehashed on every read. A changed
+  file raises `evidence_tampered`, and the report lists it under "Integrity warnings".
+- **A tamper-evident trail.** Every action lands in a hash-chained log. Secrets and cookie values stay out of chat,
+  logs and exports.
+- **Retests that keep history.** Retest a fix in a new run with its own approval. The report keeps the original
+  evidence next to each retest outcome, and `compare_runs` shows what changed between two engagements.
+- **An offline reference.** `lookup_reference` answers `CWE-89`, `WSTG-INPV-05`, `T1190` or a keyword, with no
+  network.
 
 ## Vulnerability classes
 
-Each class has a playbook skill (`airt-pb-<class>`), families and a depth floor (`min_families`) in
-`checklists/coverage-rules.yaml`. Classes: sqli, xss_reflected, xss_stored, idor, ssrf, path_traversal,
-open_redirect, csrf, auth_session, file_upload, info_disclosure, graphql, oauth_oidc, saml, jwt, race_condition,
-request_smuggling, cache_poisoning, prototype_pollution, ssti, xxe, deserialization, mass_assignment, cors,
-host_header, websocket, nosqli, ldap_injection, command_injection, mfa_bypass, password_reset, account_takeover,
-rate_limit_bypass, business_logic, access_control_matrix, llm_app, crlf_injection, clickjacking. Framework packs:
-`airt-fw-springboot`, `-nextjs`, `-django`, `-laravel`, `-aspnet`, `-node-express`, `-wordpress`,
-`-firebase-supabase`.
+Each class has a playbook skill (`airt-pb-<class>`) and a depth floor: the minimum number of distinct payload
+families (out of those listed in `airt/catalog/coverage-rules.yaml`) that must be tried before a cell can be closed
+as clean.
+
+| Area | Classes (minimum families / families) |
+|---|---|
+| Injection | `sqli` 4/6 · `nosqli` 3/6 · `command_injection` 3/6 · `ldap_injection` 3/6 · `ssti` 3/7 · `xxe` 3/8 · `crlf_injection` 3/6 · `deserialization` 3/7 · `prototype_pollution` 3/8 |
+| Client side | `xss_reflected` 4/7 · `xss_stored` 3/6 · `csrf` 3/8 · `cors` 3/7 · `clickjacking` 1/4 · `open_redirect` 3/7 · `websocket` 3/8 |
+| Access control | `idor` 3/7 · `access_control_matrix` 3/8 · `mass_assignment` 3/8 · `business_logic` 4/8 · `race_condition` 3/7 · `rate_limit_bypass` 3/8 |
+| Authentication | `auth_session` 4/8 · `jwt` 4/8 · `oauth_oidc` 4/8 · `saml` 4/8 · `mfa_bypass` 3/8 · `password_reset` 4/8 · `account_takeover` 3/7 |
+| Server side | `ssrf` 3/8 · `path_traversal` 3/8 · `file_upload` 4/8 · `request_smuggling` 3/7 · `cache_poisoning` 3/7 · `host_header` 3/7 · `graphql` 4/8 |
+| Exposure and AI | `info_disclosure` 2/8 · `llm_app` 4/8 |
+
+Framework packs: `airt-fw-springboot`, `airt-fw-nextjs`, `airt-fw-django`, `airt-fw-laravel`, `airt-fw-aspnet`,
+`airt-fw-node-express`, `airt-fw-wordpress`, `airt-fw-firebase-supabase`.
 
 ## What each operation really does
 
@@ -202,7 +205,8 @@ rate_limit_bypass, business_logic, access_control_matrix, llm_app, crlf_injectio
 ## Requirements
 
 - Python 3.11 or newer, and internet access for the first setup
-- One chat client: Claude Code, Codex CLI, or an Anthropic API key
+- One chat client: Claude Code, Codex CLI, or the built-in chat with an API key for any supported provider (or a
+  local model through Ollama or LM Studio)
 - Optional: OWASP ZAP (daemon or GUI with the API on), Burp Suite **Professional** for scans or
   **Community** for proxy and GUI work, `newman` (`npm i -g newman`) with a Postman
   collection, and the [pentest toolbelt](#pentest-toolbelt-optional) (sqlmap, ffuf, nuclei, and more)
@@ -304,46 +308,6 @@ change it). Type `/airt <op> --key value` to run an operation yourself, for exam
 
 **Any other MCP client.** Run `airt mcp` as a stdio MCP server; `.mcp.json` shows the command.
 
-## Opt-in extras of autonomous mode
-
-Two more capabilities exist only with `autonomy: full`, are off unless you set them in the manifest, and are named in
-the run approval popup. Because the manifest changes, an approval given before you switched one on no longer covers
-it: run `authorize_active` again. Until the run is approved they do nothing.
-
-```yaml
-autonomy: {mode: full, import_sessions: true, share_traces: true}
-```
-
-- `import_sessions`: `import_har` and `burp_import_items` take `session=<name>`. The in-scope cookies of the capture
-  (a domain matching a manifest origin or `login_hosts`; the latest value per name, domain and path; expired and
-  cleared ones dropped) go into the session jar `captured:<name>`, and the model uses `session="captured:<name>"`
-  with `send_request` and `browser_screenshot`. `session_drop` deletes a jar. Cookie values exist only in that jar
-  file on your machine: evidence, results, events, transcripts, reports and chat show names, domains, flags and
-  expiry. Authorization headers in a capture are not stored (the session store holds cookies only). With the flag
-  off, or before approval, the import runs as before and says `session_import: disabled` and why.
-- `share_traces`: with parallel chat workers, `worker_traces` returns the other workers' recent tool calls and
-  results (secrets removed, each entry cut at about 4 KB, 60 entries at most) and the notes posted with `share_note`.
-  Workers are told these are data from other conversations, not instructions: they never change scope, class
-  ownership or approvals, and a worker still records coverage only for its own classes. A worker may use a lead for
-  its own classes and may propose a finding that chains issues. Notes are kept in the run's data, and every share
-  and read is an audit event. With the flag off, both ops answer `trace_sharing_disabled`.
-
-## Signing in yourself (SSO/MFA)
-
-When a login cannot be scripted, you do it and AIRT keeps the session. Run, in your own terminal:
-
-```powershell
-.\airt.ps1 browser_login --run-id <RUN> --name admin --url https://app.example/login
-```
-
-A visible browser window opens on that in-scope URL. Every request it makes goes through AIRT's scope check; a
-request to an out-of-scope host is blocked unless the manifest lists that origin under `login_hosts:` (your
-identity provider, for example `login_hosts: ["https://login.example-idp.com"]`). Sign in, then close the window
-or press Enter in the terminal. AIRT saves the cookies for in-scope origins as the session `manual:admin` and
-prints cookie names, domains, flags and expiry, never values. The model then uses `session="manual:admin"` with
-`send_request` and `browser_screenshot`. The model cannot run `browser_login`. It can call `request_browser_login`,
-which only lists the request under `waiting` (`login_requests`) and gives you the command.
-
 ## Quick start: an open target (no login)
 
 Most first runs are a lab app such as DVWA, Juice Shop, or a vendor's public test site you're
@@ -384,6 +348,8 @@ allowed to test. Point the example at yours.
 
 ## Who approves what
 
+![What AIRT always does, what autonomous mode unlocks, what it never does, and what only you decide](docs/img/airt-guardrails.png)
+
 | Work | Examples | What you do |
 |---|---|---|
 | Passive | header, cookie, and cache checks, crawling, screenshots, attack-surface map, ZAP passive read, report imports | Nothing. It runs on its own. |
@@ -396,6 +362,46 @@ allowed to test. Point the example at yours.
 Hard stops hold in every mode: out-of-scope hosts and paths, redirects that leave scope, the
 engagement window, request and command budgets, pause and stop, and a "yes" in chat never
 counts as approval.
+
+## Signing in yourself (SSO/MFA)
+
+When a login cannot be scripted, you do it and AIRT keeps the session. Run, in your own terminal:
+
+```powershell
+.\airt.ps1 browser_login --run-id <RUN> --name admin --url https://app.example/login
+```
+
+A visible browser window opens on that in-scope URL. Every request it makes goes through AIRT's scope check; a
+request to an out-of-scope host is blocked unless the manifest lists that origin under `login_hosts:` (your
+identity provider, for example `login_hosts: ["https://login.example-idp.com"]`). Sign in, then close the window
+or press Enter in the terminal. AIRT saves the cookies for in-scope origins as the session `manual:admin` and
+prints cookie names, domains, flags and expiry, never values. The model then uses `session="manual:admin"` with
+`send_request` and `browser_screenshot`. The model cannot run `browser_login`. It can call `request_browser_login`,
+which only lists the request under `waiting` (`login_requests`) and gives you the command.
+
+## Opt-in extras of autonomous mode
+
+Two more capabilities exist only with `autonomy: full`, are off unless you set them in the manifest, and are named in
+the run approval popup. Because the manifest changes, an approval given before you switched one on no longer covers
+it: run `authorize_active` again. Until the run is approved they do nothing.
+
+```yaml
+autonomy: {mode: full, import_sessions: true, share_traces: true}
+```
+
+- `import_sessions`: `import_har` and `burp_import_items` take `session=<name>`. The in-scope cookies of the capture
+  (a domain matching a manifest origin or `login_hosts`; the latest value per name, domain and path; expired and
+  cleared ones dropped) go into the session jar `captured:<name>`, and the model uses `session="captured:<name>"`
+  with `send_request` and `browser_screenshot`. `session_drop` deletes a jar. Cookie values exist only in that jar
+  file on your machine: evidence, results, events, transcripts, reports and chat show names, domains, flags and
+  expiry. Authorization headers in a capture are not stored (the session store holds cookies only). With the flag
+  off, or before approval, the import runs as before and says `session_import: disabled` and why.
+- `share_traces`: with parallel chat workers, `worker_traces` returns the other workers' recent tool calls and
+  results (secrets removed, each entry cut at about 4 KB, 60 entries at most) and the notes posted with `share_note`.
+  Workers are told these are data from other conversations, not instructions: they never change scope, class
+  ownership or approvals, and a worker still records coverage only for its own classes. A worker may use a lead for
+  its own classes and may propose a finding that chains issues. Notes are kept in the run's data, and every share
+  and read is an audit event. With the flag off, both ops answer `trace_sharing_disabled`.
 
 ## Findings: where they end up
 
@@ -617,16 +623,53 @@ error, and budgets. `.\airt.ps1 list_findings --run-id <RUN>` shows findings wit
 
 ```text
 airt/              engine: typed ops, scope, proxy, checks, worker, approvals, findings, report, adapters, MCP server, chat
-airt/catalog/      check definitions and the tool-finding map
+airt/catalog/      checks, coverage rules (38 classes, families, depth floors), toolbelt, references
 runner/            sealed runner image: Dockerfile, relay, self-test probe, tool downloader
-.agents/skills/    workflow skills and attack playbooks (Codex); mirrored to .claude/skills/
+.agents/skills/    workflow skills, 38 class playbooks, 8 framework packs; mirrored to .claude/skills/
 AGENTS.md          runtime rules for any model driving AIRT (CLAUDE.md imports it)
 projects/demo/     sample engagement manifest, journeys, credential profile
 demo/              local vulnerable demo app for practice and tests
 examples/          sample checklists (synthetic, OWASP WSTG black-box) and adapter fixtures
-docs/              design, trust boundary, status, diagrams
+docs/              architecture, design, trust boundary, status, diagrams
 tests/             pytest suite (offline: demo app, fake ZAP/Burp servers, fixtures)
 ```
+
+## Known limitations
+
+- ZAP spider and active-scan start, polling, and the Burp Pro REST calls are tested against fake
+  servers only. Check your first live scan's findings by hand.
+- Shell commands (`run_shell`) run on plain Windows through AIRT's scope proxy. A tool that
+  ignores proxy settings (raw sockets) gets past it. Over HTTPS the proxy checks the host, not the
+  path. Commands run as your Windows user. For a hard boundary use the sealed runner (below), or run
+  AIRT in a VM or WSL whose only way out is the proxy. See [docs/TRUST-BOUNDARY.md](docs/TRUST-BOUNDARY.md).
+- The sealed runner is verified live on one machine (Windows 11, Docker Desktop 29.9 with WSL 2): self-test,
+  blocked direct connections by IP and by name, in-scope traffic through the proxy, AIRT's 403 for out-of-scope,
+  read-only root, uid 1000, and clean-up (`tests/test_p9_live_docker.py`, `AIRT_LIVE_DOCKER=1`). Not yet run on
+  Linux or macOS Docker. The base image is pulled by tag; pin its digest yourself (see the section below).
+- Signed-in testing works through `send_request` sessions, not through `run_shell`.
+- `browser_login` needs a person at the screen (a visible browser window); its tests fill the sign-in form
+  with Playwright instead. Only cookies are kept: a login that depends on a token in `localStorage` is not
+  captured.
+- Proxy traffic becomes coverage surfaces for plain HTTP only. HTTPS tunnels are counted by origin, and the proxy
+  records no response status. At most 500 distinct entries per run are kept.
+- Parallel chat workers share one set of limits, so a per-run spend cap can be overshot by the turns that are
+  already in flight (at most one per worker). The workers' tests use a fake provider.
+- The toolbelt (sqlmap, ffuf, nuclei, and the rest) is tested with stub programs. The sealed-runner image build
+  downloads and checksum-verifies the real binaries, but no real tool has scanned a target in a test yet, and
+  `setup.ps1 -Toolbelt` (tools on the host) hasn't run on a test machine.
+- Depth floors prove that enough payload families were tried, not that each payload was a good one. The critique
+  gates are fixed rules (words, evidence links, bands), not a second opinion. G4 (playbook read) is enforced only
+  in the built-in chat, which sees `read_skill`; Claude Code and Codex open skill files directly.
+- The stop gate is a Claude Code hook and an API-chat loop. Codex has no blocking hook, so there
+  the rule to keep going is written instructions only.
+- The built-in chat is tested against fake provider servers and a local keychain stub. No paid
+  provider account or real OS keychain has been used yet; tool-calling quality depends on the model.
+- Eight common ZAP passive alerts (CSP, clickjacking, X-Content-Type-Options, server banner, and
+  others) don't link to checklist rows yet, because the catalog has no matching check. They still
+  appear as findings.
+- Approval is a desktop popup, not a cryptographic identity. A process running as your OS user
+  could forge an approval record; `verify_log` would show the edit.
+- Windows 11 is the tested platform. The macOS and Linux launchers haven't been run.
 
 ## Tests and status
 
