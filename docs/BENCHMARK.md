@@ -37,10 +37,11 @@ every machine except for the time.
 
 | Target | Planted | Found | Missed | False positives | Time | Tokens | Cost |
 |---|---|---|---|---|---|---|---|
-| Infrastructure (5 targets, 9 open services) | 13 | 13 | 0 | 0 | about 3 min | 0 | 0 |
+| Infrastructure (5 targets, 9 open services) | 13 | 13 | 0 | 0 | about 4 min | 0 | 0 |
 
-Eight runs gave the same 13 of 13 with no false positive, each in 186 to 190 seconds on a laptop (Docker Desktop
-on Windows). The last ran on commit `358d243` of the public repository; the hash is stamped into
+Twelve runs gave the same 13 of 13 with no false positive on a laptop (Docker Desktop on Windows). The first
+eight took 186 to 190 seconds; since every finding gets a control request of its own, a run takes 220 to 235
+seconds. The last ran on commit `91e9c8a` of the public repository; the hash is stamped into
 `lab/results/scripted-infra.json`. A result is measured on the commit before the one that records it.
 
 | Planted issue | Class | Found by |
