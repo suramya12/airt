@@ -96,7 +96,7 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 | **Approval popup with powers** | stand-in provider; **awaiting** a person clicking the real popup with the new tick boxes | tests/test_recon_powers.py |
 | **Guard hook** for Claude Code and Codex | live as a process; **awaiting** a refusal watched inside Claude Code; nothing run inside Codex | tests/test_harness_guard.py |
 | **Attack-surface section of the report** | unit; **live against the lab** (both layers, untested assets) | tests/test_report_attack_surface.py, tests/test_lab_live.py |
-| **Lab**: 8 containers, 24 planted issues, presence checks, scorer, `python lab/bench.py` | **live**: 24 of 24 present; scripted run 13 of 13 infrastructure issues, no false positive, three runs | lab/, tests/test_lab.py, docs/BENCHMARK.md |
+| **Lab**: 8 containers, 27 planted issues, presence checks, scorer, `python lab/bench.py` | **live**: 27 of 27 present; scripted run 16 of 16 infrastructure issues, no false positive, two runs | lab/, tests/test_lab.py, docs/BENCHMARK.md |
 | **Model benchmark** (Claude Opus 5.5 and Haiku 5.5, three runs each) and a public suite | **awaiting**: the run path is built (`lab/bench.py --model-up`), no model run made yet | docs/BENCHMARK.md |
 | **CI workflow** | **live** on GitHub (Ubuntu and Windows; Python 3.11 to 3.13) | .github/workflows/ci.yml |
 | **Release and lab workflows** | **awaiting**: never run on GitHub. The release workflow refuses a tag whose commit CI did not pass; the lab workflow runs nightly and on pushes that touch the lab or recon code | .github/workflows/ |

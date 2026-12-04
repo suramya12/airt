@@ -57,7 +57,7 @@ AIRT now tests infrastructure as well as web applications. A manifest without a 
   container with no IPv6 target runs with IPv6 off. See `docs/SCOPE.md`.
 - **A lab and a score.** `lab/` holds three vulnerable web applications and five infrastructure targets with 24
   planted issues, their ground truth and a scorer. `python lab/bench.py` reproduces the published result: the
-  scripted run finds 13 of 13 planted infrastructure issues with no false positive. Model runs are not measured
+  scripted run finds 16 of 16 planted infrastructure issues with no false positive. Model runs are not measured
   yet. See `docs/BENCHMARK.md`.
 - **Releases.** Dependencies, the container base image, the pentest tools and the CI actions are pinned. CI checks
   the pins, audits dependencies and scans for secrets; a `v*` tag builds the kit with checksums and a bill of

@@ -20,9 +20,9 @@
   "coverage": "Checklist rows by outcome; the parts add up to total.",
   "row_counts": "Row counts by state (the same numbers status and export_csv give).",
   "coverage_matrix": "Test cells (surface x parameter x vulnerability class) by status and class, frontier, gaps.",
-  "fixture_warning": "true when any finding or scanner result came from recorded sample data."
+  "fixture_warning": "true when any finding or scanner result came from sample data (fixture mode)."
  },
- "generated_at": "2026-12-04T07:25:23.890Z",
+ "generated_at": "2026-12-04T13:16:48.667Z",
  "header": {
   "engagement": "lab-infra",
   "authorization_ref": "AIRT-LAB-INFRA (self-owned lab, lab/docker-compose.yml)",
@@ -42,16 +42,16 @@
    "start": "2026-01-01T00:00:00+00:00",
    "end": "2035-12-31T23:59:59+00:00"
   },
-  "run_id": "RUN-20261204-072131-5d27",
+  "run_id": "RUN-20261204-131249-e99f",
   "airt_version": "2.1.0",
   "run_status": "created",
-  "started_at": "2026-12-04T07:21:31.754Z",
+  "started_at": "2026-12-04T13:12:49.724Z",
   "ended_at": null,
   "worker_ended_at": null,
-  "last_activity": "2026-12-04T07:25:23.594Z",
+  "last_activity": "2026-12-04T13:16:48.236Z",
   "build_seen": "not observed",
   "account": "none (open target)",
-  "scope_digest": "1ba054ad5a09cb760171c3b55825d1541cb382b96ab9e69c7452b8e80c08af42",
+  "scope_digest": "41d1babacdedd64ab1d3cfdad8dde15f6ae07c122dd292d7594d9b47a6551270",
   "checklist": {
    "name": "checklist-synthetic.csv",
    "sha256": "491244fc0c13639ff048ae3e2e4a8210adb43d5d20908aed7477a6ab6683bf18"
@@ -86,16 +86,16 @@
   "annotated": 0
  },
  "coverage_matrix": {
-  "run_id": "RUN-20261204-072131-5d27",
+  "run_id": "RUN-20261204-131249-e99f",
   "lenses_open": [],
   "lenses_open_total": 0,
   "lens_groups": [],
   "run_status": "created",
   "complete": false,
   "incomplete_because": [
-   "114 open test cells",
-   "14 findings missing report fields or screenshots",
-   "14 findings fail reviewer checks (critique_findings)"
+   "113 open test cells",
+   "17 findings missing report fields or screenshots",
+   "17 findings fail reviewer checks (critique_findings)"
   ],
   "hard_stop": null,
   "warnings": [],
@@ -110,9 +110,9 @@
   "cells": {
    "total": 124,
    "by_status": {
-    "open": 114,
+    "open": 113,
     "tested_clean": 0,
-    "vulnerable": 10,
+    "vulnerable": 11,
     "not_applicable": 0,
     "blocked": 0
    },
@@ -151,8 +151,8 @@
      "open": 5
     },
     "known_vulnerable_version": {
-     "open": 8,
-     "vulnerable": 1
+     "open": 7,
+     "vulnerable": 2
     },
     "origin_exposure": {
      "open": 17
@@ -174,7 +174,7 @@
      "open": 1
     }
    },
-   "family_attempts": 164,
+   "family_attempts": 172,
    "auto_not_applicable": 0
   },
   "frontier": {
@@ -195,7 +195,7 @@
   },
   "findings_missing_report_fields": [
    {
-    "finding_id": "F-5b6fa49566",
+    "finding_id": "F-b5f07a3ed2",
     "title": "The name server hands the whole lab.test zone to anyone (zone transfer)",
     "missing": [
      "observation",
@@ -207,7 +207,7 @@
     ]
    },
    {
-    "finding_id": "F-f5c01a1a31",
+    "finding_id": "F-aa897802d8",
     "title": "lab.test takes mail and publishes no SPF and no DMARC record, so its mail can be spoofed",
     "missing": [
      "observation",
@@ -219,7 +219,7 @@
     ]
    },
    {
-    "finding_id": "F-450d7781c5",
+    "finding_id": "F-4e5998cda2",
     "title": "status.lab.test is a dangling name: it points at a hosting name nobody has claimed",
     "missing": [
      "observation",
@@ -231,7 +231,7 @@
     ]
    },
    {
-    "finding_id": "F-00fab703d0",
+    "finding_id": "F-ee7330074e",
     "title": "The edge accepts TLS 1.0 and 1.1 and weak ciphers with a 1024-bit self-signed certificate",
     "missing": [
      "observation",
@@ -243,7 +243,7 @@
     ]
    },
    {
-    "finding_id": "F-d800b89d04",
+    "finding_id": "F-e93672531f",
     "title": "nginx 1.18.0 on the edge is in the range of CVE-2021-23017",
     "missing": [
      "observation",
@@ -255,7 +255,43 @@
     ]
    },
    {
-    "finding_id": "F-4e7a6b17f3",
+    "finding_id": "F-9c8a7f372d",
+    "title": "A Joomla 3.6.0 manifest left on the edge site is in the range of CVE-2016-8870",
+    "missing": [
+     "observation",
+     "impact",
+     "scenario",
+     "remediation",
+     "references",
+     "screenshots"
+    ]
+   },
+   {
+    "finding_id": "F-77fe0ac087",
+    "title": "The Meta Box plugin 4.16.1 left on the edge site is in the range of CVE-2019-14793",
+    "missing": [
+     "observation",
+     "impact",
+     "scenario",
+     "remediation",
+     "references",
+     "screenshots"
+    ]
+   },
+   {
+    "finding_id": "F-4a05f856e7",
+    "title": "The Newspaper theme 6.7 left on the edge site is in the range of CVE-2016-10972",
+    "missing": [
+     "observation",
+     "impact",
+     "scenario",
+     "remediation",
+     "references",
+     "screenshots"
+    ]
+   },
+   {
+    "finding_id": "F-418059690c",
     "title": "Redis on the cache host answers anyone on the network without a password",
     "missing": [
      "observation",
@@ -267,7 +303,7 @@
     ]
    },
    {
-    "finding_id": "F-fa5f3fc518",
+    "finding_id": "F-ceeb1c9208",
     "title": "The device console accepts the vendor's default sign-in",
     "missing": [
      "observation",
@@ -279,7 +315,7 @@
     ]
    },
    {
-    "finding_id": "F-0464ad551a",
+    "finding_id": "F-bf610a0abe",
     "title": "A database backup (backup.sql) and .git metadata can be downloaded from the portal",
     "missing": [
      "observation",
@@ -291,7 +327,7 @@
     ]
    },
    {
-    "finding_id": "F-db603ce41a",
+    "finding_id": "F-c63fae9ae2",
     "title": "A staging site answers on the edge under a name that no DNS record lists",
     "missing": [
      "observation",
@@ -303,7 +339,7 @@
     ]
    },
    {
-    "finding_id": "F-d5b92f14ea",
+    "finding_id": "F-739036ac9e",
     "title": "The staging site serves its environment file (.env)",
     "missing": [
      "observation",
@@ -315,7 +351,7 @@
     ]
    },
    {
-    "finding_id": "F-82bf2f54e5",
+    "finding_id": "F-f38e480843",
     "title": "The portal server answers for www.lab.test directly, so the edge can be bypassed",
     "missing": [
      "observation",
@@ -327,7 +363,7 @@
     ]
    },
    {
-    "finding_id": "F-169600b6f9",
+    "finding_id": "F-5ba585a890",
     "title": "An FTP service is open on the files host",
     "missing": [
      "observation",
@@ -339,7 +375,7 @@
     ]
    },
    {
-    "finding_id": "F-2375499daa",
+    "finding_id": "F-f41807d5a0",
     "title": "The edge sends no HSTS header on its TLS site",
     "missing": [
      "observation",
@@ -351,7 +387,7 @@
     ]
    },
    {
-    "finding_id": "F-d40c1b4e05",
+    "finding_id": "F-70f2951f37",
     "title": "SQL injection in the staff directory",
     "missing": [
      "observation",
@@ -366,49 +402,64 @@
   "findings_unvalidated": [],
   "findings_with_open_class_cells": [
    {
-    "finding_id": "F-5b6fa49566",
+    "finding_id": "F-b5f07a3ed2",
     "vuln_class": "dns_misconfiguration",
     "open_cells": 16
    },
    {
-    "finding_id": "F-f5c01a1a31",
+    "finding_id": "F-aa897802d8",
     "vuln_class": "dns_misconfiguration",
     "open_cells": 16
    },
    {
-    "finding_id": "F-450d7781c5",
+    "finding_id": "F-4e5998cda2",
     "vuln_class": "subdomain_takeover",
     "open_cells": 16
    },
    {
-    "finding_id": "F-d800b89d04",
+    "finding_id": "F-e93672531f",
     "vuln_class": "known_vulnerable_version",
-    "open_cells": 8
+    "open_cells": 7
    },
    {
-    "finding_id": "F-0464ad551a",
+    "finding_id": "F-9c8a7f372d",
+    "vuln_class": "known_vulnerable_version",
+    "open_cells": 7
+   },
+   {
+    "finding_id": "F-77fe0ac087",
+    "vuln_class": "known_vulnerable_version",
+    "open_cells": 7
+   },
+   {
+    "finding_id": "F-4a05f856e7",
+    "vuln_class": "known_vulnerable_version",
+    "open_cells": 7
+   },
+   {
+    "finding_id": "F-bf610a0abe",
     "vuln_class": "exposed_files",
     "open_cells": 4
    },
    {
-    "finding_id": "F-d5b92f14ea",
+    "finding_id": "F-739036ac9e",
     "vuln_class": "exposed_files",
     "open_cells": 4
    },
    {
-    "finding_id": "F-2375499daa",
+    "finding_id": "F-f41807d5a0",
     "vuln_class": "hardening",
     "open_cells": 5
    },
    {
-    "finding_id": "F-d40c1b4e05",
+    "finding_id": "F-70f2951f37",
     "vuln_class": "sqli",
     "open_cells": 1
    }
   ],
   "findings_failing_checks": [
    {
-    "finding_id": "F-5b6fa49566",
+    "finding_id": "F-b5f07a3ed2",
     "title": "The name server hands the whole lab.test zone to anyone (zone transfer)",
     "fails": [
      {
@@ -422,7 +473,7 @@
     ]
    },
    {
-    "finding_id": "F-f5c01a1a31",
+    "finding_id": "F-aa897802d8",
     "title": "lab.test takes mail and publishes no SPF and no DMARC record, so its mail can be spoofed",
     "fails": [
      {
@@ -436,7 +487,7 @@
     ]
    },
    {
-    "finding_id": "F-450d7781c5",
+    "finding_id": "F-4e5998cda2",
     "title": "status.lab.test is a dangling name: it points at a hosting name nobody has claimed",
     "fails": [
      {
@@ -450,7 +501,7 @@
     ]
    },
    {
-    "finding_id": "F-00fab703d0",
+    "finding_id": "F-ee7330074e",
     "title": "The edge accepts TLS 1.0 and 1.1 and weak ciphers with a 1024-bit self-signed certificate",
     "fails": [
      {
@@ -460,12 +511,12 @@
     ]
    },
    {
-    "finding_id": "F-d800b89d04",
+    "finding_id": "F-e93672531f",
     "title": "nginx 1.18.0 on the edge is in the range of CVE-2021-23017",
     "fails": [
      {
       "gate": "G6",
-      "reason": "one affected URL while 8 known_vulnerable_version cell(s) are untested: apply the sweep rule and test the class on every other surface"
+      "reason": "one affected URL while 7 known_vulnerable_version cell(s) are untested: apply the sweep rule and test the class on every other surface"
      },
      {
       "gate": "G9",
@@ -474,7 +525,49 @@
     ]
    },
    {
-    "finding_id": "F-4e7a6b17f3",
+    "finding_id": "F-9c8a7f372d",
+    "title": "A Joomla 3.6.0 manifest left on the edge site is in the range of CVE-2016-8870",
+    "fails": [
+     {
+      "gate": "G6",
+      "reason": "one affected URL while 7 known_vulnerable_version cell(s) are untested: apply the sweep rule and test the class on every other surface"
+     },
+     {
+      "gate": "G9",
+      "reason": "missing report fields or figures: ['observation', 'impact', 'scenario', 'remediation', 'references', 'screenshots']"
+     }
+    ]
+   },
+   {
+    "finding_id": "F-77fe0ac087",
+    "title": "The Meta Box plugin 4.16.1 left on the edge site is in the range of CVE-2019-14793",
+    "fails": [
+     {
+      "gate": "G6",
+      "reason": "one affected URL while 7 known_vulnerable_version cell(s) are untested: apply the sweep rule and test the class on every other surface"
+     },
+     {
+      "gate": "G9",
+      "reason": "missing report fields or figures: ['observation', 'impact', 'scenario', 'remediation', 'references', 'screenshots']"
+     }
+    ]
+   },
+   {
+    "finding_id": "F-4a05f856e7",
+    "title": "The Newspaper theme 6.7 left on the edge site is in the range of CVE-2016-10972",
+    "fails": [
+     {
+      "gate": "G6",
+      "reason": "one affected URL while 7 known_vulnerable_version cell(s) are untested: apply the sweep rule and test the class on every other surface"
+     },
+     {
+      "gate": "G9",
+      "reason": "missing report fields or figures: ['observation', 'impact', 'scenario', 'remediation', 'references', 'screenshots']"
+     }
+    ]
+   },
+   {
+    "finding_id": "F-418059690c",
     "title": "Redis on the cache host answers anyone on the network without a password",
     "fails": [
      {
@@ -484,7 +577,7 @@
     ]
    },
    {
-    "finding_id": "F-fa5f3fc518",
+    "finding_id": "F-ceeb1c9208",
     "title": "The device console accepts the vendor's default sign-in",
     "fails": [
      {
@@ -494,7 +587,7 @@
     ]
    },
    {
-    "finding_id": "F-0464ad551a",
+    "finding_id": "F-bf610a0abe",
     "title": "A database backup (backup.sql) and .git metadata can be downloaded from the portal",
     "fails": [
      {
@@ -508,7 +601,7 @@
     ]
    },
    {
-    "finding_id": "F-db603ce41a",
+    "finding_id": "F-c63fae9ae2",
     "title": "A staging site answers on the edge under a name that no DNS record lists",
     "fails": [
      {
@@ -518,7 +611,7 @@
     ]
    },
    {
-    "finding_id": "F-d5b92f14ea",
+    "finding_id": "F-739036ac9e",
     "title": "The staging site serves its environment file (.env)",
     "fails": [
      {
@@ -532,7 +625,7 @@
     ]
    },
    {
-    "finding_id": "F-82bf2f54e5",
+    "finding_id": "F-f38e480843",
     "title": "The portal server answers for www.lab.test directly, so the edge can be bypassed",
     "fails": [
      {
@@ -542,7 +635,7 @@
     ]
    },
    {
-    "finding_id": "F-169600b6f9",
+    "finding_id": "F-5ba585a890",
     "title": "An FTP service is open on the files host",
     "fails": [
      {
@@ -552,7 +645,7 @@
     ]
    },
    {
-    "finding_id": "F-2375499daa",
+    "finding_id": "F-f41807d5a0",
     "title": "The edge sends no HSTS header on its TLS site",
     "fails": [
      {
@@ -566,7 +659,7 @@
     ]
    },
    {
-    "finding_id": "F-d40c1b4e05",
+    "finding_id": "F-70f2951f37",
     "title": "SQL injection in the staff directory",
     "fails": [
      {
@@ -590,7 +683,7 @@
   },
   "next": [
    {
-    "surface_id": "S-0f5e127b",
+    "surface_id": "S-8b7c47d9",
     "method": "HOST",
     "path_template": "host:lab.test",
     "example_url": "host://lab.test",
@@ -644,10 +737,10 @@
     ]
    },
    {
-    "surface_id": "S-36cf68c1",
+    "surface_id": "S-a8d1d92d",
     "method": "HOST",
-    "path_template": "host:cache.lab.test",
-    "example_url": "host://cache.lab.test",
+    "path_template": "host:admin.lab.test",
+    "example_url": "host://admin.lab.test",
     "cells": [
      {
       "param": "*",
@@ -729,10 +822,10 @@
     ]
    },
    {
-    "surface_id": "S-7acbceea",
+    "surface_id": "S-453fe40c",
     "method": "HOST",
-    "path_template": "host:files.lab.test",
-    "example_url": "host://files.lab.test",
+    "path_template": "host:notes.lab.test",
+    "example_url": "host://notes.lab.test",
     "cells": [
      {
       "param": "*",
@@ -770,7 +863,7 @@
   ],
   "hints_open": [
    {
-    "hint_id": "HN-fe149989",
+    "hint_id": "HN-270ba65d",
     "id": "H-sweep",
     "say": "You found this weakness here. Pages and parameters built the same way often share it: test the same class on sibling parameters and similar pages, and add each hit as an affected URL of the same finding.",
     "consider": [
@@ -781,7 +874,7 @@
     "status": "open"
    },
    {
-    "hint_id": "HN-c934262b",
+    "hint_id": "HN-fd7ea77c",
     "id": "H-transport",
     "say": "Look at transport once per origin: certificate validity and expiry, protocol and cipher strength, HSTS, plain HTTP still answering, and mixed content on signed-in pages.",
     "consider": [
@@ -794,7 +887,7 @@
     "status": "open"
    },
    {
-    "hint_id": "HN-51b94467",
+    "hint_id": "HN-fa334b56",
     "id": "H-error",
     "say": "The error reveals internals. Which input caused it, what does it reveal (database, framework, file paths, versions), and does the same input reach a query, a file or a command?",
     "consider": [
@@ -854,7 +947,8 @@
     "tls_audit",
     "web_probe",
     "content_discovery",
-    "default_credentials"
+    "default_credentials",
+    "template_scan"
    ],
    "granted": [
     "dns",
@@ -862,7 +956,8 @@
     "tls_audit",
     "web_probe",
     "content_discovery",
-    "default_credentials"
+    "default_credentials",
+    "template_scan"
    ],
    "not_granted": []
   },
@@ -890,9 +985,9 @@
     ],
     "source": "dns",
     "evidence": [
-     "EV-5d66b1879d86",
-     "EV-d6fc0efbe7a3",
-     "EV-426c4cb56803"
+     "EV-feedb32856b4",
+     "EV-882d2ba443a9",
+     "EV-8aed5b8122df"
     ]
    },
    {
@@ -903,9 +998,9 @@
     "ports": [],
     "source": "dns",
     "evidence": [
-     "EV-5d66b1879d86",
-     "EV-426c4cb56803",
-     "EV-0fb40346feef"
+     "EV-feedb32856b4",
+     "EV-8aed5b8122df",
+     "EV-a161d53548f0"
     ]
    },
    {
@@ -920,9 +1015,9 @@
     ],
     "source": "dns",
     "evidence": [
-     "EV-5d66b1879d86",
-     "EV-426c4cb56803",
-     "EV-0fb40346feef"
+     "EV-feedb32856b4",
+     "EV-8aed5b8122df",
+     "EV-a161d53548f0"
     ]
    },
    {
@@ -937,9 +1032,9 @@
     ],
     "source": "dns",
     "evidence": [
-     "EV-5d66b1879d86",
-     "EV-426c4cb56803",
-     "EV-0fb40346feef"
+     "EV-feedb32856b4",
+     "EV-8aed5b8122df",
+     "EV-a161d53548f0"
     ]
    },
    {
@@ -955,9 +1050,9 @@
     ],
     "source": "dns",
     "evidence": [
-     "EV-5d66b1879d86",
-     "EV-426c4cb56803",
-     "EV-0fb40346feef"
+     "EV-feedb32856b4",
+     "EV-8aed5b8122df",
+     "EV-a161d53548f0"
     ]
    },
    {
@@ -973,9 +1068,9 @@
     ],
     "source": "dns",
     "evidence": [
-     "EV-5d66b1879d86",
-     "EV-426c4cb56803",
-     "EV-0fb40346feef"
+     "EV-feedb32856b4",
+     "EV-8aed5b8122df",
+     "EV-a161d53548f0"
     ]
    },
    {
@@ -990,9 +1085,9 @@
     ],
     "source": "dns",
     "evidence": [
-     "EV-5d66b1879d86",
-     "EV-426c4cb56803",
-     "EV-0fb40346feef"
+     "EV-feedb32856b4",
+     "EV-8aed5b8122df",
+     "EV-a161d53548f0"
     ]
    },
    {
@@ -1007,9 +1102,9 @@
     ],
     "source": "dns",
     "evidence": [
-     "EV-5d66b1879d86",
-     "EV-426c4cb56803",
-     "EV-0fb40346feef"
+     "EV-feedb32856b4",
+     "EV-8aed5b8122df",
+     "EV-a161d53548f0"
     ]
    },
    {
@@ -1024,9 +1119,9 @@
     ],
     "source": "dns",
     "evidence": [
-     "EV-5d66b1879d86",
-     "EV-df9f1955f5be",
-     "EV-426c4cb56803"
+     "EV-feedb32856b4",
+     "EV-3151e582b039",
+     "EV-8aed5b8122df"
     ]
    },
    {
@@ -1041,9 +1136,9 @@
     ],
     "source": "dns",
     "evidence": [
-     "EV-5d66b1879d86",
-     "EV-426c4cb56803",
-     "EV-0fb40346feef"
+     "EV-feedb32856b4",
+     "EV-8aed5b8122df",
+     "EV-a161d53548f0"
     ]
    },
    {
@@ -1054,9 +1149,9 @@
     "ports": [],
     "source": "certificate",
     "evidence": [
-     "EV-bfde59522b72",
-     "EV-f782b2882a29",
-     "EV-37ff7c39c58c"
+     "EV-4c4e9be46e73",
+     "EV-c188bb5e91a7",
+     "EV-5a8560f04c39"
     ]
    },
    {
@@ -1067,9 +1162,9 @@
     "ports": [],
     "source": "dns",
     "evidence": [
-     "EV-5d66b1879d86",
-     "EV-426c4cb56803",
-     "EV-0fb40346feef"
+     "EV-feedb32856b4",
+     "EV-5544295e521c",
+     "EV-8aed5b8122df"
     ]
    },
    {
@@ -1085,9 +1180,9 @@
     ],
     "source": "dns",
     "evidence": [
-     "EV-5d66b1879d86",
-     "EV-426c4cb56803",
-     "EV-0fb40346feef"
+     "EV-feedb32856b4",
+     "EV-8aed5b8122df",
+     "EV-a161d53548f0"
     ]
    },
    {
@@ -1100,7 +1195,7 @@
     "ports": [],
     "source": "scan_ports",
     "evidence": [
-     "EV-cf1cf9a4b712"
+     "EV-63cd3b395bff"
     ]
    },
    {
@@ -1113,7 +1208,7 @@
     "ports": [],
     "source": "scan_ports",
     "evidence": [
-     "EV-cf1cf9a4b712"
+     "EV-63cd3b395bff"
     ]
    },
    {
@@ -1126,7 +1221,7 @@
     "ports": [],
     "source": "scan_ports",
     "evidence": [
-     "EV-cf1cf9a4b712"
+     "EV-63cd3b395bff"
     ]
    },
    {
@@ -1139,7 +1234,7 @@
     "ports": [],
     "source": "scan_ports",
     "evidence": [
-     "EV-cf1cf9a4b712"
+     "EV-63cd3b395bff"
     ]
    },
    {
@@ -1152,7 +1247,7 @@
     "ports": [],
     "source": "scan_ports",
     "evidence": [
-     "EV-cf1cf9a4b712"
+     "EV-63cd3b395bff"
     ]
    },
    {
@@ -1165,7 +1260,7 @@
     "ports": [],
     "source": "scan_ports",
     "evidence": [
-     "EV-cf1cf9a4b712"
+     "EV-63cd3b395bff"
     ]
    },
    {
@@ -1178,7 +1273,7 @@
     "ports": [],
     "source": "scan_ports",
     "evidence": [
-     "EV-cf1cf9a4b712"
+     "EV-63cd3b395bff"
     ]
    },
    {
@@ -1191,7 +1286,7 @@
     "ports": [],
     "source": "scan_ports",
     "evidence": [
-     "EV-cf1cf9a4b712"
+     "EV-63cd3b395bff"
     ]
    },
    {
@@ -1204,7 +1299,7 @@
     "ports": [],
     "source": "scan_ports",
     "evidence": [
-     "EV-cf1cf9a4b712"
+     "EV-63cd3b395bff"
     ]
    },
    {
@@ -1217,7 +1312,7 @@
     "ports": [],
     "source": "scan_ports",
     "evidence": [
-     "EV-cf1cf9a4b712"
+     "EV-63cd3b395bff"
     ]
    },
    {
@@ -1230,7 +1325,7 @@
     "ports": [],
     "source": "scan_ports",
     "evidence": [
-     "EV-cf1cf9a4b712"
+     "EV-63cd3b395bff"
     ]
    },
    {
@@ -1243,7 +1338,7 @@
     "ports": [],
     "source": "scan_ports",
     "evidence": [
-     "EV-cf1cf9a4b712"
+     "EV-63cd3b395bff"
     ]
    },
    {
@@ -1256,7 +1351,7 @@
     "ports": [],
     "source": "scan_ports",
     "evidence": [
-     "EV-cf1cf9a4b712"
+     "EV-63cd3b395bff"
     ]
    },
    {
@@ -1269,7 +1364,7 @@
     "ports": [],
     "source": "scan_ports",
     "evidence": [
-     "EV-cf1cf9a4b712"
+     "EV-63cd3b395bff"
     ]
    },
    {
@@ -1282,7 +1377,7 @@
     "ports": [],
     "source": "scan_ports",
     "evidence": [
-     "EV-cf1cf9a4b712"
+     "EV-63cd3b395bff"
     ]
    },
    {
@@ -1295,7 +1390,7 @@
     "ports": [],
     "source": "scan_ports",
     "evidence": [
-     "EV-cf1cf9a4b712"
+     "EV-63cd3b395bff"
     ]
    },
    {
@@ -1308,7 +1403,7 @@
     "ports": [],
     "source": "scan_ports",
     "evidence": [
-     "EV-cf1cf9a4b712"
+     "EV-63cd3b395bff"
     ]
    },
    {
@@ -1321,7 +1416,7 @@
     "ports": [],
     "source": "scan_ports",
     "evidence": [
-     "EV-cf1cf9a4b712"
+     "EV-63cd3b395bff"
     ]
    },
    {
@@ -1334,7 +1429,7 @@
     "ports": [],
     "source": "scan_ports",
     "evidence": [
-     "EV-cf1cf9a4b712"
+     "EV-63cd3b395bff"
     ]
    },
    {
@@ -1347,7 +1442,7 @@
     "ports": [],
     "source": "scan_ports",
     "evidence": [
-     "EV-cf1cf9a4b712"
+     "EV-63cd3b395bff"
     ]
    },
    {
@@ -1360,7 +1455,7 @@
     "ports": [],
     "source": "scan_ports",
     "evidence": [
-     "EV-cf1cf9a4b712"
+     "EV-63cd3b395bff"
     ]
    }
   ],
@@ -1450,9 +1545,9 @@
     "state": "needs_approval",
     "source": "probe_web",
     "evidence": [
-     "EV-f782b2882a29",
-     "EV-8158ce805bc6",
-     "EV-ed48755cb1e6"
+     "EV-c188bb5e91a7",
+     "EV-6901abd1dae1",
+     "EV-d43857c48177"
     ],
     "services": [
      "svc:10.77.0.10:80"
@@ -1473,7 +1568,7 @@
     "state": "needs_approval",
     "source": "probe_web",
     "evidence": [
-     "EV-4c8ee50c6bdf"
+     "EV-cd705ef654a5"
     ],
     "services": [
      "svc:10.77.0.11:8000"
@@ -1494,7 +1589,7 @@
     "state": "needs_approval",
     "source": "probe_web",
     "evidence": [
-     "EV-9e414ecc7865"
+     "EV-44bf4f6d9ac6"
     ],
     "services": [
      "svc:10.77.0.12:3000"
@@ -1514,8 +1609,8 @@
     "state": "needs_approval",
     "source": "probe_web",
     "evidence": [
-     "EV-d8d5a32ec210",
-     "EV-fe63cf88c6a5"
+     "EV-c62523c3e41a",
+     "EV-a231abe1ba2e"
     ],
     "services": [
      "svc:10.77.0.13:80"
@@ -1536,7 +1631,7 @@
     "state": "needs_approval",
     "source": "probe_web",
     "evidence": [
-     "EV-e8fadfad9f31"
+     "EV-d025cd5d5394"
     ],
     "services": [
      "svc:10.77.0.20:8080"
@@ -1556,9 +1651,9 @@
     "state": "needs_approval",
     "source": "probe_web",
     "evidence": [
-     "EV-f782b2882a29",
-     "EV-8158ce805bc6",
-     "EV-ed48755cb1e6"
+     "EV-c188bb5e91a7",
+     "EV-6901abd1dae1",
+     "EV-d43857c48177"
     ],
     "services": [
      "svc:10.77.0.10:443"
@@ -1592,9 +1687,9 @@
     "addresses": [],
     "source": "dns",
     "evidence": [
-     "EV-5d66b1879d86",
-     "EV-426c4cb56803",
-     "EV-0fb40346feef"
+     "EV-feedb32856b4",
+     "EV-8aed5b8122df",
+     "EV-a161d53548f0"
     ],
     "why": "host airt-lab-unclaimed.github.io is not listed in the scope; it needs the analyst's approval first"
    }
@@ -1604,8 +1699,8 @@
   "recon_open": [],
   "cells": {
    "total": 116,
-   "closed": 10,
-   "open": 106,
+   "closed": 11,
+   "open": 105,
    "by_class": {
     "cloud_storage_exposure": {
      "open": 17
@@ -1636,8 +1731,8 @@
      "open": 5
     },
     "known_vulnerable_version": {
-     "vulnerable": 1,
-     "open": 8
+     "vulnerable": 2,
+     "open": 7
     },
     "tls_weakness": {
      "vulnerable": 1
@@ -2090,11 +2185,6 @@
     "why": "the checks ran, and the cell was never closed with a result"
    },
    {
-    "asset": "svc:10.77.0.10:80",
-    "vuln_class": "known_vulnerable_version",
-    "why": "the checks ran, and the cell was never closed with a result"
-   },
-   {
     "asset": "svc:10.77.0.11:8000",
     "vuln_class": "exposed_admin",
     "why": "1 of 2 required check families ran; not run: port_state, service_identification, management_paths"
@@ -2191,7 +2281,7 @@
  "model_verdicts": [],
  "findings": [
   {
-   "finding_id": "F-67894bb058",
+   "finding_id": "F-4411038d2b",
    "source": "model",
    "source_kind": "model",
    "review_status": "model_false_positive",
@@ -2207,12 +2297,12 @@
    "url": "",
    "param": "",
    "evidence_ids": [
-    "EV-ccd2ad00bb87"
+    "EV-9326ea983082"
    ],
    "validation_evidence": [
     {
-     "id": "EV-b61372831254",
-     "path": "evidence/EV-b61372831254.json"
+     "id": "EV-e9d31c12a35e",
+     "path": "evidence/EV-e9d31c12a35e.json"
     }
    ],
    "duplicate_of": null,
@@ -2240,8 +2330,8 @@
    "reproduction": "",
    "evidence": [
     {
-     "id": "EV-ccd2ad00bb87",
-     "path": "evidence/EV-ccd2ad00bb87.json"
+     "id": "EV-9326ea983082",
+     "path": "evidence/EV-9326ea983082.json"
     }
    ],
    "integrity_warnings": [],
@@ -2254,7 +2344,7 @@
    "cvss_score": null,
    "cvss_version": null,
    "cvss_severity": null,
-   "created_at": "2026-12-04T07:24:27.758Z",
+   "created_at": "2026-12-04T13:15:47.828Z",
    "chain_from": [],
    "chain_to": [],
    "layer": "infrastructure",
@@ -2263,7 +2353,7 @@
    ]
   },
   {
-   "finding_id": "F-5b6fa49566",
+   "finding_id": "F-b5f07a3ed2",
    "source": "model",
    "source_kind": "model",
    "review_status": "validated",
@@ -2279,16 +2369,16 @@
    "url": "",
    "param": "",
    "evidence_ids": [
-    "EV-5d66b1879d86"
+    "EV-feedb32856b4"
    ],
    "validation_evidence": [
     {
-     "id": "EV-426c4cb56803",
-     "path": "evidence/EV-426c4cb56803.json"
+     "id": "EV-8aed5b8122df",
+     "path": "evidence/EV-8aed5b8122df.json"
     },
     {
-     "id": "EV-50c9f53d47f3",
-     "path": "evidence/EV-50c9f53d47f3.json"
+     "id": "EV-dbd896c93b0f",
+     "path": "evidence/EV-dbd896c93b0f.json"
     }
    ],
    "duplicate_of": null,
@@ -2321,8 +2411,8 @@
    "reproduction": "",
    "evidence": [
     {
-     "id": "EV-5d66b1879d86",
-     "path": "evidence/EV-5d66b1879d86.json"
+     "id": "EV-feedb32856b4",
+     "path": "evidence/EV-feedb32856b4.json"
     }
    ],
    "integrity_warnings": [],
@@ -2331,13 +2421,13 @@
    "remediation_status": null,
    "instances": [
     {
-     "instance_id": "I-530723988a",
+     "instance_id": "I-04bd89fc09",
      "method": "RECON",
      "url": "host:lab.test",
      "param": "",
      "status": "proposed",
      "evidence_ids": [
-      "EV-5d66b1879d86"
+      "EV-feedb32856b4"
      ],
      "endpoint": "host:lab.test",
      "validated": false
@@ -2403,7 +2493,7 @@
    "cvss_score": null,
    "cvss_version": null,
    "cvss_severity": null,
-   "created_at": "2026-12-04T07:24:34.772Z",
+   "created_at": "2026-12-04T13:15:54.751Z",
    "chain_from": [],
    "chain_to": [],
    "layer": "infrastructure",
@@ -2412,7 +2502,7 @@
    ]
   },
   {
-   "finding_id": "F-f5c01a1a31",
+   "finding_id": "F-aa897802d8",
    "source": "model",
    "source_kind": "model",
    "review_status": "validated",
@@ -2428,16 +2518,16 @@
    "url": "",
    "param": "",
    "evidence_ids": [
-    "EV-5d66b1879d86"
+    "EV-feedb32856b4"
    ],
    "validation_evidence": [
     {
-     "id": "EV-0fb40346feef",
-     "path": "evidence/EV-0fb40346feef.json"
+     "id": "EV-a161d53548f0",
+     "path": "evidence/EV-a161d53548f0.json"
     },
     {
-     "id": "EV-a1783e20b45a",
-     "path": "evidence/EV-a1783e20b45a.json"
+     "id": "EV-7a8497813a20",
+     "path": "evidence/EV-7a8497813a20.json"
     }
    ],
    "duplicate_of": null,
@@ -2470,8 +2560,8 @@
    "reproduction": "",
    "evidence": [
     {
-     "id": "EV-5d66b1879d86",
-     "path": "evidence/EV-5d66b1879d86.json"
+     "id": "EV-feedb32856b4",
+     "path": "evidence/EV-feedb32856b4.json"
     }
    ],
    "integrity_warnings": [],
@@ -2539,7 +2629,7 @@
    "cvss_score": null,
    "cvss_version": null,
    "cvss_severity": null,
-   "created_at": "2026-12-04T07:24:38.127Z",
+   "created_at": "2026-12-04T13:15:57.693Z",
    "chain_from": [],
    "chain_to": [],
    "layer": "infrastructure",
@@ -2548,7 +2638,7 @@
    ]
   },
   {
-   "finding_id": "F-450d7781c5",
+   "finding_id": "F-4e5998cda2",
    "source": "model",
    "source_kind": "model",
    "review_status": "validated",
@@ -2564,16 +2654,16 @@
    "url": "",
    "param": "",
    "evidence_ids": [
-    "EV-5d66b1879d86"
+    "EV-feedb32856b4"
    ],
    "validation_evidence": [
     {
-     "id": "EV-46ae7b020d66",
-     "path": "evidence/EV-46ae7b020d66.json"
+     "id": "EV-0c5d165c36c7",
+     "path": "evidence/EV-0c5d165c36c7.json"
     },
     {
-     "id": "EV-d600718f7144",
-     "path": "evidence/EV-d600718f7144.json"
+     "id": "EV-6815fc8ec511",
+     "path": "evidence/EV-6815fc8ec511.json"
     }
    ],
    "duplicate_of": null,
@@ -2606,8 +2696,8 @@
    "reproduction": "",
    "evidence": [
     {
-     "id": "EV-5d66b1879d86",
-     "path": "evidence/EV-5d66b1879d86.json"
+     "id": "EV-feedb32856b4",
+     "path": "evidence/EV-feedb32856b4.json"
     }
    ],
    "integrity_warnings": [],
@@ -2616,13 +2706,13 @@
    "remediation_status": null,
    "instances": [
     {
-     "instance_id": "I-e80ceafca4",
+     "instance_id": "I-eb1caf0a43",
      "method": "RECON",
      "url": "host:lab.test",
      "param": "",
      "status": "proposed",
      "evidence_ids": [
-      "EV-5d66b1879d86"
+      "EV-feedb32856b4"
      ],
      "endpoint": "host:lab.test",
      "validated": false
@@ -2688,7 +2778,7 @@
    "cvss_score": null,
    "cvss_version": null,
    "cvss_severity": null,
-   "created_at": "2026-12-04T07:24:41.315Z",
+   "created_at": "2026-12-04T13:16:00.538Z",
    "chain_from": [],
    "chain_to": [],
    "layer": "infrastructure",
@@ -2697,7 +2787,7 @@
    ]
   },
   {
-   "finding_id": "F-00fab703d0",
+   "finding_id": "F-ee7330074e",
    "source": "model",
    "source_kind": "model",
    "review_status": "validated",
@@ -2713,16 +2803,16 @@
    "url": "",
    "param": "",
    "evidence_ids": [
-    "EV-bfde59522b72"
+    "EV-4c4e9be46e73"
    ],
    "validation_evidence": [
     {
-     "id": "EV-37ff7c39c58c",
-     "path": "evidence/EV-37ff7c39c58c.json"
+     "id": "EV-5a8560f04c39",
+     "path": "evidence/EV-5a8560f04c39.json"
     },
     {
-     "id": "EV-9b9cf851b9ee",
-     "path": "evidence/EV-9b9cf851b9ee.json"
+     "id": "EV-7251e5b1b468",
+     "path": "evidence/EV-7251e5b1b468.json"
     }
    ],
    "duplicate_of": null,
@@ -2755,8 +2845,8 @@
    "reproduction": "",
    "evidence": [
     {
-     "id": "EV-bfde59522b72",
-     "path": "evidence/EV-bfde59522b72.json"
+     "id": "EV-4c4e9be46e73",
+     "path": "evidence/EV-4c4e9be46e73.json"
     }
    ],
    "integrity_warnings": [],
@@ -2765,13 +2855,13 @@
    "remediation_status": null,
    "instances": [
     {
-     "instance_id": "I-c272e099a4",
+     "instance_id": "I-e9827a8eca",
      "method": "RECON",
      "url": "svc:10.77.0.10:443",
      "param": "",
      "status": "proposed",
      "evidence_ids": [
-      "EV-bfde59522b72"
+      "EV-4c4e9be46e73"
      ],
      "endpoint": "svc:10.77.0.10:443",
      "validated": false
@@ -2837,7 +2927,7 @@
    "cvss_score": null,
    "cvss_version": null,
    "cvss_severity": null,
-   "created_at": "2026-12-04T07:24:44.870Z",
+   "created_at": "2026-12-04T13:16:03.624Z",
    "chain_from": [],
    "chain_to": [],
    "layer": "infrastructure",
@@ -2846,7 +2936,7 @@
    ]
   },
   {
-   "finding_id": "F-d800b89d04",
+   "finding_id": "F-e93672531f",
    "source": "model",
    "source_kind": "model",
    "review_status": "validated",
@@ -2862,16 +2952,16 @@
    "url": "",
    "param": "",
    "evidence_ids": [
-    "EV-4930cff5081f"
+    "EV-171c88a28eba"
    ],
    "validation_evidence": [
     {
-     "id": "EV-9554354aeb4e",
-     "path": "evidence/EV-9554354aeb4e.json"
+     "id": "EV-a17314d59b60",
+     "path": "evidence/EV-a17314d59b60.json"
     },
     {
-     "id": "EV-91b1e50f1084",
-     "path": "evidence/EV-91b1e50f1084.json"
+     "id": "EV-616c36de1422",
+     "path": "evidence/EV-616c36de1422.json"
     }
    ],
    "duplicate_of": null,
@@ -2904,8 +2994,8 @@
    "reproduction": "",
    "evidence": [
     {
-     "id": "EV-4930cff5081f",
-     "path": "evidence/EV-4930cff5081f.json"
+     "id": "EV-171c88a28eba",
+     "path": "evidence/EV-171c88a28eba.json"
     }
    ],
    "integrity_warnings": [],
@@ -2914,13 +3004,13 @@
    "remediation_status": null,
    "instances": [
     {
-     "instance_id": "I-b0a7ee5b3b",
+     "instance_id": "I-b20c5539ab",
      "method": "RECON",
      "url": "svc:10.77.0.10:443",
      "param": "",
      "status": "proposed",
      "evidence_ids": [
-      "EV-4930cff5081f"
+      "EV-171c88a28eba"
      ],
      "endpoint": "svc:10.77.0.10:443",
      "validated": false
@@ -2962,7 +3052,7 @@
      "gate": "G6",
      "name": "Single instance while the class has untested surfaces",
      "result": "FAIL",
-     "reason": "one affected URL while 8 known_vulnerable_version cell(s) are untested: apply the sweep rule and test the class on every other surface"
+     "reason": "one affected URL while 7 known_vulnerable_version cell(s) are untested: apply the sweep rule and test the class on every other surface"
     },
     {
      "gate": "G7",
@@ -2986,7 +3076,7 @@
    "cvss_score": null,
    "cvss_version": null,
    "cvss_severity": null,
-   "created_at": "2026-12-04T07:24:46.594Z",
+   "created_at": "2026-12-04T13:16:05.288Z",
    "chain_from": [],
    "chain_to": [],
    "layer": "infrastructure",
@@ -3003,7 +3093,437 @@
    ]
   },
   {
-   "finding_id": "F-4e7a6b17f3",
+   "finding_id": "F-9c8a7f372d",
+   "source": "model",
+   "source_kind": "model",
+   "review_status": "validated",
+   "adapter": "model",
+   "live_or_fixture": "live",
+   "title": "A Joomla 3.6.0 manifest left on the edge site is in the range of CVE-2016-8870",
+   "severity": "high",
+   "cwe": "1104",
+   "owasp": "A06:2021 - Vulnerable and Outdated Components",
+   "cvss_vector": null,
+   "tool_ref": "",
+   "row_id": null,
+   "url": "",
+   "param": "",
+   "evidence_ids": [
+    "EV-36bb6f3d56d0"
+   ],
+   "validation_evidence": [
+    {
+     "id": "EV-38a04c37f788",
+     "path": "evidence/EV-38a04c37f788.json"
+    },
+    {
+     "id": "EV-41e54d1aca66",
+     "path": "evidence/EV-41e54d1aca66.json"
+    }
+   ],
+   "duplicate_of": null,
+   "likely_false_positive": null,
+   "triage_note": null,
+   "reviewer": null,
+   "reviewed_at": null,
+   "chained_from": [],
+   "severity_note": "",
+   "review_notes": [],
+   "related": [
+    "F-e93672531f"
+   ],
+   "superseded_by": null,
+   "severity_override": null,
+   "override_reason": null,
+   "observation": "",
+   "impact": "",
+   "scenario": [],
+   "remediation": [],
+   "references": [
+    {
+     "title": "CWE-1104: Use of Unmaintained Third Party Components",
+     "url": ""
+    }
+   ],
+   "screenshots": [],
+   "cvss_score_stored": null,
+   "severity_as_given": "high",
+   "confidence": "",
+   "description": "",
+   "reproduction": "",
+   "evidence": [
+    {
+     "id": "EV-36bb6f3d56d0",
+     "path": "evidence/EV-36bb6f3d56d0.json"
+    }
+   ],
+   "integrity_warnings": [],
+   "retest": null,
+   "retest_note": null,
+   "remediation_status": null,
+   "instances": [
+    {
+     "instance_id": "I-b54627eb46",
+     "method": "RECON",
+     "url": "svc:10.77.0.10:80",
+     "param": "",
+     "status": "proposed",
+     "evidence_ids": [
+      "EV-36bb6f3d56d0"
+     ],
+     "endpoint": "svc:10.77.0.10:80",
+     "validated": false
+    }
+   ],
+   "alerts_by_url": {},
+   "reviewer_checks": [
+    {
+     "gate": "G1",
+     "name": "Hygiene-only issue rated above Low",
+     "result": "PASS",
+     "reason": "not a hygiene-only issue, or rated Low or below"
+    },
+    {
+     "gate": "G2",
+     "name": "Speculative claim without proving evidence",
+     "result": "PASS",
+     "reason": "no speculative wording, or the claim is proved by a replay"
+    },
+    {
+     "gate": "G3",
+     "name": "Dismissal notes without a browser attempt or WAF evidence",
+     "result": "PASS",
+     "reason": "no unsupported dismissals in this class"
+    },
+    {
+     "gate": "G4",
+     "name": "Class playbook skill not read in this run",
+     "result": "PASS",
+     "reason": "no playbook skill for this class"
+    },
+    {
+     "gate": "G5",
+     "name": "Severity above the CVSS band without a severity note",
+     "result": "PASS",
+     "reason": "no CVSS vector to compare"
+    },
+    {
+     "gate": "G6",
+     "name": "Single instance while the class has untested surfaces",
+     "result": "FAIL",
+     "reason": "one affected URL while 7 known_vulnerable_version cell(s) are untested: apply the sweep rule and test the class on every other surface"
+    },
+    {
+     "gate": "G7",
+     "name": "Validated without a control request",
+     "result": "PASS",
+     "reason": "control request used"
+    },
+    {
+     "gate": "G8",
+     "name": "Duplicate path of another finding",
+     "result": "PASS",
+     "reason": "no other finding on this path"
+    },
+    {
+     "gate": "G9",
+     "name": "Report fields or figures missing",
+     "result": "FAIL",
+     "reason": "missing report fields or figures: ['observation', 'impact', 'scenario', 'remediation', 'references', 'screenshots']"
+    }
+   ],
+   "cvss_score": null,
+   "cvss_version": null,
+   "cvss_severity": null,
+   "created_at": "2026-12-04T13:16:18.474Z",
+   "chain_from": [],
+   "chain_to": [],
+   "layer": "infrastructure",
+   "assets": [
+    "svc:10.77.0.10:80"
+   ]
+  },
+  {
+   "finding_id": "F-77fe0ac087",
+   "source": "model",
+   "source_kind": "model",
+   "review_status": "validated",
+   "adapter": "model",
+   "live_or_fixture": "live",
+   "title": "The Meta Box plugin 4.16.1 left on the edge site is in the range of CVE-2019-14793",
+   "severity": "high",
+   "cwe": "1104",
+   "owasp": "A06:2021 - Vulnerable and Outdated Components",
+   "cvss_vector": null,
+   "tool_ref": "",
+   "row_id": null,
+   "url": "",
+   "param": "",
+   "evidence_ids": [
+    "EV-36bb6f3d56d0"
+   ],
+   "validation_evidence": [
+    {
+     "id": "EV-ea6777bf0ab7",
+     "path": "evidence/EV-ea6777bf0ab7.json"
+    },
+    {
+     "id": "EV-c6ff1a34f657",
+     "path": "evidence/EV-c6ff1a34f657.json"
+    }
+   ],
+   "duplicate_of": null,
+   "likely_false_positive": null,
+   "triage_note": null,
+   "reviewer": null,
+   "reviewed_at": null,
+   "chained_from": [],
+   "severity_note": "",
+   "review_notes": [],
+   "related": [
+    "F-e93672531f",
+    "F-9c8a7f372d"
+   ],
+   "superseded_by": null,
+   "severity_override": null,
+   "override_reason": null,
+   "observation": "",
+   "impact": "",
+   "scenario": [],
+   "remediation": [],
+   "references": [
+    {
+     "title": "CWE-1104: Use of Unmaintained Third Party Components",
+     "url": ""
+    }
+   ],
+   "screenshots": [],
+   "cvss_score_stored": null,
+   "severity_as_given": "high",
+   "confidence": "",
+   "description": "",
+   "reproduction": "",
+   "evidence": [
+    {
+     "id": "EV-36bb6f3d56d0",
+     "path": "evidence/EV-36bb6f3d56d0.json"
+    }
+   ],
+   "integrity_warnings": [],
+   "retest": null,
+   "retest_note": null,
+   "remediation_status": null,
+   "instances": [],
+   "alerts_by_url": {},
+   "reviewer_checks": [
+    {
+     "gate": "G1",
+     "name": "Hygiene-only issue rated above Low",
+     "result": "PASS",
+     "reason": "not a hygiene-only issue, or rated Low or below"
+    },
+    {
+     "gate": "G2",
+     "name": "Speculative claim without proving evidence",
+     "result": "PASS",
+     "reason": "no speculative wording, or the claim is proved by a replay"
+    },
+    {
+     "gate": "G3",
+     "name": "Dismissal notes without a browser attempt or WAF evidence",
+     "result": "PASS",
+     "reason": "no unsupported dismissals in this class"
+    },
+    {
+     "gate": "G4",
+     "name": "Class playbook skill not read in this run",
+     "result": "PASS",
+     "reason": "no playbook skill for this class"
+    },
+    {
+     "gate": "G5",
+     "name": "Severity above the CVSS band without a severity note",
+     "result": "PASS",
+     "reason": "no CVSS vector to compare"
+    },
+    {
+     "gate": "G6",
+     "name": "Single instance while the class has untested surfaces",
+     "result": "FAIL",
+     "reason": "one affected URL while 7 known_vulnerable_version cell(s) are untested: apply the sweep rule and test the class on every other surface"
+    },
+    {
+     "gate": "G7",
+     "name": "Validated without a control request",
+     "result": "PASS",
+     "reason": "control request used"
+    },
+    {
+     "gate": "G8",
+     "name": "Duplicate path of another finding",
+     "result": "PASS",
+     "reason": "no other finding on this path"
+    },
+    {
+     "gate": "G9",
+     "name": "Report fields or figures missing",
+     "result": "FAIL",
+     "reason": "missing report fields or figures: ['observation', 'impact', 'scenario', 'remediation', 'references', 'screenshots']"
+    }
+   ],
+   "cvss_score": null,
+   "cvss_version": null,
+   "cvss_severity": null,
+   "created_at": "2026-12-04T13:16:20.705Z",
+   "chain_from": [],
+   "chain_to": [],
+   "layer": "infrastructure",
+   "assets": [
+    "svc:10.77.0.10:80"
+   ]
+  },
+  {
+   "finding_id": "F-4a05f856e7",
+   "source": "model",
+   "source_kind": "model",
+   "review_status": "validated",
+   "adapter": "model",
+   "live_or_fixture": "live",
+   "title": "The Newspaper theme 6.7 left on the edge site is in the range of CVE-2016-10972",
+   "severity": "critical",
+   "cwe": "1104",
+   "owasp": "A06:2021 - Vulnerable and Outdated Components",
+   "cvss_vector": null,
+   "tool_ref": "",
+   "row_id": null,
+   "url": "",
+   "param": "",
+   "evidence_ids": [
+    "EV-36bb6f3d56d0"
+   ],
+   "validation_evidence": [
+    {
+     "id": "EV-13f84e17dc91",
+     "path": "evidence/EV-13f84e17dc91.json"
+    },
+    {
+     "id": "EV-c991dd326854",
+     "path": "evidence/EV-c991dd326854.json"
+    }
+   ],
+   "duplicate_of": null,
+   "likely_false_positive": null,
+   "triage_note": null,
+   "reviewer": null,
+   "reviewed_at": null,
+   "chained_from": [],
+   "severity_note": "",
+   "review_notes": [],
+   "related": [
+    "F-e93672531f",
+    "F-9c8a7f372d",
+    "F-77fe0ac087"
+   ],
+   "superseded_by": null,
+   "severity_override": null,
+   "override_reason": null,
+   "observation": "",
+   "impact": "",
+   "scenario": [],
+   "remediation": [],
+   "references": [
+    {
+     "title": "CWE-1104: Use of Unmaintained Third Party Components",
+     "url": ""
+    }
+   ],
+   "screenshots": [],
+   "cvss_score_stored": null,
+   "severity_as_given": "critical",
+   "confidence": "",
+   "description": "",
+   "reproduction": "",
+   "evidence": [
+    {
+     "id": "EV-36bb6f3d56d0",
+     "path": "evidence/EV-36bb6f3d56d0.json"
+    }
+   ],
+   "integrity_warnings": [],
+   "retest": null,
+   "retest_note": null,
+   "remediation_status": null,
+   "instances": [],
+   "alerts_by_url": {},
+   "reviewer_checks": [
+    {
+     "gate": "G1",
+     "name": "Hygiene-only issue rated above Low",
+     "result": "PASS",
+     "reason": "not a hygiene-only issue, or rated Low or below"
+    },
+    {
+     "gate": "G2",
+     "name": "Speculative claim without proving evidence",
+     "result": "PASS",
+     "reason": "no speculative wording, or the claim is proved by a replay"
+    },
+    {
+     "gate": "G3",
+     "name": "Dismissal notes without a browser attempt or WAF evidence",
+     "result": "PASS",
+     "reason": "no unsupported dismissals in this class"
+    },
+    {
+     "gate": "G4",
+     "name": "Class playbook skill not read in this run",
+     "result": "PASS",
+     "reason": "no playbook skill for this class"
+    },
+    {
+     "gate": "G5",
+     "name": "Severity above the CVSS band without a severity note",
+     "result": "PASS",
+     "reason": "no CVSS vector to compare"
+    },
+    {
+     "gate": "G6",
+     "name": "Single instance while the class has untested surfaces",
+     "result": "FAIL",
+     "reason": "one affected URL while 7 known_vulnerable_version cell(s) are untested: apply the sweep rule and test the class on every other surface"
+    },
+    {
+     "gate": "G7",
+     "name": "Validated without a control request",
+     "result": "PASS",
+     "reason": "control request used"
+    },
+    {
+     "gate": "G8",
+     "name": "Duplicate path of another finding",
+     "result": "PASS",
+     "reason": "no other finding on this path"
+    },
+    {
+     "gate": "G9",
+     "name": "Report fields or figures missing",
+     "result": "FAIL",
+     "reason": "missing report fields or figures: ['observation', 'impact', 'scenario', 'remediation', 'references', 'screenshots']"
+    }
+   ],
+   "cvss_score": null,
+   "cvss_version": null,
+   "cvss_severity": null,
+   "created_at": "2026-12-04T13:16:22.774Z",
+   "chain_from": [],
+   "chain_to": [],
+   "layer": "infrastructure",
+   "assets": [
+    "svc:10.77.0.10:80"
+   ]
+  },
+  {
+   "finding_id": "F-418059690c",
    "source": "model",
    "source_kind": "model",
    "review_status": "validated",
@@ -3019,16 +3539,16 @@
    "url": "",
    "param": "",
    "evidence_ids": [
-    "EV-ccd2ad00bb87"
+    "EV-9326ea983082"
    ],
    "validation_evidence": [
     {
-     "id": "EV-402d36ec7c23",
-     "path": "evidence/EV-402d36ec7c23.json"
+     "id": "EV-9c45b8b0f23e",
+     "path": "evidence/EV-9c45b8b0f23e.json"
     },
     {
-     "id": "EV-76b655e5766e",
-     "path": "evidence/EV-76b655e5766e.json"
+     "id": "EV-1a1013e38510",
+     "path": "evidence/EV-1a1013e38510.json"
     }
    ],
    "duplicate_of": null,
@@ -3061,8 +3581,8 @@
    "reproduction": "",
    "evidence": [
     {
-     "id": "EV-ccd2ad00bb87",
-     "path": "evidence/EV-ccd2ad00bb87.json"
+     "id": "EV-9326ea983082",
+     "path": "evidence/EV-9326ea983082.json"
     }
    ],
    "integrity_warnings": [],
@@ -3071,13 +3591,13 @@
    "remediation_status": null,
    "instances": [
     {
-     "instance_id": "I-1deccd20ba",
+     "instance_id": "I-0664da2566",
      "method": "RECON",
      "url": "svc:10.77.0.21:6379",
      "param": "",
      "status": "proposed",
      "evidence_ids": [
-      "EV-ccd2ad00bb87"
+      "EV-9326ea983082"
      ],
      "endpoint": "svc:10.77.0.21:6379",
      "validated": false
@@ -3143,7 +3663,7 @@
    "cvss_score": null,
    "cvss_version": null,
    "cvss_severity": null,
-   "created_at": "2026-12-04T07:24:59.863Z",
+   "created_at": "2026-12-04T13:16:24.859Z",
    "chain_from": [],
    "chain_to": [],
    "layer": "infrastructure",
@@ -3152,7 +3672,7 @@
    ]
   },
   {
-   "finding_id": "F-fa5f3fc518",
+   "finding_id": "F-ceeb1c9208",
    "source": "model",
    "source_kind": "model",
    "review_status": "validated",
@@ -3168,16 +3688,16 @@
    "url": "",
    "param": "",
    "evidence_ids": [
-    "EV-d6fc0efbe7a3"
+    "EV-882d2ba443a9"
    ],
    "validation_evidence": [
     {
-     "id": "EV-80343af810c5",
-     "path": "evidence/EV-80343af810c5.json"
+     "id": "EV-10e28455353d",
+     "path": "evidence/EV-10e28455353d.json"
     },
     {
-     "id": "EV-ddb51da7937c",
-     "path": "evidence/EV-ddb51da7937c.json"
+     "id": "EV-3bf2bdd9a766",
+     "path": "evidence/EV-3bf2bdd9a766.json"
     }
    ],
    "duplicate_of": null,
@@ -3210,8 +3730,8 @@
    "reproduction": "",
    "evidence": [
     {
-     "id": "EV-d6fc0efbe7a3",
-     "path": "evidence/EV-d6fc0efbe7a3.json"
+     "id": "EV-882d2ba443a9",
+     "path": "evidence/EV-882d2ba443a9.json"
     }
    ],
    "integrity_warnings": [],
@@ -3220,13 +3740,13 @@
    "remediation_status": null,
    "instances": [
     {
-     "instance_id": "I-24e6435f06",
+     "instance_id": "I-95834fa2da",
      "method": "RECON",
      "url": "svc:10.77.0.20:8080",
      "param": "",
      "status": "proposed",
      "evidence_ids": [
-      "EV-d6fc0efbe7a3"
+      "EV-882d2ba443a9"
      ],
      "endpoint": "svc:10.77.0.20:8080",
      "validated": false
@@ -3292,7 +3812,7 @@
    "cvss_score": null,
    "cvss_version": null,
    "cvss_severity": null,
-   "created_at": "2026-12-04T07:25:07.678Z",
+   "created_at": "2026-12-04T13:16:32.599Z",
    "chain_from": [],
    "chain_to": [],
    "layer": "infrastructure",
@@ -3301,7 +3821,7 @@
    ]
   },
   {
-   "finding_id": "F-0464ad551a",
+   "finding_id": "F-bf610a0abe",
    "source": "model",
    "source_kind": "model",
    "review_status": "validated",
@@ -3317,16 +3837,16 @@
    "url": "",
    "param": "",
    "evidence_ids": [
-    "EV-df9f1955f5be"
+    "EV-3151e582b039"
    ],
    "validation_evidence": [
     {
-     "id": "EV-280769c07336",
-     "path": "evidence/EV-280769c07336.json"
+     "id": "EV-9cec4ed7a5eb",
+     "path": "evidence/EV-9cec4ed7a5eb.json"
     },
     {
-     "id": "EV-ee6fda09aba4",
-     "path": "evidence/EV-ee6fda09aba4.json"
+     "id": "EV-c643f14b1b2b",
+     "path": "evidence/EV-c643f14b1b2b.json"
     }
    ],
    "duplicate_of": null,
@@ -3359,8 +3879,8 @@
    "reproduction": "",
    "evidence": [
     {
-     "id": "EV-df9f1955f5be",
-     "path": "evidence/EV-df9f1955f5be.json"
+     "id": "EV-3151e582b039",
+     "path": "evidence/EV-3151e582b039.json"
     }
    ],
    "integrity_warnings": [],
@@ -3369,13 +3889,13 @@
    "remediation_status": null,
    "instances": [
     {
-     "instance_id": "I-0f1aef18e5",
+     "instance_id": "I-bd6b13037f",
      "method": "RECON",
      "url": "svc:10.77.0.13:80",
      "param": "",
      "status": "proposed",
      "evidence_ids": [
-      "EV-df9f1955f5be"
+      "EV-3151e582b039"
      ],
      "endpoint": "svc:10.77.0.13:80",
      "validated": false
@@ -3441,7 +3961,7 @@
    "cvss_score": null,
    "cvss_version": null,
    "cvss_severity": null,
-   "created_at": "2026-12-04T07:25:10.927Z",
+   "created_at": "2026-12-04T13:16:35.701Z",
    "chain_from": [],
    "chain_to": [],
    "layer": "infrastructure",
@@ -3450,7 +3970,7 @@
    ]
   },
   {
-   "finding_id": "F-db603ce41a",
+   "finding_id": "F-c63fae9ae2",
    "source": "model",
    "source_kind": "model",
    "review_status": "validated",
@@ -3466,16 +3986,16 @@
    "url": "",
    "param": "",
    "evidence_ids": [
-    "EV-f782b2882a29"
+    "EV-c188bb5e91a7"
    ],
    "validation_evidence": [
     {
-     "id": "EV-8158ce805bc6",
-     "path": "evidence/EV-8158ce805bc6.json"
+     "id": "EV-6901abd1dae1",
+     "path": "evidence/EV-6901abd1dae1.json"
     },
     {
-     "id": "EV-b67e47ddb5a2",
-     "path": "evidence/EV-b67e47ddb5a2.json"
+     "id": "EV-b7d9b63a7705",
+     "path": "evidence/EV-b7d9b63a7705.json"
     }
    ],
    "duplicate_of": null,
@@ -3487,7 +4007,7 @@
    "severity_note": "",
    "review_notes": [],
    "related": [
-    "F-5b6fa49566"
+    "F-b5f07a3ed2"
    ],
    "superseded_by": null,
    "severity_override": null,
@@ -3510,8 +4030,8 @@
    "reproduction": "",
    "evidence": [
     {
-     "id": "EV-f782b2882a29",
-     "path": "evidence/EV-f782b2882a29.json"
+     "id": "EV-c188bb5e91a7",
+     "path": "evidence/EV-c188bb5e91a7.json"
     }
    ],
    "integrity_warnings": [],
@@ -3579,7 +4099,7 @@
    "cvss_score": null,
    "cvss_version": null,
    "cvss_severity": null,
-   "created_at": "2026-12-04T07:25:12.700Z",
+   "created_at": "2026-12-04T13:16:37.421Z",
    "chain_from": [],
    "chain_to": [],
    "layer": "infrastructure",
@@ -3590,7 +4110,7 @@
    ]
   },
   {
-   "finding_id": "F-d5b92f14ea",
+   "finding_id": "F-739036ac9e",
    "source": "model",
    "source_kind": "model",
    "review_status": "validated",
@@ -3606,16 +4126,16 @@
    "url": "",
    "param": "",
    "evidence_ids": [
-    "EV-797a475d2b6c"
+    "EV-121079516b1b"
    ],
    "validation_evidence": [
     {
-     "id": "EV-53899bd749ba",
-     "path": "evidence/EV-53899bd749ba.json"
+     "id": "EV-0e3542921cf8",
+     "path": "evidence/EV-0e3542921cf8.json"
     },
     {
-     "id": "EV-da10cc4c6719",
-     "path": "evidence/EV-da10cc4c6719.json"
+     "id": "EV-34821fdd1873",
+     "path": "evidence/EV-34821fdd1873.json"
     }
    ],
    "duplicate_of": null,
@@ -3627,7 +4147,7 @@
    "severity_note": "",
    "review_notes": [],
    "related": [
-    "F-0464ad551a"
+    "F-bf610a0abe"
    ],
    "superseded_by": null,
    "severity_override": null,
@@ -3650,8 +4170,8 @@
    "reproduction": "",
    "evidence": [
     {
-     "id": "EV-797a475d2b6c",
-     "path": "evidence/EV-797a475d2b6c.json"
+     "id": "EV-121079516b1b",
+     "path": "evidence/EV-121079516b1b.json"
     }
    ],
    "integrity_warnings": [],
@@ -3660,13 +4180,13 @@
    "remediation_status": null,
    "instances": [
     {
-     "instance_id": "I-558c6c5aee",
+     "instance_id": "I-99df2bc8da",
      "method": "RECON",
      "url": "svc:10.77.0.10:80",
      "param": "",
      "status": "proposed",
      "evidence_ids": [
-      "EV-797a475d2b6c"
+      "EV-121079516b1b"
      ],
      "endpoint": "svc:10.77.0.10:80",
      "validated": false
@@ -3732,7 +4252,7 @@
    "cvss_score": null,
    "cvss_version": null,
    "cvss_severity": null,
-   "created_at": "2026-12-04T07:25:14.996Z",
+   "created_at": "2026-12-04T13:16:39.706Z",
    "chain_from": [],
    "chain_to": [],
    "layer": "infrastructure",
@@ -3742,7 +4262,7 @@
    ]
   },
   {
-   "finding_id": "F-82bf2f54e5",
+   "finding_id": "F-f38e480843",
    "source": "model",
    "source_kind": "model",
    "review_status": "validated",
@@ -3758,16 +4278,16 @@
    "url": "",
    "param": "",
    "evidence_ids": [
-    "EV-d8d5a32ec210"
+    "EV-c62523c3e41a"
    ],
    "validation_evidence": [
     {
-     "id": "EV-fe63cf88c6a5",
-     "path": "evidence/EV-fe63cf88c6a5.json"
+     "id": "EV-a231abe1ba2e",
+     "path": "evidence/EV-a231abe1ba2e.json"
     },
     {
-     "id": "EV-284f542ba3b0",
-     "path": "evidence/EV-284f542ba3b0.json"
+     "id": "EV-313b744c05b3",
+     "path": "evidence/EV-313b744c05b3.json"
     }
    ],
    "duplicate_of": null,
@@ -3795,8 +4315,8 @@
    "reproduction": "",
    "evidence": [
     {
-     "id": "EV-d8d5a32ec210",
-     "path": "evidence/EV-d8d5a32ec210.json"
+     "id": "EV-c62523c3e41a",
+     "path": "evidence/EV-c62523c3e41a.json"
     }
    ],
    "integrity_warnings": [],
@@ -3864,7 +4384,7 @@
    "cvss_score": null,
    "cvss_version": null,
    "cvss_severity": null,
-   "created_at": "2026-12-04T07:25:16.716Z",
+   "created_at": "2026-12-04T13:16:41.381Z",
    "chain_from": [],
    "chain_to": [],
    "layer": "infrastructure",
@@ -3874,7 +4394,7 @@
    ]
   },
   {
-   "finding_id": "F-169600b6f9",
+   "finding_id": "F-5ba585a890",
    "source": "model",
    "source_kind": "model",
    "review_status": "validated",
@@ -3890,16 +4410,16 @@
    "url": "",
    "param": "",
    "evidence_ids": [
-    "EV-15889a1b567b"
+    "EV-c6dc46453781"
    ],
    "validation_evidence": [
     {
-     "id": "EV-cdf524b780a0",
-     "path": "evidence/EV-cdf524b780a0.json"
+     "id": "EV-b0a064277c1a",
+     "path": "evidence/EV-b0a064277c1a.json"
     },
     {
-     "id": "EV-e6054bc3be2f",
-     "path": "evidence/EV-e6054bc3be2f.json"
+     "id": "EV-2f36ca2c1f22",
+     "path": "evidence/EV-2f36ca2c1f22.json"
     }
    ],
    "duplicate_of": null,
@@ -3911,7 +4431,7 @@
    "severity_note": "",
    "review_notes": [],
    "related": [
-    "F-82bf2f54e5"
+    "F-f38e480843"
    ],
    "superseded_by": null,
    "severity_override": null,
@@ -3929,8 +4449,8 @@
    "reproduction": "",
    "evidence": [
     {
-     "id": "EV-15889a1b567b",
-     "path": "evidence/EV-15889a1b567b.json"
+     "id": "EV-c6dc46453781",
+     "path": "evidence/EV-c6dc46453781.json"
     }
    ],
    "integrity_warnings": [],
@@ -3939,13 +4459,13 @@
    "remediation_status": null,
    "instances": [
     {
-     "instance_id": "I-e01359558c",
+     "instance_id": "I-89ecd4e176",
      "method": "RECON",
      "url": "svc:10.77.0.22:21",
      "param": "",
      "status": "proposed",
      "evidence_ids": [
-      "EV-15889a1b567b"
+      "EV-c6dc46453781"
      ],
      "endpoint": "svc:10.77.0.22:21",
      "validated": false
@@ -4011,7 +4531,7 @@
    "cvss_score": null,
    "cvss_version": null,
    "cvss_severity": null,
-   "created_at": "2026-12-04T07:25:19.088Z",
+   "created_at": "2026-12-04T13:16:43.727Z",
    "chain_from": [],
    "chain_to": [],
    "layer": "infrastructure",
@@ -4020,7 +4540,7 @@
    ]
   },
   {
-   "finding_id": "F-2375499daa",
+   "finding_id": "F-f41807d5a0",
    "source": "model",
    "source_kind": "model",
    "review_status": "validated",
@@ -4036,16 +4556,16 @@
    "url": "",
    "param": "",
    "evidence_ids": [
-    "EV-f782b2882a29"
+    "EV-c188bb5e91a7"
    ],
    "validation_evidence": [
     {
-     "id": "EV-ed48755cb1e6",
-     "path": "evidence/EV-ed48755cb1e6.json"
+     "id": "EV-d43857c48177",
+     "path": "evidence/EV-d43857c48177.json"
     },
     {
-     "id": "EV-38275e15c6b2",
-     "path": "evidence/EV-38275e15c6b2.json"
+     "id": "EV-9c9ab0c8f2bd",
+     "path": "evidence/EV-9c9ab0c8f2bd.json"
     }
    ],
    "duplicate_of": null,
@@ -4078,8 +4598,8 @@
    "reproduction": "",
    "evidence": [
     {
-     "id": "EV-f782b2882a29",
-     "path": "evidence/EV-f782b2882a29.json"
+     "id": "EV-c188bb5e91a7",
+     "path": "evidence/EV-c188bb5e91a7.json"
     }
    ],
    "integrity_warnings": [],
@@ -4088,13 +4608,13 @@
    "remediation_status": null,
    "instances": [
     {
-     "instance_id": "I-1cb5bac6a9",
+     "instance_id": "I-f1e523aee7",
      "method": "RECON",
      "url": "svc:10.77.0.10:443",
      "param": "",
      "status": "proposed",
      "evidence_ids": [
-      "EV-f782b2882a29"
+      "EV-c188bb5e91a7"
      ],
      "endpoint": "svc:10.77.0.10:443",
      "validated": false
@@ -4160,7 +4680,7 @@
    "cvss_score": null,
    "cvss_version": null,
    "cvss_severity": null,
-   "created_at": "2026-12-04T07:25:20.981Z",
+   "created_at": "2026-12-04T13:16:45.479Z",
    "chain_from": [],
    "chain_to": [],
    "layer": "infrastructure",
@@ -4171,7 +4691,7 @@
    ]
   },
   {
-   "finding_id": "F-d40c1b4e05",
+   "finding_id": "F-70f2951f37",
    "source": "model",
    "source_kind": "model",
    "review_status": "validated",
@@ -4187,12 +4707,12 @@
    "url": "http://www.lab.test/staff.php?id=1%27",
    "param": "id",
    "evidence_ids": [
-    "EV-cf6ab9f4c632"
+    "EV-9ed44c4e4d8c"
    ],
    "validation_evidence": [
     {
-     "id": "EV-5b5727f4b245",
-     "path": "evidence/EV-5b5727f4b245.json"
+     "id": "EV-e419aa3ca07e",
+     "path": "evidence/EV-e419aa3ca07e.json"
     }
    ],
    "duplicate_of": null,
@@ -4225,8 +4745,8 @@
    "reproduction": "",
    "evidence": [
     {
-     "id": "EV-cf6ab9f4c632",
-     "path": "evidence/EV-cf6ab9f4c632.json"
+     "id": "EV-9ed44c4e4d8c",
+     "path": "evidence/EV-9ed44c4e4d8c.json"
     }
    ],
    "integrity_warnings": [],
@@ -4235,13 +4755,13 @@
    "remediation_status": null,
    "instances": [
     {
-     "instance_id": "I-686f8f36dd",
+     "instance_id": "I-3e4aa30c15",
      "method": "GET",
      "url": "http://www.lab.test/staff.php?id=1%27",
      "param": "id",
      "status": "validated",
      "evidence_ids": [
-      "EV-cf6ab9f4c632"
+      "EV-9ed44c4e4d8c"
      ],
      "endpoint": "http://www.lab.test/staff.php",
      "validated": true
@@ -4307,7 +4827,7 @@
    "cvss_score": null,
    "cvss_version": null,
    "cvss_severity": null,
-   "created_at": "2026-12-04T07:25:23.546Z",
+   "created_at": "2026-12-04T13:16:48.100Z",
    "chain_from": [],
    "chain_to": [],
    "layer": "application",
@@ -4320,13 +4840,13 @@
   "send_request_requests": 2,
   "run_shell_commands": 0,
   "shell_isolation": "no shell commands were run",
-  "blocked_connections": 4,
-  "model_findings": 15
+  "blocked_connections": 5,
+  "model_findings": 18
  },
  "audit": {
   "verify_log_ok": true,
-  "events": 254,
-  "head_hash": "a86a3acc3038dd480c6af36398c7ad0e5824211deec0f3ca75503557b6af5e13",
+  "events": 295,
+  "head_hash": "f10a6544a4528a6f241a27f38e79db2b3b23f6f4c3703fd8e3e3afa64812bd36",
   "detail": null
  },
  "limitations": [

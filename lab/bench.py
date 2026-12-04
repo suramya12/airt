@@ -78,7 +78,9 @@ def runner_image():
 
 
 def verify(tries=6):
-    """Every planted weakness is present. The services need a moment after `up`."""
+    """Every planted weakness is present. The services need a moment after `up`. The image of the checks is built
+    here: `up --build` leaves the services of a profile alone, and an older image would know fewer checks."""
+    run(COMPOSE + ["--profile", "tools", "build", "verify"])
     for n in range(tries):
         if run(COMPOSE + ["--profile", "tools", "run", "--rm", "verify"], check=False).returncode == 0:
             return

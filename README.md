@@ -187,7 +187,7 @@ flowchart LR
     R -. found, not approved .-> U[Listed as untested<br/>until you approve it]
 ```
 
-On the [lab](lab/README.md)'s infrastructure targets the scripted run finds 13 of 13 planted issues with no false
+On the [lab](lab/README.md)'s infrastructure targets the scripted run finds 16 of 16 planted issues with no false
 positive. Model runs are not measured yet: [docs/BENCHMARK.md](docs/BENCHMARK.md).
 
 ## What you get at the end
