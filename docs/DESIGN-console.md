@@ -1,6 +1,8 @@
 # Console and attack-path mode: design
 
-Status: design agreed with the maintainer on 2026-12-05. Part 1 is built except opening the console when AIRT starts; parts 2 to 4 are not built.
+Status: design agreed with the maintainer on 2026-12-05.
+Part 1 is built except opening the console when AIRT starts; part 2 is partly built (see there); parts 3 and 4
+are not built.
 This file states what each part does, its bounds, and how it is accepted. It holds no test content.
 
 ## Goal
@@ -44,6 +46,21 @@ comes back to a report that shows how far an attacker could get and why each ste
 - The analyst ticks scopes and presses Go. The popup names exactly those scopes, the internal ranges and the hop
   limit. One approval, then the run goes on alone until the report.
 - The run pauses and asks on anything unexpected: an unlisted host, shared infrastructure, a rise in errors.
+
+Built so far: the console lists the hosts recon found (state, source, addresses, evidence, third-party provider),
+the analyst ticks hosts and files a scope request, and the page shows the `amend_scope` command to run. Third-party
+hosts start unticked. Not built: the mode switch on the start form and starting recon from the console.
+
+Open decisions (facts from the code, 2026-12-05):
+
+- Recon powers are fixed by the manifest and ticked in the first approval; they cannot be added to a run later.
+  So "a recon-only popup, then one popup at Go" needs one of two shapes. One run: the first popup names the domain
+  and every power the effort level asks for, and Go is a scope amendment that names the ticked hosts (one report,
+  full evidence chain). Two runs: a recon-only run, then a new run whose approval names the hosts and powers
+  (evidence split across two runs). Recommended: one run.
+- Which powers each effort level asks for (Minimal, Medium, Maximum). Default-credential tries and template scans
+  are the sensitive ones.
+- The manifest has no hop limit. The popup can name one only after part 3 adds the field.
 
 ## Part 3: reach and the stop-line record
 

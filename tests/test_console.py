@@ -1,5 +1,6 @@
 """Console basics: assessor name, effort presets, findings list, run controls and the activity viewer.
 Local server only; no target traffic."""
+import ast
 import json
 import re
 from contextlib import closing
@@ -10,16 +11,18 @@ import pytest
 import yaml
 from playwright.sync_api import expect, sync_playwright
 
-from airt import bridge, findings, intake, ops, ui
+from airt import assets, bridge, findings, intake, ops, scope_amend, ui
 from airt.common import OpError, data_root
 from airt.store import Store
 
+from . import netlab
 from .test_builtin_chat import http, running
 from .test_intake_ui import StubEngine, pilot_env, progress, wait_for  # noqa: F401  (pilot_env is a fixture)
 
 BASE = {"authorization_ref": "Case 314", "environment": "test"}
 NEW_ROUTES = (("GET", "/findings?run_id=RUN-x"), ("GET", "/events?run_id=RUN-x"),
-              ("POST", "/run/pause"), ("POST", "/run/resume"), ("POST", "/run/stop"), ("POST", "/report/ticket"))
+              ("POST", "/run/pause"), ("POST", "/run/resume"), ("POST", "/run/stop"), ("POST", "/report/ticket"),
+              ("GET", "/inventory?run_id=RUN-x"), ("POST", "/scope/request"))
 
 
 def call(server, path, body=None, **kw):
@@ -467,5 +470,158 @@ def test_browser_console_panels_follow_the_run_select_without_a_chat(workspace):
             expect(page.get_by_role("button", name="View report")).to_be_enabled()
             page.locator("#run").select_option("")
             expect(page.locator("#consoleBox")).to_be_hidden()
+        finally:
+            browser.close()
+
+
+# ---------------------------------------------------------------- discovered hosts and scope requests
+def discovered(workspace, monkeypatch):
+    """A run on the lab manifest whose inventory holds two hosts awaiting approval (one behind a CDN), one in
+    scope and one excluded. No traffic is sent."""
+    ws, run_id, _ = netlab.start(workspace, monkeypatch, authorize=False)
+    store = Store(data_root())
+    try:
+        assets.note_target(store, run_id, "www.example.test", "203.0.113.100", "certificate_transparency", "EV-aaaaaaaaaaaa")
+        assets.note_target(store, run_id, "staging.example.test", netlab.CDN_ADDRESS, "certificate_transparency")
+        assets.note_target(store, run_id, netlab.HOST, netlab.ADDRESS, "dns_lookup")
+        assets.note_target(store, run_id, "payroll.corp.example.test", "203.0.113.60", "certificate_transparency")
+    finally:
+        store.close()
+    return ws, run_id
+
+
+def manifest_state(run_id):
+    store = Store(data_root())
+    try:
+        run = store.get_run(run_id)
+        path = Path(store.get_engagement(run["engagement_id"])["manifest_path"])
+        return run["manifest_digest"], path, path.read_bytes()
+    finally:
+        store.close()
+
+
+def test_inventory_route_returns_only_the_reduced_view(workspace, monkeypatch):
+    ws, run_id = discovered(workspace, monkeypatch)
+    with running(ui.LocalServer()) as server:
+        assert http(server, "/inventory?run_id=" + run_id, auth=False)[0] == 401
+        assert call(server, "/inventory")[0] == 400 and call(server, "/inventory?run_id=RUN-nope")[0] == 400
+        status, out = call(server, "/inventory?run_id=" + run_id)
+        assert status == 200
+        assert set(out) == {"run_id", "counts", "hosts_total", "recon_complete", "hosts"}
+        assert out["counts"] == {"in_scope": 1, "discovered_unapproved": 2, "out_of_scope": 1} and out["hosts_total"] == 4
+        for host in out["hosts"]:
+            assert set(host) == {"host", "state", "reason", "source", "evidence", "addresses", "third_party"}
+        by_host = {h["host"]: h for h in out["hosts"]}
+        assert by_host["www.example.test"]["state"] == "discovered_unapproved"
+        assert by_host["www.example.test"]["addresses"] == ["203.0.113.100"] and by_host["www.example.test"]["third_party"] == []
+        assert by_host["www.example.test"]["evidence"] == ["EV-aaaaaaaaaaaa"]
+        assert by_host["staging.example.test"]["third_party"] and all(
+            isinstance(p, str) for p in by_host["staging.example.test"]["third_party"])
+        assert by_host[netlab.HOST]["state"] == "in_scope"
+        assert by_host["payroll.corp.example.test"]["state"] == "out_of_scope"
+        text = json.dumps(out)
+        for forbidden in ("scan_profile", "web_services", "web_applications", "\"ports\"", "\"scanned\"", "\"unapproved\""):
+            assert forbidden not in text, forbidden
+
+
+def test_scope_request_refuses_bad_input_and_records_nothing(workspace, monkeypatch):
+    ws, run_id = discovered(workspace, monkeypatch)
+    digest, path, raw = manifest_state(run_id)
+    good = {"run_id": run_id, "hosts": ["www.example.test"], "authorization_ref": "Case 400"}
+    with running(ui.LocalServer()) as server:
+        bad = [{**good, "hosts": []}, {**good, "hosts": ["www.example.test", "www.example.test"]},
+               {**good, "hosts": [netlab.HOST]}, {**good, "hosts": ["payroll.corp.example.test"]},
+               {**good, "hosts": ["www.example.test", "unknown.example.test"]}, {**good, "hosts": "www.example.test"},
+               {**good, "hosts": [7]}, {**good, "hosts": [f"h{i}.example.test" for i in range(51)]},
+               {**good, "origins": ["https://www.example.test"]}, {**good, "reason": "mine"},
+               {**good, "addresses": ["203.0.113.100"]}, {k: v for k, v in good.items() if k != "authorization_ref"},
+               {**good, "authorization_ref": "   "}, {**good, "authorization_ref": "x" * 201},
+               {**good, "authorization_ref": "Case\n400"}, {**good, "authorization_ref": 5},
+               {**good, "run_id": "RUN-nope"}, {k: v for k, v in good.items() if k != "hosts"}]
+        for body in bad:
+            status, out = call(server, "/scope/request", body)
+            assert status == 400 and out["code"] == "bad_input", body
+        status, out = call(server, "/scope/request", {**good, "hosts": ["www.example.test", "unknown.example.test"]})
+        assert "unknown.example.test" in out["error"]
+    store = Store(data_root())
+    try:
+        assert scope_amend.open_scope_amendments(store, run_id) == []
+    finally:
+        store.close()
+    assert manifest_state(run_id) == (digest, path, raw)
+
+
+def test_scope_request_records_one_waiting_amendment_and_changes_no_scope(workspace, monkeypatch):
+    ws, run_id = discovered(workspace, monkeypatch)
+    digest, path, raw = manifest_state(run_id)
+    seen = []
+    invoke = bridge.invoke
+    monkeypatch.setattr(bridge, "invoke", lambda name, args: (seen.append(name), invoke(name, args))[1])
+    with running(ui.LocalServer()) as server:
+        status, out = call(server, "/scope/request", {"run_id": run_id, "authorization_ref": "  Case 400  ",
+                                                     "hosts": ["www.example.test", "staging.example.test"]})
+    assert status == 200 and set(out) == {"amendment_id", "command"}
+    assert "amend_scope" in out["command"] and out["amendment_id"] in out["command"] and run_id in out["command"]
+    assert seen == ["inventory", "request_scope_amendment"]
+    store = Store(data_root())
+    try:
+        waiting = scope_amend.open_scope_amendments(store, run_id)
+        assert [w["id"] for w in waiting] == [out["amendment_id"]]
+        assert waiting[0]["hosts"] == ["www.example.test", "staging.example.test"]
+        assert waiting[0]["reason"] == ui.SCOPE_REASON and waiting[0]["authorization_ref"] == "Case 400"
+        assert waiting[0]["origins"] == [] and waiting[0]["paths"] == [] and not waiting[0]["addresses"]
+        events = store.conn.execute("SELECT COUNT(*) FROM events WHERE run_id=? AND type='scope.amendment_requested'",
+                                    (run_id,)).fetchone()[0]
+        assert events == 1
+    finally:
+        store.close()
+    assert manifest_state(run_id) == (digest, path, raw)                         # nothing was approved or written
+
+
+def test_ui_source_never_passes_an_approving_operation_to_the_bridge():
+    forbidden = {"amend_scope", "authorize_active", "decide", "review_finding", "decide_retest"}
+    tree = ast.parse(Path(ui.__file__).read_text(encoding="utf-8"))
+    invoked, routes = set(), set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in ("invoke", "review_op"):
+            args = node.args[:1] if node.func.attr == "invoke" else node.args[1:2]
+            for arg in args:
+                invoked |= {n.value for n in ast.walk(arg) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
+        if isinstance(node, ast.Compare) and isinstance(node.left, ast.Attribute) and node.left.attr == "path":
+            routes |= {n.value for n in ast.walk(node) if isinstance(n, ast.Constant) and isinstance(n.value, str)
+                       and n.value.startswith("/")}
+    assert {"/scope/request", "/report/ticket", "/settings", "/intake", "/panel"} <= routes
+    assert not any(word in route for route in routes for word in forbidden)
+    assert not (invoked | set(ui.RUN_CONTROLS.values())) & forbidden
+    assert {"inventory", "request_scope_amendment"} <= invoked
+    source = Path(ui.__file__).read_text(encoding="utf-8")
+    assert not re.search(r"""invoke\(\s*["'](amend_scope|authorize_active|decide\w*|review_finding)["']""", source)
+    assert "innerHTML" not in Path(ui.__file__).with_name("index.html").read_text(encoding="utf-8")
+
+
+def test_browser_discovered_hosts_default_ticks_and_button(workspace, monkeypatch):
+    ws, run_id = discovered(workspace, monkeypatch)
+    with running(ui.LocalServer()) as server, sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page(viewport={"width": 1100, "height": 900})
+            page.goto(f"http://{server.host}/#{server.token}")
+            page.get_by_role("button", name="Close", exact=True).click()
+            page.locator("#run").select_option(run_id)
+            expect(page.locator("#hostCounts")).to_contain_text("1 in scope · 2 discovered, not approved · 1 out of scope")
+            plain = page.locator("#hostList label").filter(has_text="www.example.test").locator("input")
+            cdn = page.locator("#hostList label").filter(has_text="staging.example.test").locator("input")
+            expect(plain).to_be_checked()
+            expect(cdn).not_to_be_checked()
+            expect(page.locator("#hostList")).to_contain_text("third party:")
+            assert page.locator("#hostList input[type=checkbox]").count() == 2              # in-scope and excluded: none
+            expect(page.get_by_role("button", name="Request scope for selected hosts")).to_be_enabled()
+            plain.uncheck()
+            expect(page.get_by_role("button", name="Request scope for selected hosts")).to_be_disabled()
+            plain.check()
+            page.locator("#scopeRef").fill("Case 400")
+            page.get_by_role("button", name="Request scope for selected hosts").click()
+            expect(page.locator("#scopeNote")).to_contain_text("recorded. To approve it, run this in your terminal:")
+            expect(page.locator("#scopeCommand")).to_contain_text("amend_scope")
         finally:
             browser.close()

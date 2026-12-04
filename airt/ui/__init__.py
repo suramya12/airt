@@ -11,6 +11,7 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -45,6 +46,8 @@ EFFORTS = {"minimal": "light", "medium": "standard", "maximum": "deep"}        #
 TICKET_TTL, MAX_TICKETS = 60, 20                  # report view tickets: seconds to live, how many are kept
 TICKET_PATH = re.compile(r"/report/view/[A-Za-z0-9_-]{43}")
 REPORT_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox"
+SCOPE_REASON = "Hosts selected by the analyst in the console."
+SCOPE_HOSTS_MAX = 50
 RUN_CONTROLS = {"/run/pause": "pause", "/run/resume": "resume", "/run/stop": "stop"}
 EVENTS_DEFAULT, EVENTS_MAX = 100, 500
 # Payload keys the activity viewer may show, and the event types whose payload it summarises. Anything else shows
@@ -318,6 +321,41 @@ def run_events(run_id, after, limit):
             "budget": {"requests_used": run[1], "max_requests": max_requests}, "run_status": run[0]}
 
 
+def run_inventory(run_id):
+    """The discovered hosts of a run, reduced to what the console shows. Ports, detail and evidence bodies stay
+    on the server."""
+    ok, result = bridge.invoke("inventory", {"run_id": run_id})
+    if not ok:
+        raise OpError(result["error"], result["code"])
+    hosts = []
+    for h in result["hosts"]:
+        addresses = h.get("addresses") or []
+        providers = [_event_text(a["third_party"]) for a in addresses if a.get("third_party")]
+        hosts.append({"host": _event_text(h.get("host") or ""), "state": _event_text(h["state"]),
+                      "reason": _event_text(h.get("reason") or ""), "source": _event_text(h.get("source") or ""),
+                      "evidence": [_event_text(e) for e in h.get("evidence") or []],
+                      "addresses": [_event_text(a["address"]) for a in addresses],
+                      "third_party": list(dict.fromkeys(providers))})
+    return {"run_id": run_id, "counts": {k: v for k, v in result["counts"].items()
+                                         if k in ("in_scope", "discovered_unapproved", "out_of_scope")},
+            "hosts_total": result["hosts_total"], "recon_complete": result["recon_complete"], "hosts": hosts}
+
+
+def _scope_request_fields(body):
+    if body.keys() - {"run_id", "hosts", "authorization_ref"}:
+        raise OpError("Unexpected scope request field.", "bad_input")
+    hosts, ref = body.get("hosts"), body.get("authorization_ref")
+    if not isinstance(hosts, list) or not 1 <= len(hosts) <= SCOPE_HOSTS_MAX or not all(isinstance(h, str) for h in hosts):
+        raise OpError(f"Choose 1 to {SCOPE_HOSTS_MAX} hosts.", "bad_input")
+    for host in hosts:
+        if hosts.count(host) > 1:
+            raise OpError(f"{_event_text(host)} is listed twice.", "bad_input")
+    ref = ref.strip() if isinstance(ref, str) else ""
+    if not ref or len(ref) > 200 or any(unicodedata.category(c).startswith("C") for c in ref):
+        raise OpError("Enter the authorization reference: 1 to 200 characters of plain text.", "bad_input")
+    return hosts, ref
+
+
 def run_findings(run_id):
     """The run's findings as the list_findings operation returns them, reduced to what the list shows."""
     ok, result = bridge.invoke("list_findings", {"run_id": run_id})
@@ -419,6 +457,9 @@ class Handler(BaseHTTPRequestHandler):
                 if route.path == "/findings":
                     self.respond(200, run_findings(_query_run(parse_qs(route.query))))
                     return
+                if route.path == "/inventory":
+                    self.respond(200, run_inventory(_query_run(parse_qs(route.query))))
+                    return
                 if route.path == "/events":
                     query = parse_qs(route.query)
                     run_id = _query_run(query)
@@ -499,6 +540,8 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/run/stop":
                 self.pilot_action("stop", body)      # a pilot running in this server stops with the run
             return result
+        if self.path == "/scope/request":
+            return self.scope_request(body)
         if self.path == "/report/ticket":
             return self.report_ticket(_pilot_run_id(body))
         if self.path == "/panel":
@@ -520,6 +563,24 @@ class Handler(BaseHTTPRequestHandler):
                 return {**result, "approval_command": _approval_command(run_id)}
             return result
         raise OpError("Unknown route.", "not_found")
+
+    def scope_request(self, body):
+        """File a scope amendment request for hosts recon found. It records a waiting item and returns the command the
+        analyst runs in their own terminal; nothing is approved here."""
+        hosts, ref = _scope_request_fields(body)
+        run_id = _pilot_run_id(body)
+        ok, inv = bridge.invoke("inventory", {"run_id": run_id, "state": "discovered_unapproved"})
+        if not ok:
+            raise OpError(inv["error"], inv["code"])
+        waiting = {h["host"] for h in inv["hosts"] if h.get("host") and h["state"] == "discovered_unapproved"}
+        bad = next((h for h in hosts if h not in waiting), None)
+        if bad is not None:
+            raise OpError(f"{_event_text(bad)} is not a discovered host that awaits approval in this run.", "bad_input")
+        ok, res = bridge.invoke("request_scope_amendment", {"run_id": run_id, "reason": SCOPE_REASON, "hosts": hosts,
+                                                           "authorization_ref": ref})
+        if not ok:
+            raise OpError(res["error"], res["code"])
+        return {"amendment_id": res["amendment_id"], "command": res["command"]}
 
     def report_ticket(self, run_id):
         if not _report_path(run_id).is_file():
