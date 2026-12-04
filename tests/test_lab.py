@@ -357,3 +357,11 @@ def test_a_scripted_run_never_tears_down_a_lab_it_did_not_start(monkeypatch, tmp
     assert calls.index(next(c for c in calls if "ps" in c)) < calls.index(next(c for c in calls if "up" in c))
     said = capsys.readouterr().out
     assert ("left running" in said) is not torn_down and ("it was up before this run" in said) is (already_up and not keep)
+
+
+def test_the_exact_cwe_numbers_for_default_sign_ins_and_backup_files_are_known():
+    """A model that files the most exact CWE must still land in the class: 1392 and 1393 are the default-credential
+    entries, 530 is a backup file left in reach. A benchmark run scored three true findings as false positives
+    before these were listed."""
+    assert {"1392", "1393"} <= {c for c, names in BY_CWE.items() if "default_credentials" in names}
+    assert "exposed_files" in BY_CWE["530"]

@@ -6,6 +6,7 @@ import json
 import os
 import re
 import secrets
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -17,8 +18,9 @@ from urllib.parse import parse_qs, urlsplit
 from .. import bridge, chat_workers, credentials, pilot, redact, review_chat as chat
 from ..common import OpError, data_root, kit_root, load_config, projects_dir
 from ..providers import PRESETS, _backend, remove_key, save_settings, update_section
+from ..intake import BUDGET_PRESETS
 from ..providers.client import Provider
-from ..scope import origin_of
+from ..scope import load_manifest, origin_of
 from ..store import Store
 
 BOOT_SCRIPT = """(async () => {
@@ -37,6 +39,17 @@ MAX_BODY = 128 * 1024
 MODES = ("pilot", "agent")
 MAX_PILOT_EVENTS = 1000
 INTAKE_BUDGETS = {"max_requests": 5000, "max_minutes": 240, "max_concurrency": 2}
+EFFORTS = {"minimal": "light", "medium": "standard", "maximum": "deep"}        # page label -> intake budget preset
+# The only operations the run controls can reach. A path picks its operation from this table, never from the body.
+RUN_CONTROLS = {"/run/pause": "pause", "/run/resume": "resume", "/run/stop": "stop"}
+EVENTS_DEFAULT, EVENTS_MAX = 100, 500
+# Payload keys the activity viewer may show, and the event types whose payload it summarises. Anything else shows
+# the type only; payload_json, hashes and every other key stay on the server.
+EVENT_KEYS = ("method", "url", "status", "code", "reason", "kind", "verdict", "finding_id", "test_class", "row_id",
+              "returned", "total")
+EVENT_BARE_KEYS = ("method", "url", "status")      # shown as plain values, so a request reads "GET <url> 200"
+EVENT_SUMMARY_TYPES = ("probe.", "scope.", "finding.", "coverage.", "authorization.", "decision.", "run.", "row.",
+                       "shell.", "browser.", "recon.", "worker.", "state_change.", "report.", "zap.", "burp.", "newman.")
 
 
 def _hash(text):
@@ -74,9 +87,13 @@ def _intake_origins(origins):
     return origins
 
 
+def _efforts():
+    return {name: {"preset": preset, **BUDGET_PRESETS[preset]["budgets"]} for name, preset in EFFORTS.items()}
+
+
 def _intake(body):
     text_fields = {"authorization_ref", "environment", "project", "credential_profile", "account_alias",
-                   "checklist_path", "active_testing"}
+                   "checklist_path", "active_testing", "assessor", "effort"}
     if body.keys() - (text_fields | {"origins", "autonomy_full", *INTAKE_BUDGETS}):
         raise OpError("Unexpected engagement field.", "bad_input")
     if any(not isinstance(body[key], str) for key in text_fields & body.keys()):
@@ -95,8 +112,13 @@ def _intake(body):
     if not environment:
         raise OpError("Enter the environment.", "bad_input")
     origins = _intake_origins(body.get("origins"))
+    effort = body.get("effort", "") or "custom"
+    if effort != "custom" and effort not in EFFORTS:
+        raise OpError("Effort is minimal, medium, maximum, or custom.", "bad_input")
+    if effort in EFFORTS and body.keys() & INTAKE_BUDGETS.keys():
+        raise OpError("An effort preset sets the budgets. Choose custom to enter your own numbers.", "bad_input")
     budgets = {key: body.get(key, default) for key, default in INTAKE_BUDGETS.items()}
-    if any(type(value) is not int or value <= 0 for value in budgets.values()):
+    if effort == "custom" and any(type(value) is not int or value <= 0 for value in budgets.values()):
         raise OpError("Request, minute, and concurrency budgets must be positive integers.", "bad_input")
     project = body.get("project", "").strip() or "local"
     profile = body.get("credential_profile", "").strip() or "none"
@@ -115,11 +137,16 @@ def _intake(body):
     if not Path(checklist).expanduser().is_file():
         raise OpError("Checklist file not found.", "checklist_not_found")
     scope_id = "local-" + secrets.token_hex(8)
-    ok, manifest = bridge.invoke("create_manifest", {
-        "project": project, "scope_id": scope_id, "origins": origins, "authorization_ref": reference,
-        "environment": environment, "accounts": accounts, "credential_profile": profile, "budgets": budgets,
-        "active_testing": active, "autonomy": "full" if autonomy_full else "off", "model_requests": "off",
-    })
+    args = {"project": project, "scope_id": scope_id, "origins": origins, "authorization_ref": reference,
+            "environment": environment, "accounts": accounts, "credential_profile": profile,
+            "active_testing": active, "autonomy": "full" if autonomy_full else "off", "model_requests": "off"}
+    if effort in EFFORTS:
+        args["budget_preset"] = EFFORTS[effort]
+    else:
+        args["budgets"] = budgets
+    if body.get("assessor"):
+        args["assessor"] = body["assessor"]
+    ok, manifest = bridge.invoke("create_manifest", args)
     if not ok:
         raise OpError(manifest["error"], manifest["code"])
     ok, run = bridge.invoke("start_engagement", {
@@ -202,6 +229,92 @@ def _pilot_run_id(body):
     return run_id
 
 
+def _query_run(query):
+    run_id = (query.get("run_id") or [""])[0]
+    if not chat.RUN_ID.fullmatch(run_id):
+        raise OpError("Select an existing run.", "bad_input")
+    return run_id
+
+
+def _query_int(query, name, default, low, high):
+    try:
+        value = int((query.get(name) or [str(default)])[0])
+    except ValueError:
+        raise OpError(f"{name} is a number.", "bad_input")
+    return max(low, min(high, value))
+
+
+def _event_text(value):
+    text = " ".join(str(value).split())
+    return text[:160]
+
+
+def _event_url(url):
+    """A URL without its query string or fragment: those are where tokens travel."""
+    text = str(url)
+    cut = min((i for i in (text.find("?"), text.find("#")) if i >= 0), default=-1)
+    return text[:cut] + "?..." if cut >= 0 else text
+
+
+def _event_summary(type_, payload_json):
+    """One line for the activity viewer, from allowlisted payload keys only."""
+    if not type_.startswith(EVENT_SUMMARY_TYPES):
+        return type_
+    try:
+        payload = json.loads(payload_json)
+    except ValueError:
+        return type_
+    if not isinstance(payload, dict):
+        return type_
+    parts = []
+    for key in EVENT_KEYS:
+        value = payload.get(key)
+        if isinstance(value, (str, int, float)) and not isinstance(value, bool) and value != "":
+            text = _event_text(_event_url(value) if key == "url" else value)
+            parts.append(text if key in EVENT_BARE_KEYS else f"{key}={text}")
+    return " ".join(parts) or type_
+
+
+def run_events(run_id, after, limit):
+    """Read-only view of a run's event log for the activity viewer. Never returns payload_json or hashes."""
+    uri = (data_root() / "airt.db").resolve().as_uri() + "?mode=ro"
+    try:
+        conn = sqlite3.connect(uri, uri=True, timeout=5)
+    except sqlite3.Error:
+        raise OpError("Run data is unavailable.", "not_found")
+    try:
+        run = conn.execute("SELECT status, requests_used, engagement_id FROM runs WHERE run_id=?", (run_id,)).fetchone()
+        if not run:
+            raise OpError("Select an existing run.", "bad_input")
+        rows = conn.execute("SELECT id, ts_utc, type, payload_json FROM events WHERE run_id=? AND id>? "
+                            "ORDER BY id LIMIT ?", (run_id, after, limit)).fetchall()
+        manifest = conn.execute("SELECT manifest_path FROM engagements WHERE id=?", (run[2],)).fetchone()
+    except sqlite3.Error:
+        raise OpError("Run data is unavailable.", "not_found")
+    finally:
+        conn.close()
+    max_requests = None
+    try:
+        value = load_manifest(manifest[0]).budgets.get("max_requests") if manifest else None
+        max_requests = value if type(value) is int else None
+    except (OpError, OSError, TypeError):
+        pass
+    return {"events": [{"id": r[0], "ts_utc": r[1], "type": r[2], "summary": _event_summary(r[2], r[3])}
+                       for r in rows],
+            "last_id": rows[-1][0] if rows else after,
+            "budget": {"requests_used": run[1], "max_requests": max_requests}, "run_status": run[0]}
+
+
+def run_findings(run_id):
+    """The run's findings as the list_findings operation returns them, reduced to what the list shows."""
+    ok, result = bridge.invoke("list_findings", {"run_id": run_id})
+    if not ok:
+        raise OpError(result["error"], result["code"])
+    return {"run_id": run_id, "findings": [
+        {"id": f["finding_id"], "title": f["title"], "severity": f["severity"], "status": f["review_status"],
+         "urls": len(f["instances"])} for f in result["findings"]]}
+
+
 class LocalServer(ThreadingHTTPServer):
     daemon_threads = True
 
@@ -277,10 +390,21 @@ class Handler(BaseHTTPRequestHandler):
                 if self.path == "/state":
                     with self.server.lock:
                         self.respond(200, {"chat": _public_settings(), "presets": PRESETS, "runs": chat.runs(),
-                                           "chats": chat.list_chats(), "keychain": _backend() is not None})
+                                           "chats": chat.list_chats(), "keychain": _backend() is not None,
+                                           "efforts": _efforts()})
                     return
                 if urlsplit(self.path).path == "/pilot/progress":
                     self.respond(200, self.pilot_progress(parse_qs(urlsplit(self.path).query)))
+                    return
+                route = urlsplit(self.path)
+                if route.path == "/findings":
+                    self.respond(200, run_findings(_query_run(parse_qs(route.query))))
+                    return
+                if route.path == "/events":
+                    query = parse_qs(route.query)
+                    run_id = _query_run(query)
+                    self.respond(200, run_events(run_id, _query_int(query, "after", 0, 0, 2**62),
+                                                 _query_int(query, "limit", EVENTS_DEFAULT, 1, EVENTS_MAX)))
                     return
                 parts = self.path.split("/")
                 if len(parts) == 3 and parts[1] == "sessions":
@@ -348,6 +472,12 @@ class Handler(BaseHTTPRequestHandler):
             return {"mode": body["mode"]}
         if self.path in ("/pilot/start", "/pilot/pause", "/pilot/stop"):
             return self.pilot_action(self.path.rsplit("/", 1)[1], body)
+        if self.path in RUN_CONTROLS:
+            run_id = _pilot_run_id(body)
+            ok, result = bridge.invoke(RUN_CONTROLS[self.path], {"run_id": run_id})
+            if not ok:
+                raise OpError(result["error"], result["code"])
+            return result
         if self.path == "/panel":
             run_id = chat.transcript(body["id"])[0]["run_id"]
             action = body.get("action", "status")

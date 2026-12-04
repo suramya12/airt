@@ -298,6 +298,7 @@ def collect(store: Store, run_id: str, out_dir: Path | None = None) -> dict:
             "path_deny": scope.path_deny,
             "window": {"start": scope.window[0].isoformat(), "end": scope.window[1].isoformat()} if scope.window else None,
             "run_id": run_id, "airt_version": __version__, "run_status": run["status"], "started_at": run["created_at"],
+            **({"assessor": scope.assessor} if scope.assessor else {}),
             "ended_at": run["updated_at"] if ended else None, "worker_ended_at": run["worker_ended_at"],
             "last_activity": _last_activity(store, run_id), "build_seen": run["build"] or "not observed",
             "account": run["account_alias"] or "none (open target)", "scope_digest": scope.digest,
@@ -504,6 +505,7 @@ def render_md(d: dict, ctx: dict) -> str:
         out += ["## Integrity warnings", "", _md(", ".join(d["integrity_warnings"])), ""]
     out += ["## Engagement", ""]
     for label, val in (("Authorization reference", h["authorization_ref"]), ("Environment", h["environment"]),
+                       *((("Assessor", h["assessor"]),) if h.get("assessor") else ()),
                        ("Origins", ", ".join(h["origins"])), ("Paths allowed", ", ".join(h["path_allow"])),
                        ("Paths denied", ", ".join(h["path_deny"]) or "none"),
                        ("Window", f"{h['window']['start']} to {h['window']['end']}" if h["window"] else "none"),
