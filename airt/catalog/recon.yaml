@@ -1,0 +1,165 @@
+# Fixed inputs of the recon operations. The model picks an operation and a target; every list a tool is given
+# comes from this file, so the command line never carries text the model wrote.
+
+# Network tools of the gated container (runner/Dockerfile installs them; `apt` is the Debian package and the
+# version it must match, a build fails when the base image ships another one).
+tools:
+  nmap:
+    apt: {package: nmap, version: "7.9*"}
+    path: /usr/bin/nmap
+    version_args: ["--version"]
+    source: "https://nmap.org/book/man.html"
+  sslscan:
+    apt: {package: sslscan, version: "2.*"}
+    path: /usr/bin/sslscan
+    version_args: ["--version"]
+    source: "https://github.com/rbsec/sslscan (README.md option list)"
+  dig:
+    apt: {package: bind9-dnsutils, version: "1:9.*"}
+    path: /usr/bin/dig
+    version_args: ["-v"]
+    source: "https://bind9.readthedocs.io/en/latest/manpages.html#dig-dns-lookup-utility"
+  iptables:
+    apt: {package: iptables, version: "1.8.*"}
+    path: /usr/sbin/iptables
+    version_args: ["--version"]
+    source: "https://netfilter.org/projects/iptables/"
+  ip:
+    apt: {package: iproute2, version: "6.*"}
+    path: /usr/sbin/ip
+    version_args: ["-V"]
+    source: "https://wiki.linuxfoundation.org/networking/iproute2"
+
+# Port profiles. A profile is always cut down to the ports the manifest allows (network.ports minus exclusions).
+profiles:
+  top100: [21, 22, 23, 25, 53, 80, 81, 88, 110, 111, 113, 119, 135, 139, 143, 179, 199, 389, 443, 444, 445,
+           465, 513, 514, 515, 548, 554, 587, 631, 873, 990, 993, 995, 1025, 1026, 1027, 1028, 1029, 1110,
+           1433, 1521, 1720, 1723, 1900, 2000, 2001, 2049, 2121, 2181, 2375, 2376, 3000, 3128, 3306, 3389,
+           4444, 4899, 5000, 5060, 5190, 5357, 5432, 5601, 5631, 5666, 5672, 5800, 5900, 5984, 6000, 6001,
+           6379, 6443, 6646, 7070, 8000, 8008, 8009, 8080, 8081, 8443, 8888, 9000, 9090, 9092, 9100, 9200,
+           9300, 9999, 10000, 11211, 15672, 27017, 32768, 49152, 49153, 49154, 49155, 49156, 49157]
+  # top1000 is ports 1-1024 plus the higher ports below (AIRT's own list, not nmap's frequency table).
+  top1000_low: [1, 1024]
+  top1000_high: [1080, 1099, 1194, 1241, 1311, 1352, 1433, 1434, 1521, 1583, 1723, 1883, 2000, 2049, 2082, 2083,
+                 2086, 2087, 2095, 2096, 2181, 2222, 2375, 2376, 2379, 2380, 2483, 2484, 3000, 3001, 3128, 3260,
+                 3268, 3269, 3299, 3306, 3333, 3389, 3690, 4000, 4040, 4243, 4369, 4443, 4444, 4567, 4848, 5000,
+                 5001, 5044, 5060, 5061, 5222, 5269, 5432, 5433, 5555, 5601, 5672, 5800, 5900, 5901, 5984, 5985,
+                 5986, 6000, 6379, 6443, 6667, 7000, 7001, 7002, 7070, 7077, 7199, 7443, 7474, 7547, 7777, 8000,
+                 8001, 8008, 8009, 8010, 8020, 8042, 8069, 8080, 8081, 8082, 8083, 8085, 8086, 8088, 8089, 8090,
+                 8091, 8098, 8161, 8180, 8200, 8243, 8280, 8333, 8443, 8444, 8500, 8545, 8686, 8765, 8834, 8880,
+                 8888, 8983, 9000, 9001, 9042, 9043, 9060, 9080, 9090, 9091, 9092, 9100, 9160, 9200, 9300, 9418,
+                 9443, 9500, 9600, 9990, 9999, 10000, 10250, 10255, 11211, 15672, 16379, 18080, 27017, 27018,
+                 28017, 32768, 49152, 50000, 50070, 61616]
+  full: [1, 65535]
+
+# Ports probe_web tries when the inventory has no open-port record yet.
+web_ports: [80, 443, 8000, 8080, 8081, 8443, 8888, 3000, 5000, 9000, 9090]
+
+# DNS record types resolve_dns asks for, in one dig call.
+dns_types: [A, AAAA, CNAME, MX, NS, TXT, SOA, CAA]
+default_resolver: "1.1.1.1"
+
+# Passive sources of discover_hosts. {domain} is the in-scope domain; nothing is sent to the target.
+passive_sources:
+  crtsh:
+    url: "https://crt.sh/?q=%25.{domain}&output=json"
+    what: "certificate transparency logs (crt.sh)"
+
+# discover_content: paths asked for under an in-scope URL, each with the text that proves the hit is real
+# (a site that answers 200 to everything does not count). `class` is the infrastructure class the hit belongs to.
+content:
+  - {path: ".git/HEAD", match: "^ref: refs/", class: exposed_files, what: "git repository metadata"}
+  - {path: ".git/config", match: "\\[core\\]", class: exposed_files, what: "git repository config"}
+  - {path: ".svn/entries", match: "^(\\d+\\s|dir\\b)", class: exposed_files, what: "Subversion metadata"}
+  - {path: ".hg/requires", match: "revlogv1|store", class: exposed_files, what: "Mercurial metadata"}
+  - {path: ".env", match: "(?m)^[A-Z][A-Z0-9_]{2,}=", class: exposed_files, what: "environment file"}
+  - {path: ".env.bak", match: "(?m)^[A-Z][A-Z0-9_]{2,}=", class: exposed_files, what: "environment file backup"}
+  - {path: ".DS_Store", match: "Bud1", class: exposed_files, what: "macOS folder index"}
+  - {path: ".htpasswd", match: "(?m)^[^:\\s]+:\\$?[A-Za-z0-9./$]{8,}", class: exposed_files, what: "password file"}
+  - {path: "web.config", match: "<configuration", class: exposed_files, what: "IIS configuration"}
+  - {path: "config.php.bak", match: "<\\?php", class: exposed_files, what: "PHP config backup"}
+  - {path: "wp-config.php.bak", match: "DB_NAME|<\\?php", class: exposed_files, what: "WordPress config backup"}
+  - {path: "config.yml", match: "(?m)^[a-z_]+:\\s", class: exposed_files, what: "YAML configuration"}
+  - {path: "config.json", match: "^\\s*\\{", class: exposed_files, what: "JSON configuration"}
+  - {path: "backup.zip", match: "^PK\\x03\\x04", class: exposed_files, what: "ZIP backup"}
+  - {path: "backup.tar.gz", match: "^\\x1f\\x8b", class: exposed_files, what: "gzip backup"}
+  - {path: "backup.sql", match: "(?i)(CREATE TABLE|INSERT INTO|-- MySQL dump|PostgreSQL database dump)", class: exposed_files, what: "SQL dump"}
+  - {path: "dump.sql", match: "(?i)(CREATE TABLE|INSERT INTO|-- MySQL dump|PostgreSQL database dump)", class: exposed_files, what: "SQL dump"}
+  - {path: "db.sqlite3", match: "^SQLite format 3", class: exposed_files, what: "SQLite database"}
+  - {path: "id_rsa", match: "-----BEGIN [A-Z ]*PRIVATE KEY-----", class: exposed_files, what: "private key"}
+  - {path: "server-status", match: "Apache Server Status", class: exposed_admin, what: "Apache status page"}
+  - {path: "server-info", match: "Apache Server Information", class: exposed_admin, what: "Apache info page"}
+  - {path: "phpinfo.php", match: "phpinfo\\(\\)|PHP Version", class: exposed_files, what: "phpinfo page"}
+  - {path: "actuator", match: "\"_links\"", class: exposed_admin, what: "Spring Boot actuator index"}
+  - {path: "actuator/env", match: "\"propertySources\"", class: exposed_admin, what: "Spring Boot environment"}
+  - {path: "manager/html", match: "(?i)tomcat web application manager", class: exposed_admin, what: "Tomcat manager"}
+  - {path: "phpmyadmin/", match: "(?i)phpmyadmin", class: exposed_admin, what: "phpMyAdmin"}
+  - {path: "adminer.php", match: "(?i)adminer", class: exposed_admin, what: "Adminer"}
+  - {path: "jenkins/login", match: "(?i)jenkins", class: exposed_admin, what: "Jenkins sign-in"}
+  - {path: "_cat/indices", match: "(?m)^(green|yellow|red)\\s", class: exposed_data_service, what: "Elasticsearch index list"}
+  - {path: "swagger-ui.html", match: "(?i)swagger", class: exposed_admin, what: "Swagger UI"}
+  - {path: "api-docs", match: "\"(swagger|openapi)\"", class: exposed_admin, what: "API description"}
+  - {path: "robots.txt", match: "(?im)^(user-agent|disallow|allow|sitemap):", class: forgotten_hosts, what: "robots.txt"}
+  - {path: ".well-known/security.txt", match: "(?im)^contact:", class: hardening, what: "security.txt"}
+  - {path: "crossdomain.xml", match: "<cross-domain-policy", class: hardening, what: "Flash cross-domain policy"}
+  - {path: "old/", match: "(?i)index of /", class: forgotten_hosts, what: "directory listing"}
+  - {path: "backup/", match: "(?i)index of /", class: exposed_files, what: "directory listing"}
+  - {path: "test/", match: "(?i)index of /", class: forgotten_hosts, what: "directory listing"}
+
+# check_cloud_exposure: anonymous listing requests. {name} is a candidate storage name built from the in-scope
+# host names and the suffixes below. Read-only: one GET per candidate and provider, nothing is written.
+cloud:
+  max_candidates: 30
+  suffixes: ["", "-assets", "-static", "-media", "-uploads", "-backup", "-backups", "-data", "-files", "-dev",
+             "-staging", "-prod", "-public", "-private", "-logs"]
+  providers:
+    aws_s3:
+      url: "https://{name}.s3.amazonaws.com/?max-keys=5"
+      listing: "<ListBucketResult"
+      exists: "(AccessDenied|AllAccessDisabled|PermanentRedirect)"
+      missing: "NoSuchBucket"
+    azure_blob:
+      url: "https://{name}.blob.core.windows.net/?comp=list&maxresults=5"
+      listing: "<EnumerationResults"
+      exists: "(PublicAccessNotPermitted|ResourceNotFound|AuthenticationFailed|InvalidQueryParameterValue)"
+      missing: ""
+    gcp_storage:
+      url: "https://storage.googleapis.com/{name}/?max-keys=5"
+      listing: "<ListBucketResult"
+      exists: "AccessDenied"
+      missing: "NoSuchBucket"
+
+# Providers whose "no such site" page on a dangling name means the name can be claimed by anyone
+# (subdomain takeover). Proof is the dangling record plus this fingerprint; AIRT never claims the resource.
+takeover:
+  - {provider: "GitHub Pages", cname: "github.io", fingerprint: "There isn't a GitHub Pages site here"}
+  - {provider: "Heroku", cname: "herokuapp.com", fingerprint: "No such app"}
+  - {provider: "AWS S3 website", cname: "amazonaws.com", fingerprint: "NoSuchBucket"}
+  - {provider: "Azure App Service", cname: "azurewebsites.net", fingerprint: "404 Web Site not found"}
+  - {provider: "Fastly", cname: "fastly.net", fingerprint: "Fastly error: unknown domain"}
+  - {provider: "Shopify", cname: "myshopify.com", fingerprint: "Sorry, this shop is currently unavailable"}
+  - {provider: "Netlify", cname: "netlify.app", fingerprint: "Not Found - Request ID"}
+  - {provider: "Pantheon", cname: "pantheonsite.io", fingerprint: "The gods are wise"}
+  - {provider: "Surge", cname: "surge.sh", fingerprint: "project not found"}
+  - {provider: "Read the Docs", cname: "readthedocs.io", fingerprint: "unknown to Read the Docs"}
+
+# Services that should not answer on a public address. identify_service names a service; these map it to a class.
+service_classes:
+  exposed_data_service: [mysql, postgresql, ms-sql-s, oracle-tns, mongodb, mongod, redis, memcached, memcache,
+                         elasticsearch, cassandra, couchdb, amqp, rabbitmq, kafka, zookeeper, etcd, influxdb,
+                         neo4j, ldap, nfs, rsync, mqtt, activemq]
+  exposed_admin: [ssh, telnet, ms-wbt-server, rdp, vnc, vnc-http, winrm, wsman, docker, kubernetes, snmp, ajp13,
+                  jmx, rmiregistry, java-rmi, webmin, x11, ipmi, rtsp]
+  unnecessary_service: [ftp, tftp, finger, echo, discard, daytime, chargen, rpcbind, netbios-ssn, microsoft-ds,
+                        smtp, pop3, imap, nntp, printer, ipp, upnp, time]
+
+# Default-credential checks: a short fixed list per service, tried in order. Hard cap and lockout stop are in code.
+default_credentials:
+  max_attempts: 5
+  lockout_signals: ["(?i)locked", "(?i)too many", "(?i)temporarily (blocked|disabled)", "(?i)captcha"]
+  http_basic:
+    - ["admin", "admin"]
+    - ["admin", "password"]
+    - ["root", "root"]
+    - ["tomcat", "tomcat"]
+    - ["admin", ""]

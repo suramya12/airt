@@ -34,8 +34,8 @@ What AIRT does not do, and what is not verified yet. [Back to the README](../REA
   AIRT in a VM or WSL whose only way out is the proxy. See [TRUST-BOUNDARY.md](TRUST-BOUNDARY.md).
 - The sealed runner is verified live on one machine (Windows 11, Docker Desktop 29.9 with WSL 2): self-test,
   blocked direct connections by IP and by name, in-scope traffic through the proxy, AIRT's 403 for out-of-scope,
-  read-only root, uid 1000, and clean-up (`tests/test_p9_live_docker.py`, `AIRT_LIVE_DOCKER=1`). Not yet run on
-  Linux or macOS Docker. The base image is pulled by tag; pin its digest yourself (see [TOOLS.md](TOOLS.md#sealed-runner-recommended-for-autonomous-runs)).
+  read-only root, uid 1000, and clean-up (`tests/test_sealed_runner_docker.py`, `AIRT_LIVE_DOCKER=1`). Not yet run on
+  Linux or macOS Docker. The base image is pinned by digest (see [TOOLS.md](TOOLS.md#sealed-runner-recommended-for-autonomous-runs)).
 - Signed-in testing works through `send_request` sessions, not through `run_shell`.
 - `browser_login` needs a person at the screen (a visible browser window); its tests fill the sign-in form
   with Playwright instead. Only cookies are kept: a login that depends on a token in `localStorage` is not
@@ -59,4 +59,14 @@ What AIRT does not do, and what is not verified yet. [Back to the README](../REA
   appear as findings.
 - Approval is a desktop popup, not a cryptographic identity. A process running as your OS user
   could forge an approval record; `verify_log` would show the edit.
-- Windows 11 is the tested platform. The macOS and Linux launchers haven't been run.
+- Windows 11 is the tested platform. On Linux the checks and both test suites pass in a Debian 12 container
+  (Python 3.12); `setup.sh` and a full engagement have not been run there. Nothing has run on macOS.
+- Infrastructure testing is new in 2.1.0. Scans are TCP connect scans (no UDP, no SYN scans). The version check
+  matches a short list and runs no exploit. Default sign-ins are tried on HTTP Basic pages only. The cloud storage
+  check has never run against a lab target.
+- The lab result is a scripted run, with no model: it shows what the operations can see, not what a model finds.
+  No model has been benchmarked, and no public benchmark suite has been run. See [BENCHMARK.md](BENCHMARK.md).
+- The CI, release and lab workflows have not run on GitHub yet. The steps of the CI workflow were run by hand
+  in a Linux container on Docker Desktop; the Ubuntu and macOS runners and Python 3.11 are unproven.
+- The guard hook has been tested as a process. A refusal has not been watched inside a running Claude Code
+  session, and nothing was run inside Codex.

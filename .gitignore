@@ -17,3 +17,5 @@ config.yaml
 .pt/
 .codex-specs/
 tools/
+lab/results/
+.coverage

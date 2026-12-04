@@ -11,7 +11,7 @@ import html
 import json
 
 from . import evidence as evidence_store
-from . import redact
+from . import infra_validate, redact
 from .common import OpError, data_root
 from .ops import op
 from .store import Store
@@ -101,7 +101,20 @@ def _request_text(req: dict) -> str:
 
 def build_page(doc: dict, rx) -> str:
     obs = doc.get("observation") or {}
-    if doc.get("adapter") == "run_shell":
+    if doc.get("adapter") in infra_validate.RECHECKABLE:
+        # a recon operation: what was run, and the facts its result establishes (the lines a finding cites)
+        target = next((str(obs[k]) for k in ("target", "name", "base", "url", "domain") if obs.get(k)), "")
+        tool = doc.get("tool") or {}
+        title = f"{doc['adapter']}: {target}"[:220]
+        left = f'<span class="ln">{_esc(doc["adapter"])} {_esc(target)}</span>'
+        if tool.get("command"):
+            command = tool["command"]
+            shown = " ".join(str(c) for c in command) if isinstance(command, (list, tuple)) else str(command)
+            left += ("\n" + _esc(" ".join(x for x in (str(tool.get("name") or ""), str(tool.get("version") or "")) if x))
+                     + "\n" + _esc(shown))
+        right = _body_html("\n".join(infra_validate.facts(obs)) or "(the operation recorded no fact line)", rx)
+        names = ("Operation", "Facts")
+    elif doc.get("adapter") == "run_shell":
         title = "run_shell: " + str(obs.get("command") or "")[:200]
         left = f'<span class="ln">{_esc(obs.get("command") or "")}</span>'
         right = f'<span class="ln">exit code {_esc(obs.get("exit_code"))}</span>\n\n' + _body_html(str(obs.get("output") or ""), rx)
@@ -146,7 +159,8 @@ def render_png(page_html: str, width: int = CANVAS) -> tuple[bytes, int]:
 
 
 @op(("evidence_id",), ("highlight", "caption", "finding_id", "run_id"),
-    "Make a report figure from a send_request (or validate_finding replay, or run_shell) evidence: a "
+    "Make a report figure from a send_request (or validate_finding replay, or run_shell) evidence, or from the "
+    "evidence of a recon operation (the operation, the tool command and the fact lines it established): a "
     "Repeater-style PNG with the full request (request line, headers, body) above the response. highlight is a regex; "
     "long bodies are cut to a window around its hits, which are marked. The response is drawn as text, "
     "never rendered, and nothing is fetched. With finding_id the figure is added to that finding's "
@@ -172,9 +186,9 @@ def capture_evidence_screenshot(evidence_id, highlight=None, caption=None, findi
             doc = json.loads(raw.decode("utf-8"))
         except (OSError, ValueError):
             raise OpError(f"evidence {row['id']} could not be read", "bad_input")
-        if doc.get("adapter") not in ("send_request", "run_shell"):
-            raise OpError("capture_evidence_screenshot draws send_request, validate_finding and run_shell "
-                          "evidence; use browser_screenshot for pages", "bad_input")
+        if doc.get("adapter") not in ("send_request", "run_shell", *infra_validate.RECHECKABLE):
+            raise OpError("capture_evidence_screenshot draws send_request, validate_finding, run_shell and recon "
+                          "operation evidence; use browser_screenshot for pages", "bad_input")
         rx = probe._pattern(highlight)
         f = None
         if finding_id not in (None, ""):

@@ -3,8 +3,9 @@
 # default rate limit that is capped by the manifest's autonomy.tool_rate_max (default 20 requests per second).
 #
 # Every flag below was checked against the tool's own documentation (README, --help text or the argparse /
-# optparse definitions in the released source); the `source` lines say where. Network tools that bypass the
-# proxy (nmap, Wireshark) are out of scope for this catalog.
+# optparse definitions in the released source); the `source` lines say where. Network tools that cannot use the
+# proxy (nmap, sslscan, dig) are not in this catalog and never run through run_shell: the recon operations run them
+# in the gated container, with the command line built by AIRT (airt/catalog/recon.yaml, docs/RECON.md).
 #
 # Fields
 #   binaries      names the tool is invoked by (without directory or extension); `scripts` are python files

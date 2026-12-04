@@ -31,6 +31,8 @@ def handle(msg: dict) -> dict | None:
         return None
     params = msg.get("params") or {}
     if method == "initialize":
+        from . import guard
+        guard.CLIENT = guard.client_host((params.get("clientInfo") or {}).get("name")) or guard.host_from_env()
         want = params.get("protocolVersion")
         return _result(mid, {"protocolVersion": want if want in SUPPORTED else SUPPORTED[0],
                              "capabilities": {"tools": {"listChanged": False}},

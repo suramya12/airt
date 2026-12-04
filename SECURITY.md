@@ -20,6 +20,10 @@ Do not include real secrets or data from a target. We aim to answer within a wee
   out of scope.
 - **Approval bypass:** a model, a script or a web page approves a decision, authorizes active testing, amends scope or
   confirms a finding without the analyst's popup.
+- **Power bypass:** a recon operation runs without its power ticked in the popup, or scans an address or port the
+  manifest's network block does not allow.
+- **Guard bypass:** while a run is open in Claude Code or Codex, the model reaches the target or changes AIRT's
+  files through the client's own shell, fetch or browser tools (`docs/GUARD.md` lists the known limits).
 - **Secret leakage:** a password, token, cookie value, API key or MFA code appears in a result, evidence file, log,
   report or transcript.
 - **Audit log tampering:** an event can be changed or removed without `verify_log` noticing, or evidence can change

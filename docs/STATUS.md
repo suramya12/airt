@@ -1,9 +1,10 @@
 # AIRT build status
 
-Updated 2026-12-03. v2.0.0 (pilot mode, agentic hints and lenses, work packets, field-test fixes, token jars, scope amendment, state-changing proof). Resume work from "Next" below.
+Updated 2026-12-04. v2.1.0 (network scope, recon operations, gated container firewall, infrastructure classes, attack-surface report, guard hook, lab and scorer). Resume work from "Next" below; the package table is in [ROADMAP.md](ROADMAP.md).
 
 Tested on: Windows 11 Home (build 26300), Python 3.12.10, Playwright 1.49.1 (Chromium 1148),
-Codex CLI 0.172.0. macOS and Linux: launchers and setup.sh written, **untested**.
+Codex CLI 0.172.0. Linux: lint, type check, release checks, 703 unit tests and 109 live tests pass in a Debian 12
+container (Python 3.12, 2026-12-04); `setup.sh` and a full engagement are **untested** there. macOS: **untested**.
 
 ## What AIRT is now
 
@@ -27,9 +28,9 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 | **MCP server** (`airt mcp`): initialize, tools/list, tools/call; human-only ops hidden | live (stdio subprocess) | tests/test_bridge_mcp_chat.py |
 | **API chat** (`airt chat`): tool loop, all results in one message, refusal/fallback params | fake API client (no spend) | tests/test_bridge_mcp_chat.py |
 | Claude Code wiring: CLAUDE.md imports AGENTS.md, skills mirrored, `.mcp.json` written by `integrate` | file checks | tests/test_bridge_mcp_chat.py |
-| **Pilot mode** (built-in chat): intake form, engine, detectors, pilot panel, mode switch | scripted fake provider against the demo app (finds and validates its SQL injection and reflected XSS) | tests/test_p11_pilot.py, test_p11_detect.py, test_p11_ui.py |
+| **Pilot mode** (built-in chat): intake form, engine, detectors, pilot panel, mode switch | scripted fake provider against the demo app (finds and validates its SQL injection and reflected XSS) | tests/test_pilot_engine.py, test_pilot_detectors.py, test_intake_ui.py |
 | Pilot mode with a live free or local model | **awaiting** | first OpenRouter free-tier run pending |
-| Field-test fixes 1.2.0: ZAP bare-origin context, run_shell redaction, grouped scanner findings, WSTG mapping, attach rules and `split_instance`, `control_session`, `save_body`, budget presets, severity override, authz expiry agreement | unit and local test server | tests/test_p12a_*.py, test_p12c_features.py, test_zap_live.py |
+| Field-test fixes 1.2.0: ZAP bare-origin context, run_shell redaction, grouped scanner findings, WSTG mapping, attach rules and `split_instance`, `control_session`, `save_body`, budget presets, severity override, authz expiry agreement | unit and local test server | tests/test_p12a_*.py, test_control_session_and_save_body.py, test_zap_live.py |
 | Batch finding ops, target back-off, analyst `attach_artifact` | unit, fake popup provider | tests/test_p12b_*.py |
 | **P13 agentic hints**: hint catalog and observations, hint delivery on 7 ops, `ack_hint`, gate G10, reflection lenses gating `complete_run`, work packets (`next_task`), `Read:` guidance on 286 playbook families, `airt-method` skill | unit and demo app; benchmark against top-tier models **awaiting** | tests/test_p13_*.py |
 | Token jars and jar priming, `import_openapi`, coverage realism, target canaries, scope amendment, state-changing proof, `send_requests`, agent-mode `chat.toolset` | unit, local test server, fake popup provider | tests/test_p12d_*.py |
@@ -54,12 +55,12 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 | **Report**: build_report md/html/json/sarif, coverage adds up, fixture warning, HTML escaping | fixture + demo | tests/test_review_report.py |
 | **Signed-in send_request**: session jars, `session_from_account` on demo user-a, no cookie values in output | live (demo app) | tests/test_sessions_burp_handoff.py |
 | **Burp Community**: chaining for send_request, run_shell, browser; out-of-scope never reaches Burp; `burp_import_items` | fake upstream proxy | tests/test_sessions_burp_handoff.py |
-| **Coverage gate**: surface/frontier/cell matrix from crawl and recon, record_coverage rules, coverage_status, complete_run, Claude Code Stop hook and API-chat auto-continue with release valves | live (demo app) + unit | tests/test_coverage_report.py, test_p4b_feedback.py |
-| **Per-finding report**: html/pdf/docx/md/json/sarif, nine-row table per finding, numbered figures, affected-URL instances, draft vs final, portable (no local paths) | live (demo app) | tests/test_coverage_report.py, test_p4d_report.py |
+| **Coverage gate**: surface/frontier/cell matrix from crawl and recon, record_coverage rules, coverage_status, complete_run, Claude Code Stop hook and API-chat auto-continue with release valves | live (demo app) + unit | tests/test_coverage_report.py, test_field_fixes.py |
+| **Per-finding report**: html/pdf/docx/md/json/sarif, nine-row table per finding, numbered figures, affected-URL instances, draft vs final, portable (no local paths) | live (demo app) | tests/test_coverage_report.py, test_report_rendering.py |
 | **Built-in chat** (`airt ui`, launcher menu): provider wizard (OpenRouter, Anthropic, OpenAI, Gemini, Groq, DeepSeek, Mistral, Ollama, LM Studio, custom), keychain-only keys, same tool set as MCP, coverage-gate auto-continue, spend caps, loopback UI with token + Host/Origin checks, no approve route | fake provider servers + headless Chromium | tests/test_builtin_chat.py |
 | **Toolbelt** through run_shell: proxy flag, rate limit, scope check on URL args, forbidden flags, nuclei -no-interactsh, import_tool_output | stub tools | tests/test_toolbelt.py |
 | **Computer-control handoff**: request/submit, drop-folder only, PNG/JPEG/Burp XML/ZAP JSON ingest, popup title fixed | unit | tests/test_sessions_burp_handoff.py |
-| Open target end to end via worker; worker crash surfaces in status; `@file`, `--args-file`, `--header`, `shell: none` | live (demo app) | tests/test_worker_startup.py, test_p1_misc.py |
+| Open target end to end via worker; worker crash surfaces in status; `@file`, `--args-file`, `--header`, `shell: none` | live (demo app) | tests/test_worker_startup.py, test_doctor_and_launchers.py |
 | **Burp** issue import + scan; HSTS/TLS-cookie mapped, offsite dropped | fixture | tests/test_adapters_burp.py (6 w/ postman) |
 | **Postman/newman** run; failed assertions recorded (unmapped, no CWE) | fixture | tests/test_adapters_postman.py |
 | **Browser** navigate / crawl / extract (passive) + interact (active) | live (demo app) | tests/test_browser.py (4) |
@@ -70,23 +71,34 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 | Codex discovers skills/AGENTS.md; runs dry_run + start_engagement from first message | live | codex exec log; run RUN-20261201-193942 |
 | Codex drives worker/row/evidence end to end | **awaiting** | Codex usage limit hit after start; same commands passed by hand |
 | Detached worker inside Codex `workspace-write` sandbox | **awaiting** | detached worker tested outside Codex only |
-| Retest history: plan/record/replay in a separately authorized run, scope refusal, evidence from another run refused, `decide_retest` human-only through the popup path, original finding unchanged after `fixed`, retest report states (html/md/json/docx) | live (demo app, fake popup provider) | tests/test_p7_retest.py |
-| `compare_runs`: templated path matching, class differences, findings without retest, read-only, refusal across clients | live (demo app) | tests/test_p7_retest.py |
-| Evidence integrity: tampered JSON/PNG evidence and a stale export copy caught by `get_evidence`, `verify_evidence`, `build_report` (html/md/json/docx) | live (demo app) | tests/test_p6_evidence.py |
-| HAR 1.2 import: scope, duplicates, malformed entries, size caps; no cookie/Authorization/token value in any data byte | live (demo app, synthetic HAR) | tests/test_p6_evidence.py |
-| Offline reference lookup (CWE, WSTG, ATT&CK) by ID and keyword; report References row falls back to the CWE name | unit | tests/test_p6_evidence.py |
-| Per-run chat spend cap (`max_usd_per_run`, `max_tokens_per_run`) summed over chats and workers, restart, unknown usage fails closed, shown in `coverage_status` | fake provider server | tests/test_p8_scale.py |
-| `browser_login` (human-only, hidden from the model): out-of-scope requests aborted except `login_hosts`, in-scope cookies into `manual:<name>`, no value in any output, log, evidence or file; `request_browser_login` waiting item. The human step is simulated by filling the form with Playwright | live (demo app, Chromium) | tests/test_p8_scale.py |
-| Proxy traffic as `traffic` surfaces: query names become cells, values never stored, dedupe and 500-entry cap, CONNECT counted by origin, `proxy_traffic` | live (local HTTP test server) / unit | tests/test_p8_scale.py |
-| Parallel chat workers (2 to 4): disjoint classes, foreign `record_coverage` refused, concurrent ops without database errors, pause stops all, interrupted workers resume | fake provider server | tests/test_p8_scale.py |
-| Opt-in flags `import_sessions` / `share_traces`: change the digest and the popup text, inert before approval and when off; captured jar from HAR and Burp items (scope and domain filter, latest value wins, expired dropped), no cookie value in any file outside the session store, jar used by `send_request`, `session_drop` | live (local HTTP test server) | tests/test_p8b_optin.py |
-| `worker_traces` / `share_note`: other workers' calls redacted and capped, `since` / `worker` / `limit`, notes visible to all workers, audit events, `trace_sharing_disabled`; two fake workers exchange leads and ownership still holds | fake provider server | tests/test_p8b_optin.py |
-| **Sealed runner** (`runner.mode: docker`): every docker call from one argv builder; `--internal` network, relay to the scope proxy port only, `--cap-drop ALL` / `no-new-privileges` / read-only / tmpfs / uid 1000 / limits, one `/work` mount, no ports, minimal env, `--pull never`; toolbelt `container_path`; `isolation_unavailable` fail closed (no docker, daemon down, image missing, non-internal network, host mode); `isolation: required` + `runner_selftest` within 24 h and same image; docker kill on timeout; cleanup at `complete_run`, `stop`, `runner_cleanup`; doctor; report states the mode | fake `docker` executable, and **live on Docker Desktop 29.9 / Windows 11** (self-test, IP and name leaks blocked, in-scope via proxy, out-of-scope 403, read-only root, uid 1000, cleanup) | tests/test_p9_runner.py, tests/test_p9_live_docker.py |
-| **Depth floors** (1.1.0): `test_family` validated and stored, `depth_not_met` names missing families, toolbelt imports count their declared families, legacy `tested_clean` rows migrate as `depth: legacy`, `next` cells with gaps first | live (local HTTP test server) | tests/test_p10_depth.py |
-| Workflows (`add_workflow`) and the access matrix (`access_matrix`, matrix rules in `record_coverage`) | live (local HTTP test server) | tests/test_p10_depth.py |
-| Critique gates G1 to G9, scanner findings left out, reviewer conversation with read-only tools, "Reviewer checks" in the report | live / fake provider server | tests/test_p10_depth.py |
-| Escalation brief and `chained_from` chain in the report; `chat.fallback_models` switch on 429, spend counts all models | fake provider server | tests/test_p10_depth.py |
-| Route provenance (`source` / `traffic` / both) with old-DB migration; `retest` field on findings | live (demo app) / unit | tests/test_p6_evidence.py |
+| Retest history: plan/record/replay in a separately authorized run, scope refusal, evidence from another run refused, `decide_retest` human-only through the popup path, original finding unchanged after `fixed`, retest report states (html/md/json/docx) | live (demo app, fake popup provider) | tests/test_retest.py |
+| `compare_runs`: templated path matching, class differences, findings without retest, read-only, refusal across clients | live (demo app) | tests/test_retest.py |
+| Evidence integrity: tampered JSON/PNG evidence and a stale export copy caught by `get_evidence`, `verify_evidence`, `build_report` (html/md/json/docx) | live (demo app) | tests/test_evidence_integrity.py |
+| HAR 1.2 import: scope, duplicates, malformed entries, size caps; no cookie/Authorization/token value in any data byte | live (demo app, synthetic HAR) | tests/test_evidence_integrity.py |
+| Offline reference lookup (CWE, WSTG, ATT&CK) by ID and keyword; report References row falls back to the CWE name | unit | tests/test_evidence_integrity.py |
+| Per-run chat spend cap (`max_usd_per_run`, `max_tokens_per_run`) summed over chats and workers, restart, unknown usage fails closed, shown in `coverage_status` | fake provider server | tests/test_chat_budget_and_workers.py |
+| `browser_login` (human-only, hidden from the model): out-of-scope requests aborted except `login_hosts`, in-scope cookies into `manual:<name>`, no value in any output, log, evidence or file; `request_browser_login` waiting item. The human step is simulated by filling the form with Playwright | live (demo app, Chromium) | tests/test_chat_budget_and_workers.py |
+| Proxy traffic as `traffic` surfaces: query names become cells, values never stored, dedupe and 500-entry cap, CONNECT counted by origin, `proxy_traffic` | live (local HTTP test server) / unit | tests/test_chat_budget_and_workers.py |
+| Parallel chat workers (2 to 4): disjoint classes, foreign `record_coverage` refused, concurrent ops without database errors, pause stops all, interrupted workers resume | fake provider server | tests/test_chat_budget_and_workers.py |
+| Opt-in flags `import_sessions` / `share_traces`: change the digest and the popup text, inert before approval and when off; captured jar from HAR and Burp items (scope and domain filter, latest value wins, expired dropped), no cookie value in any file outside the session store, jar used by `send_request`, `session_drop` | live (local HTTP test server) | tests/test_optin_sessions_and_traces.py |
+| `worker_traces` / `share_note`: other workers' calls redacted and capped, `since` / `worker` / `limit`, notes visible to all workers, audit events, `trace_sharing_disabled`; two fake workers exchange leads and ownership still holds | fake provider server | tests/test_optin_sessions_and_traces.py |
+| **Sealed runner** (`runner.mode: docker`): every docker call from one argv builder; `--internal` network, relay to the scope proxy port only, `--cap-drop ALL` / `no-new-privileges` / read-only / tmpfs / uid 1000 / limits, one `/work` mount, no ports, minimal env, `--pull never`; toolbelt `container_path`; `isolation_unavailable` fail closed (no docker, daemon down, image missing, non-internal network, host mode); `isolation: required` + `runner_selftest` within 24 h and same image; docker kill on timeout; cleanup at `complete_run`, `stop`, `runner_cleanup`; doctor; report states the mode | fake `docker` executable, and **live on Docker Desktop 29.9 / Windows 11** (self-test, IP and name leaks blocked, in-scope via proxy, out-of-scope 403, read-only root, uid 1000, cleanup) | tests/test_sealed_runner.py, tests/test_sealed_runner_docker.py |
+| **Depth floors** (1.1.0): `test_family` validated and stored, `depth_not_met` names missing families, toolbelt imports count their declared families, legacy `tested_clean` rows migrate as `depth: legacy`, `next` cells with gaps first | live (local HTTP test server) | tests/test_depth_floors_and_critique.py |
+| Workflows (`add_workflow`) and the access matrix (`access_matrix`, matrix rules in `record_coverage`) | live (local HTTP test server) | tests/test_depth_floors_and_critique.py |
+| Critique gates G1 to G9, scanner findings left out, reviewer conversation with read-only tools, "Reviewer checks" in the report | live / fake provider server | tests/test_depth_floors_and_critique.py |
+| Escalation brief and `chained_from` chain in the report; `chat.fallback_models` switch on 429, spend counts all models | fake provider server | tests/test_depth_floors_and_critique.py |
+| Route provenance (`source` / `traffic` / both) with old-DB migration; `retest` field on findings | live (demo app) / unit | tests/test_evidence_integrity.py |
+| **Network scope** (2.1.0): hosts, wildcards, addresses, ranges, ports, exclusions, three asset states, amendments | live (no network) | tests/test_network_scope.py |
+| **Gated container firewall**: default-deny rules, pinned names, counted drops; a blocked address is unreachable and the tool cannot lift the rules | unit on every platform; **live** on Docker Desktop (Windows) | tests/test_netgate_firewall.py |
+| **Recon operations** (10) and `inventory` | fixture offline; **live against the lab** (dig, nmap, sslscan in the gated container) | tests/test_recon_ops.py, tests/test_lab_live.py |
+| **Infrastructure matrix and 13 classes**: surfaces per host and port, depth floors, `recon_incomplete` gating | unit; **live against the lab** | tests/test_recon_inventory.py, tests/test_lab_live.py |
+| **Re-check of infrastructure findings** with a control | unit; **live against the lab** (13 true claims validated, 1 false claim rejected) | tests/test_lab_live.py |
+| **Approval popup with powers** | stand-in provider; **awaiting** a person clicking the real popup with the new tick boxes | tests/test_recon_powers.py |
+| **Guard hook** for Claude Code and Codex | live as a process; **awaiting** a refusal watched inside Claude Code; nothing run inside Codex | tests/test_harness_guard.py |
+| **Attack-surface section of the report** | unit; **live against the lab** (both layers, untested assets) | tests/test_report_attack_surface.py, tests/test_lab_live.py |
+| **Lab**: 8 containers, 24 planted issues, presence checks, scorer, `python lab/bench.py` | **live**: 24 of 24 present; scripted run 13 of 13 infrastructure issues, no false positive, three runs | lab/, tests/test_lab.py, docs/BENCHMARK.md |
+| **Model benchmark** (strong and small model, three runs each) and a public suite | **awaiting** | docs/BENCHMARK.md |
+| **CI, release and lab workflows** | **awaiting**: never run on GitHub | .github/workflows/ |
 
 ## Honest limitations
 
@@ -107,14 +119,21 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 - `run_shell` on plain Windows: proxy-ignoring programs are not blocked, HTTPS paths are not
   visible to the proxy (origin-level check only), commands run as the analyst's OS user. See
   docs/TRUST-BOUNDARY.md. No real pentest tool (sqlmap, ffuf, nuclei) has been run through it yet.
-- Sealed runner: live-verified on Windows Docker Desktop only; Linux/macOS Docker not run. The Dockerfile pulls the
-  base image by tag; pin its digest.
+- Sealed runner: live-verified on Windows Docker Desktop only; Linux/macOS Docker not run. The base image is
+  pinned by digest.
 - `run_shell` gets no session; signed-in payloads go through `send_request`. The worker's own
   sign-in check gives no MFA/CAPTCHA handoff hint.
 - Eight ZAP passive plugins (10020, 10021, 10036, 10037, 10038, 10054, 10055, 10202) have no
   matching catalog check, so they don't link to rows.
 
 ## Next (in order)
+
+The first items are the open proofs of 2.1.0 (details per package in [ROADMAP.md](ROADMAP.md)):
+
+- Push, and watch the CI, release and lab workflows run on GitHub for the first time.
+- Decide how a model-driven lab run gets its approval, then run a strong and a small model three times per
+  target, and a public benchmark suite; publish the numbers in [BENCHMARK.md](BENCHMARK.md).
+- Click the real approval popup with the recon powers, and watch a guard refusal inside Claude Code and Codex.
 
 0. Roadmap 0.8 to 1.1 is complete: evidence integrity and HAR intake (0.8), retest history (0.9), run budgets, analyst
    browser sign-in, proxy traffic and parallel chat workers (0.10), sealed shell runner, live on Windows Docker Desktop

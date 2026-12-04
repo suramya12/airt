@@ -95,6 +95,10 @@ extraction, no brute force. Stay inside scope and the request budget. A refusal 
 | `llm_app` | `airt-pb-llm-app` | 8 (4) |
 | `info_disclosure` | `airt-pb-info-disclosure` | 8 (2) |
 
+### Infrastructure (hosts and services, filled by recon operations)
+
+`tls_weakness`:`airt-pb-tls-weakness` `exposed_admin`:`airt-pb-exposed-admin` `exposed_data_service`:`airt-pb-exposed-data-service` `default_credentials`:`airt-pb-default-credentials` `known_vulnerable_version`:`airt-pb-known-vulnerable-version` `subdomain_takeover`:`airt-pb-subdomain-takeover` `dns_misconfiguration`:`airt-pb-dns-misconfiguration` `cloud_storage_exposure`:`airt-pb-cloud-storage-exposure` `exposed_files`:`airt-pb-exposed-files` `origin_exposure`:`airt-pb-origin-exposure` `forgotten_hosts`:`airt-pb-forgotten-hosts` `unnecessary_service`:`airt-pb-unnecessary-service` `hardening`:`airt-pb-hardening`
+
 ### Method
 
 - `airt-pb-triage-and-chaining`: triage questions, severity check, evidence hygiene, chain composition, escalation pass.

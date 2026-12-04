@@ -107,6 +107,15 @@ CREATE TABLE IF NOT EXISTS coverage_attempts(
   id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL, surface_id TEXT NOT NULL, param TEXT NOT NULL,
   vuln_class TEXT NOT NULL, family TEXT NOT NULL, evidence_id TEXT NOT NULL, session TEXT, source TEXT, ts TEXT,
   UNIQUE(run_id, surface_id, param, vuln_class, family, evidence_id));
+CREATE TABLE IF NOT EXISTS assets(
+  run_id TEXT NOT NULL, kind TEXT NOT NULL, value TEXT NOT NULL, parent TEXT NOT NULL DEFAULT '', source TEXT,
+  evidence_id TEXT, detail_json TEXT NOT NULL DEFAULT '{}', first_seen TEXT, updated_at TEXT,
+  PRIMARY KEY(run_id, kind, value, parent));
+CREATE TABLE IF NOT EXISTS dns_pins(
+  run_id TEXT NOT NULL, host TEXT NOT NULL, addresses TEXT NOT NULL, names TEXT NOT NULL DEFAULT '[]',
+  resolved_at TEXT, PRIMARY KEY(run_id, host));
+CREATE TABLE IF NOT EXISTS net_usage(
+  run_id TEXT NOT NULL, host TEXT NOT NULL, requests INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(run_id, host));
 CREATE TABLE IF NOT EXISTS workflows(
   run_id TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, surface_id TEXT NOT NULL,
   steps TEXT NOT NULL DEFAULT '[]', assumptions TEXT NOT NULL DEFAULT '[]', created_at TEXT,

@@ -597,6 +597,14 @@ def send_request(run_id, method, url, headers=None, body=None, row_id=None, purp
                 str(method), str(url), _headers(headers), body, session))
         elif finding_id not in (None, "") or before_evidence_id not in (None, ""):
             raise OpError("finding_id and before_evidence_id apply only with state_changing true", "bad_input")
+        if test_class not in (None, ""):                 # full-scope runs: map the host before testing its pages
+            from . import assets
+            run_ = store.get_run(run_id)
+            scope_ = load_manifest(store.get_engagement(run_["engagement_id"])["manifest_path"])
+            if assets.recon_expected(scope_):
+                from urllib.parse import urlsplit as _split
+                assets.require_recon_complete(store, run_id, scope_, _split(str(url)).hostname or "",
+                                              f"testing {test_class}")
         out, detail = perform(store, run_id, method, url, headers, body, row_id, purpose, match,
                               body_offset, body_length, follow_redirects, session, save_body, capture_token,
                               prime_url)

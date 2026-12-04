@@ -22,9 +22,9 @@ runner: {mode: docker, image: "airt-runner:1", memory: "2g", cpus: 2, pids: 512}
 
 `mode: host` (the default) is the behaviour described everywhere else. AIRT finds `docker` from `runner.docker`
 (or `AIRT_RUNNER_DOCKER`), then PATH, then `C:\Program Files\Docker\Docker\resources\bin\docker.exe`. It never pulls
-an image when it runs a command; only the build pulls the base image. `runner/Dockerfile` takes
-`--build-arg PYTHON_BASE=python:3.12-slim@sha256:<digest>`: look up the digest of the image you trust and pin it there
-(the file ships with the tag, not a digest, because a digest has to come from your own pull).
+an image when it runs a command; only the build pulls the base image. `runner/Dockerfile` pins the base by digest;
+to use another base pass `--build-arg PYTHON_BASE=python:3.12-slim@sha256:<digest>`. Every pinned version is listed
+under [Pinned versions](#pinned-versions).
 To demand the runner for a run, add `isolation: required` to the manifest: `autonomy: {mode: full, isolation: required}`.
 
 What AIRT does for each run:
@@ -117,3 +117,33 @@ forbid touching the window titled **AIRT approval** and typing any credentials.
 "Burp Community detected (proxy only)".
 
 **newman:** `npm i -g newman`, then give the model your collection file.
+
+## Pinned versions
+
+Every tool in the runner image has a version that is written down. `scripts/gen_docs.py` builds this table from
+the files named in its last column, and CI fails when the table and the files differ. The versions actually
+installed in a built image are in the bill of materials attached to each release (see
+[CONTRIBUTING.md](../CONTRIBUTING.md)).
+
+<!-- pins:start -->
+
+| Tool | Version | Pinned in |
+|---|---|---|
+| Base image `python:3.12-slim` | `sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016` | `runner/Dockerfile` |
+| `sqlmap` | 1.10.11 (PyPI) | `airt/toolbelt.py` (`PIP_PINS`) |
+| `arjun` | 2.2.7 (PyPI) | `airt/toolbelt.py` (`PIP_PINS`) |
+| `wafw00f` | 2.4.2 (PyPI) | `airt/toolbelt.py` (`PIP_PINS`) |
+| `ffuf` | v2.3.0 (GitHub release of ffuf/ffuf, checked against the checksums published with it) | `airt/toolbelt.py`, `runner/fetch_tools.py` (`RELEASES`) |
+| `nuclei` | v3.11.1 (GitHub release of projectdiscovery/nuclei, checked against the checksums published with it) | `airt/toolbelt.py`, `runner/fetch_tools.py` (`RELEASES`) |
+| `katana` | v1.9.0 (GitHub release of projectdiscovery/katana, checked against the checksums published with it) | `airt/toolbelt.py`, `runner/fetch_tools.py` (`RELEASES`) |
+| `dalfox` | v3.3.0 (GitHub release of hahwul/dalfox, checked against the checksums published with it) | `airt/toolbelt.py`, `runner/fetch_tools.py` (`RELEASES`) |
+| `nmap` | Debian package `nmap` 7.9* from the base image's release; the build fails outside the pattern | `airt/catalog/recon.yaml` |
+| `sslscan` | Debian package `sslscan` 2.* from the base image's release; the build fails outside the pattern | `airt/catalog/recon.yaml` |
+| `dig` | Debian package `bind9-dnsutils` 1:9.* from the base image's release; the build fails outside the pattern | `airt/catalog/recon.yaml` |
+| `iptables` | Debian package `iptables` 1.8.* from the base image's release; the build fails outside the pattern | `airt/catalog/recon.yaml` |
+| `ip` | Debian package `iproute2` 6.* from the base image's release; the build fails outside the pattern | `airt/catalog/recon.yaml` |
+| `jwt_tool` | not installed by AIRT: the analyst installs it on the host | - |
+| `commix` | not installed by AIRT: the analyst installs it on the host | - |
+| Python packages of AIRT | 29 exact pins | `requirements.lock` |
+
+<!-- pins:end -->

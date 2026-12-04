@@ -52,6 +52,12 @@ def store_json(data_root, observation: dict, *, adapter: str, run_id: str, row_i
             "adapter": adapter, "run_id": run_id, "row_id": row_id, "ts_utc": ts}
 
 
+def store_raw(data_root, data: bytes) -> dict:
+    """Raw tool output kept as its own file under its hash. The caller removes secrets first."""
+    sha, rel = _write(Path(data_root), data, "txt")
+    return {"id": "EV-" + sha[:12], "sha256": sha, "path": rel, "bytes": len(data)}
+
+
 def store_png(data_root, data: bytes, *, adapter: str, run_id: str, row_id: str) -> dict:
     sha, rel = _write(Path(data_root), data, "png")
     return {"id": "EV-" + sha[:12], "sha256": sha, "path": rel, "kind": "png",

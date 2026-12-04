@@ -71,11 +71,107 @@ def public_view(a: dict) -> dict:
     return out
 
 
-def popup_proposal(a: dict) -> dict:
-    """Shape the authorization for the approval popup (same keys the provider renders)."""
-    return {"id": a["id"], "action": a["action_text"], "account_alias": a["account"],
-            "environment": a["environment"], "row_id": "(run-level)", "check_id": a["exposure_class"] + "-testing",
-            "reason": a["reason"], "expires_at": a["expires_at"], "effect_if_declined": a["effect_if_declined"]}
+def popup_proposal(a: dict, scope=None) -> dict:
+    """Shape the authorization for the approval popup (same keys the provider renders). With a scope, the recon
+    powers the manifest asks for are listed as `options`: the analyst ticks each one separately."""
+    out = {"id": a["id"], "action": a["action_text"], "account_alias": a["account"],
+           "environment": a["environment"], "row_id": "(run-level)", "check_id": a["exposure_class"] + "-testing",
+           "reason": a["reason"], "expires_at": a["expires_at"], "effect_if_declined": a["effect_if_declined"]}
+    options = power_options(scope) if scope is not None else []
+    if options:
+        out["options"] = options
+        out["options_title"] = "Recon powers (untick any you do not grant)"
+    return out
+
+
+def network_text(scope) -> str:
+    """The network scope in plain numbers, for the popup. Empty for a manifest without a `network` block."""
+    net = getattr(scope, "net", None)
+    if net is None or not net.explicit:
+        return ""
+    d = net.describe()
+    parts = []
+    if d["hosts"]:
+        parts.append("hosts " + ", ".join(d["hosts"]))
+    if d["addresses"]:
+        parts.append(f"address ranges {', '.join(d['addresses'])} ({d['address_count']} addresses in all)")
+    parts.append("ports " + (", ".join(d["ports"]) or "none"))
+    parts.append("protocols " + ", ".join(d["protocols"]))
+    text = ". NETWORK SCOPE: " + "; ".join(parts)
+    ex = d["excluded"]
+    never = [f"{label} {', '.join(ex[key])}" for key, label in (("hosts", "hosts"), ("addresses", "addresses"),
+                                                                 ("ports", "ports")) if ex[key]]
+    if never:
+        text += ". NEVER touched: " + "; ".join(never)
+    if d["shared_addresses"]:
+        text += ". Shared (CDN or hosting) addresses that may be scanned: " + ", ".join(d["shared_addresses"])
+    text += (f". Noise limit: {d['noise']['per_host_rate']} packets per second and "
+             f"{d['noise']['per_host_requests']} probes per host")
+    if d["powers"]:
+        text += f". {len(d['powers'])} RECON POWERS are requested; each is listed below with its own tick box"
+    return text
+
+
+def power_options(scope) -> list[dict]:
+    """[{id, label}] for each recon power the manifest asks for, with the numbers that power means."""
+    net = getattr(scope, "net", None)
+    if net is None or not net.requested_powers():
+        return []
+    from . import assets, recon
+    cat = assets.recon_catalog()
+    d, out = net.describe(), []
+    for power in net.requested_powers():
+        if power == "passive_discovery":
+            label = ("Passive host discovery: look up host names of the in-scope domains in public certificate "
+                     "logs (crt.sh). The domain names go to that service; nothing is sent to the target")
+        elif power == "dns":
+            label = (f"DNS: ask resolver {net.resolver or cat.get('default_resolver')} for the records of in-scope "
+                     "names, and try a zone transfer against in-scope name servers")
+        elif power == "port_scan":
+            ps = net.recon["port_scan"]
+            label = (f"Port scanning: TCP connect scan, profile {ps['profile']} "
+                     f"({len(recon.profile_ports(ps['profile']))} ports, cut down to the port list above), at most "
+                     f"{min(ps['rate'], d['noise']['per_host_rate'])} packets per second per host, on the listed "
+                     f"hosts and {d['address_count']} listed addresses")
+        elif power == "content_discovery":
+            label = (f"Content discovery: request {len(cat.get('content') or [])} fixed paths (backups, "
+                     "source-control folders, configuration files, management pages) on each in-scope web service")
+        elif power == "default_credentials":
+            n = (cat.get("default_credentials") or {}).get("max_attempts", 5)
+            label = (f"Default sign-ins: try at most {n} vendor default user and password pairs on each HTTP Basic "
+                     "sign-in page; stops at a lockout signal")
+        else:
+            n = (cat.get("cloud") or {}).get("max_candidates", 30)
+            label = (f"Cloud storage: ask AWS, Azure and Google whether up to {n} storage names built from the "
+                     "in-scope host names are publicly listable. Requests go to the cloud providers, read only")
+        out.append({"id": power, "label": label})
+    return out
+
+
+def record_grants(store: Store, a: dict, requested: list[str], granted, via: str = "popup") -> list[str]:
+    """Write which recon powers the analyst ticked for this authorization (append-only, hash-chained)."""
+    keep = [p for p in requested if p in set(granted or [])]
+    store.emit(a["run_id"], "authorization.powers",
+               {"auth_id": a["id"], "requested": list(requested), "granted": keep,
+                "not_granted": [p for p in requested if p not in keep], "via": via})
+    return keep
+
+
+def granted_powers(store: Store, run, scope) -> list[str]:
+    """Recon powers in force for this run: asked for by the manifest and ticked in the popup of the current
+    approved authorization. Fail closed: no approval or no record of the ticks means none."""
+    net = getattr(scope, "net", None)
+    requested = net.requested_powers() if net is not None else []
+    if not requested:
+        return []
+    a = latest_for_class(store, run["run_id"], "active")
+    if not a or a["status"] != "approved":
+        return []
+    r = store.conn.execute("SELECT payload_json FROM events WHERE type='authorization.powers' AND "
+                           "json_extract(payload_json,'$.auth_id')=? ORDER BY id DESC LIMIT 1", (a["id"],)).fetchone()
+    if not r:
+        return []
+    return [p for p in (json.loads(r[0]).get("granted") or []) if p in requested]
 
 
 def _model_requests_text(scope) -> str:
@@ -110,10 +206,11 @@ def _optin_text(scope) -> str:
 
 
 def needs_popup(scope) -> bool:
-    """`auto` pre-authorizes vetted scanners only. Model-written requests and autonomous mode
+    """`auto` pre-authorizes vetted scanners only. Model-written requests, autonomous mode and recon powers
     always need the popup."""
+    net = getattr(scope, "net", None)
     return (scope.active_testing != "auto" or bool((getattr(scope, "model_requests", None) or {}).get("enabled"))
-            or getattr(scope, "autonomous", False))
+            or getattr(scope, "autonomous", False) or bool(net is not None and net.requested_powers()))
 
 
 def approval_command(run_id: str) -> str:
@@ -144,7 +241,7 @@ def create_authorization(store: Store, run, scope, exposure_class: str = "active
         "origins": origins, "account": account, "environment": scope.environment,
         "action_text": (f"Run active security tests ({exposure_class} scans, API collection runs, "
                         f"payload checks) against {origins} as {account}" + _model_requests_text(scope)
-                        + _optin_text(scope) + _budget_text(scope)),
+                        + _optin_text(scope) + network_text(scope) + _budget_text(scope)),
         "reason": "Active testing sends crafted traffic to the target; it needs the analyst's go-ahead once per run.",
         "effect_if_declined": "All active rows become not assessed ('active testing declined'); passive results still delivered.",
         "expires_at": iso(expires), "nonce": secrets.token_hex(16),

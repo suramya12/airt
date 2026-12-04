@@ -1,0 +1,176 @@
+"""Release and supply chain: one version in four places, a complete lockfile, pinned actions, a base image pinned by
+digest, tool releases pinned by tag, a generated table of every pin, and a kit that ships what CI needs."""
+import importlib.util
+import json
+from pathlib import Path
+
+import pytest
+import yaml
+
+from airt import __version__, toolbelt
+
+KIT = Path(__file__).resolve().parent.parent
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location(name, KIT / "scripts" / f"{name}.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+ck = load("check_release")
+gen = load("gen_docs")
+build = load("build_release")
+
+
+def workflow(name):
+    return yaml.safe_load((KIT / ".github" / "workflows" / name).read_text(encoding="utf-8"))
+
+
+def steps_text(wf):
+    return "\n".join(str(s.get("run") or s.get("uses") or "") for job in wf["jobs"].values() for s in job["steps"])
+
+
+def test_the_release_checks_pass_on_this_tree():
+    assert ck.problems() == []
+    assert ck.problems(f"v{__version__}") == []
+    assert set(ck.versions().values()) == {__version__}
+
+
+def test_a_tag_that_is_not_the_version_fails(capsys):
+    (line,) = ck.problems("v0.0.1")
+    assert "the tag must be v" + __version__ in line
+    assert ck.main(["--tag", "v0.0.1"]) == 1 and "v0.0.1" in capsys.readouterr().out
+    assert ck.main(["--tag", f"v{__version__}"]) == 0
+
+
+def test_a_version_written_differently_in_one_place_fails(monkeypatch):
+    real = ck._read
+
+    def read(rel):
+        text = real(rel)
+        return text.replace(f'version = "{__version__}"', 'version = "9.9.9"') if rel == "pyproject.toml" else text
+    monkeypatch.setattr(ck, "_read", read)
+    out = ck.problems()
+    assert any("the version differs" in x and "pyproject.toml 9.9.9" in x for x in out)
+
+
+def test_a_changelog_without_the_entry_fails(monkeypatch):
+    real = ck._read
+    monkeypatch.setattr(ck, "_read", lambda rel: "# Changelog\n" if rel == "CHANGELOG.md" else real(rel))
+    assert "CHANGELOG.md first entry: no version found" in ck.problems()
+
+
+def test_a_base_image_without_a_digest_fails(monkeypatch):
+    real = ck._read
+
+    def read(rel):
+        text = real(rel)
+        return text.replace("@sha256:", "-") if rel == "runner/Dockerfile" else text
+    monkeypatch.setattr(ck, "_read", read)
+    assert "runner/Dockerfile: the base image is not pinned by digest" in ck.problems()
+
+
+def test_an_action_named_by_tag_fails(tmp_path, monkeypatch):
+    folder = tmp_path / ".github" / "workflows"
+    folder.mkdir(parents=True)
+    (folder / "x.yml").write_text("jobs:\n  a:\n    steps:\n      - uses: actions/checkout@v4\n"
+                                  "      - uses: actions/setup-python@" + "a" * 40 + "  # v5\n"
+                                  "      - uses: ./local-action\n", encoding="utf-8")
+    monkeypatch.setattr(ck, "ROOT", tmp_path)
+    assert ck.unpinned_actions() == [".github/workflows/x.yml: actions/checkout@v4 is not pinned to a commit"]
+
+
+def test_the_lockfile_pins_everything_a_locked_package_needs(monkeypatch):
+    from importlib import metadata
+
+    from packaging.requirements import Requirement
+    assert ck.lock_gaps() == []
+    lock = ck.lock_names()
+    assert len(lock) >= 25 and all(v for v in lock.values())
+    # take one real dependency out of the lock: the check names it
+    for name in lock:
+        try:
+            needs = [Requirement(t) for t in metadata.requires(name) or []]
+        except metadata.PackageNotFoundError:
+            continue
+        deps = [ck.re.sub(r"[-_.]+", "-", r.name.lower()) for r in needs
+                if r.marker is None or r.marker.evaluate({"extra": ""})]
+        deps = [d for d in deps if d in lock]
+        if deps:
+            break
+    else:
+        pytest.fail("no locked package with a locked dependency")
+    short = {k: v for k, v in lock.items() if k != deps[0]}
+    monkeypatch.setattr(ck, "lock_names", lambda rel="requirements.lock": short)
+    assert f"requirements.lock: {name} needs {deps[0]}, which is not pinned" in ck.lock_gaps()
+
+
+def test_every_dev_tool_is_pinned_exactly():
+    lines = [x.strip() for x in (KIT / "requirements-dev.txt").read_text(encoding="utf-8").splitlines()]
+    lines = [x for x in lines if x and not x.startswith("#")]
+    assert lines and all("==" in x for x in lines)
+    names = {x.split("==")[0].lower() for x in lines}
+    assert {"pytest", "pytest-cov", "pyflakes", "mypy", "types-pyyaml", "coverage"} <= names
+
+
+def test_the_pinned_versions_table_is_the_generated_one():
+    text = (KIT / "docs" / "TOOLS.md").read_text(encoding="utf-8")
+    assert gen.render_pins(text) == text, "docs/TOOLS.md is stale: run python scripts/gen_docs.py"
+    table = text[text.index(gen.PINS_START):text.index(gen.PINS_END)]
+    for tool, spec in toolbelt.RELEASES.items():
+        assert tool in table and spec["tag"] in table
+    assert "sha256:" in table and "nmap" in table and f"{len(ck.lock_names())} exact pins" in table
+
+
+def test_a_tool_release_with_another_tag_is_refused(tmp_path):
+    spec = toolbelt.RELEASES["ffuf"]
+
+    def fetch(url):
+        assert url == toolbelt.GITHUB_API.format(repo=spec["repo"], tag=spec["tag"])   # the pinned tag, never "latest"
+        return json.dumps({"tag_name": "v0.0.1", "assets": []}).encode()
+    with pytest.raises(ValueError, match=f"asked for release {spec['tag']}, the answer is v0.0.1"):
+        toolbelt.install_release("ffuf", tmp_path / "tools", fetch=fetch, plat="windows-amd64", log=lambda *_: None)
+    assert not (tmp_path / "tools").exists() or not list((tmp_path / "tools").iterdir())
+
+
+def test_the_kit_ships_what_a_clean_checkout_needs_to_test_and_release():
+    files = set(build.collect())
+    for rel in ("requirements.lock", "requirements-dev.txt", "pyproject.toml", "CHANGELOG.md", "SECURITY.md",
+                "CONTRIBUTING.md", "scripts/build_release.py", "scripts/check_release.py", "scripts/gen_docs.py",
+                "scripts/sync_skills.py", "scripts/op_notes.yaml", "runner/Dockerfile", "runner/fetch_tools.py",
+                "tests/conftest.py", "tests/netlab.py", "tests/test_release.py", "tests/fixtures/recon/nmap_scan.xml",
+                ".claude/settings.json", ".codex/hooks.json", ".codex/config.toml", "docs/TOOLS.md", "docs/GUARD.md"):
+        assert rel in files, rel
+    assert not [f for f in files if build._match(f, build.DENY)]
+    assert not [f for f in files if f.startswith((".venv/", "dist/", "data/")) or f.endswith((".db", ".pem", ".key"))]
+    assert build.check_leaks(sorted(files)) == []
+
+
+def test_ci_scans_dependencies_and_secrets_and_gates_on_every_job():
+    wf = workflow("ci.yml")
+    jobs = wf["jobs"]
+    assert set(jobs["required"]["needs"]) == set(jobs) - {"required"}
+    text = steps_text(wf)
+    assert "pip-audit" in text and "requirements.lock" in text and "requirements-dev.txt" in text
+    assert "gitleaks/gitleaks-action@" in text and "scripts/check_release.py" in text
+    assert "scripts/gen_docs.py --check" in text and "scripts/sync_skills.py --check" in text
+
+
+def test_the_release_workflow_builds_from_a_tag_with_one_command_and_attaches_the_artifacts():
+    wf = workflow("release.yml")
+    trigger = wf.get("on") or wf.get(True)                      # YAML reads a bare "on" as a boolean
+    assert trigger == {"push": {"tags": ["v*"]}}
+    text = steps_text(wf)
+    assert 'scripts/check_release.py --tag "$GITHUB_REF_NAME"' in text
+    assert "python scripts/build_release.py --out release" in text
+    assert "anchore/sbom-action@" in text and "cyclonedx-json" in text and "airt.runner build --with-tools" in text
+    assert "gh release create" in text and "release/*" in text and "check_release.py --notes" in text
+
+
+def test_release_notes_are_the_newest_changelog_entry():
+    notes = ck.notes()
+    assert notes.strip() and not notes.startswith("## ") and "\n## " not in notes
+    first = (KIT / "CHANGELOG.md").read_text(encoding="utf-8").split("\n## ")[1]
+    assert first.startswith(__version__) and notes.strip() in first

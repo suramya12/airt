@@ -15,7 +15,7 @@ import re
 import uuid
 from pathlib import Path
 
-from . import __version__, auditlog, coverage as coverage_engine, critique, findings
+from . import __version__, auditlog, coverage as coverage_engine, critique, findings, report_surface
 from .common import OpError, data_root, now_iso
 from .evidence import checked_bytes
 from .ops import _truthy, op
@@ -41,6 +41,14 @@ SCHEMA_DOC = {
     "schema": "airt.findings/1: this file. findings[] lists every finding of the run, duplicates included "
               "(analyst-confirmed ones only in a final report).",
     "findings[].finding_id": "AIRT finding id (F-...).",
+    "findings[].layer": "infrastructure (supported by evidence of a recon operation; assets[] lists the hosts and "
+                        "services that evidence covers) or application.",
+    "attack_surface": "in_scope false with a note when the manifest has no network block. Otherwise: network_scope, "
+                      "powers {requested, granted, not_granted}, counts, assets[] (host, address, state, scanned, "
+                      "ports), not_scanned[] {asset, why}, unapproved[] (found, never approved, untested), "
+                      "recon_complete, cells {total, closed, open, by_class}, open_cells[] {asset, vuln_class, why}, "
+                      "closed_untested[] (not_applicable or blocked, with the recorded reason). Lists stop at 200 "
+                      "entries; the *_total fields give the full count.",
     "findings[].severity": "critical|high|medium|low|info as given by the source; unrated when empty.",
     "findings[].source_kind": "tool (scanner import), model (propose_finding) or analyst.",
     "findings[].review_status": "proposed|validated|model_false_positive|confirmed|false_positive|duplicate. "
@@ -271,6 +279,12 @@ def collect(store: Store, run_id: str, out_dir: Path | None = None) -> dict:
         limits.append("Some results are sample data, not observations of the target.")
     cov = coverage_engine.status_data(store, run_id, 10)
     cov.update(coverage_engine.provenance_summary(store.conn, run_id))
+    surface = report_surface.collect(store, run_id, scope, run, entries)
+    if surface["in_scope"] and (surface["cells"]["open"] or not surface["recon_complete"] or surface["not_scanned"]):
+        limits.append("Infrastructure coverage is not complete: the attack surface section lists what was not "
+                      "scanned and every open cell with its reason.")
+    if surface["in_scope"] and surface["unapproved"]:
+        limits.append(f"{surface['unapproved_total']} asset(s) were found and never approved: they were not tested.")
     d = {
         "schema": SCHEMA, "schema_doc": SCHEMA_DOC, "generated_at": now_iso(),
         "header": {
@@ -286,6 +300,7 @@ def collect(store: Store, run_id: str, out_dir: Path | None = None) -> dict:
             and dict(store.conn.execute("SELECT name,sha256 FROM inputs WHERE id=?", (run["input_id"],)).fetchone())},
         "fixture_warning": bool(fixture_why), "fixture_reasons": fixture_why,
         "coverage": coverage(rows, notes), "row_counts": row_counts(rows), "coverage_matrix": cov,
+        "attack_surface": surface,
         "model_verdicts": [{"row_id": r["row_id"], "title": r["title"], "airt_verdict": r["verdict"],
                             **notes[r["row_id"]]} for r in rows if r["row_id"] in notes],
         "findings": entries, "scanner_imports": scanner, "integrity_warnings": sorted(warnings),
@@ -493,6 +508,8 @@ def render_md(d: dict, ctx: dict) -> str:
                        ("Run ended", h["ended_at"] or "not ended"),
                        ("Build seen", h["build_seen"]), ("Account", h["account"])):
         out.append(f"- {label}: {_md(val)}")
+    if d.get("attack_surface"):
+        out += [""] + report_surface.render_md(d["attack_surface"], ctx["details"], d["findings"])[:-1]
     out += ["", "## Coverage", "", f"Checklist rows: **{c['total']}**", ""]
     for label, key in (("Rows with an AIRT verdict (pass or fail)", "airt_verdict"),
                        ("Rows AIRT finished as inconclusive", "airt_inconclusive"),

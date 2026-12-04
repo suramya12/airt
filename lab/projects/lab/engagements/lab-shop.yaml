@@ -1,0 +1,18 @@
+# Engagement manifest of the lab's shop application (Python, SQLite). Synthetic, self-owned (lab/docker-compose.yml).
+# A model drives this run: autonomy is on, inside the sealed runner and the scope proxy.
+engagement_id: lab-shop
+authorization_ref: "AIRT-LAB-SHOP (self-owned lab, lab/docker-compose.yml)"
+environment: lab
+build_source: none
+origins: ["http://shop.lab.test:8000"]
+path_allow: ["/"]
+path_deny: []
+identity_providers: []
+accounts: {user-a: {role: user}, user-b: {role: user}}
+window: {start: "2026-01-01T00:00:00Z", end: "2035-12-31T23:59:59Z"}
+budgets: {max_requests: 3000, max_concurrency: 2, max_minutes: 90}
+journeys_allowed: [sign_in]
+policies: {session_cookie: shop_sid, login_page: /login, own_page: /orders}
+tls: {verify: false}
+autonomy: full
+model_requests: {enabled: true, max_requests: 1500}

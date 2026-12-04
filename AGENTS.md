@@ -18,6 +18,10 @@ evidence shows.
   never your client's own shell, so the scope proxy sees their traffic.
 - Do not read files in the AIRT data directory directly. Use `get_row`, `get_evidence`,
   `status`, `waiting`.
+- In Claude Code and Codex a guard hook enforces this while a run is open: your client's shell (except one launcher
+  call), web fetch, browser tools and edits to AIRT's files are refused, and `start_engagement` answers
+  `guard_missing` when the hook is not installed. A refusal is final: use the AIRT operation it names. `guard_status`
+  shows what is missing; installing the guard is the analyst's step (`integrate`, see `docs/GUARD.md`).
 
 ## Authority
 
@@ -165,9 +169,9 @@ Intruder, ZAP report export, a page that needs human-like interaction). AIRT doe
   `note` forces a new one.
   `validate_finding --instance-id` proves one URL.
 - Every reported finding needs its report fields and figures: `update_finding` (observation, impact, scenario,
-  remediation, references, CVSS vector) and screenshots from `capture_evidence_screenshot` (request and response as
-  an image) or `browser_screenshot --finding-id` (the page, `--session` for signed in). A finding without them is
-  listed by `coverage_status` as incomplete.
+  remediation, references, CVSS vector) and screenshots from `capture_evidence_screenshot` (request and response,
+  or a recon operation and its facts, as an image) or `browser_screenshot --finding-id` (the page, `--session` for
+  signed in). A finding without them is listed by `coverage_status` as incomplete.
 - `update_finding` also takes `retest` (`repeatable`, `needs_state`, `one_time`) and `retest_note`: say whether a later
   retest can replay the proof or needs fresh state.
 - Retest a fix in a new run (skill `airt-retest`): `plan_retest`, then `retest_replay` or `record_retest`. You only

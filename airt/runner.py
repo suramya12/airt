@@ -558,6 +558,13 @@ def doctor_entries(store: Store | None = None) -> list[dict]:
 
 
 # ----------------------------------------------------------------------------- build (setup.ps1 -Runner, setup.sh --runner)
+def recon_pins() -> str:
+    """`package=version-pattern` for each recon tool of the gated container (airt/catalog/recon.yaml)."""
+    import yaml
+    tools = yaml.safe_load((Path(__file__).resolve().parent / "catalog" / "recon.yaml").read_text(encoding="utf-8"))["tools"]
+    return " ".join(f"{t['apt']['package']}={t['apt']['version']}" for t in tools.values())
+
+
 def build(with_tools: bool = False, log=print) -> int:
     from . import toolbelt
     cfg = config()
@@ -566,10 +573,12 @@ def build(with_tools: bool = False, log=print) -> int:
         log("docker was not found; install Docker Desktop (or set runner.docker in config.yaml), then run setup again")
         return 1
     ctx = tools_context()
-    args = {"WITH_TOOLS": "1" if with_tools else "0", "PIP_PINS": " ".join(toolbelt.PIP_PINS.values())}
+    args = {"WITH_TOOLS": "1" if with_tools else "0", "PIP_PINS": " ".join(toolbelt.PIP_PINS.values()),
+            "RECON_PINS": recon_pins()}
     cmd = argv("build", cfg, dockerfile=ctx / "Dockerfile", context=ctx, build_args=args)
     log("docker " + subprocess.list2cmdline(cmd))
-    log("(the base image python:3.12-slim is pulled by this build; pin it with --build-arg PYTHON_BASE=...@sha256:<digest>)")
+    log("(this build pulls the base image python:3.12-slim by the digest in runner/Dockerfile and the Debian packages "
+        "of the recon tools; docs/TOOLS.md lists every pinned version)")
     return subprocess.run([binary, *cmd]).returncode
 
 

@@ -1,0 +1,79 @@
+# AIRT lab
+
+Targets with weaknesses planted on purpose, the list of what was planted, and a scorer. It answers one question
+with a number: of the things that are wrong here, how many does AIRT find, and how much does it report that is
+not there.
+
+Everything is synthetic. The applications are vulnerable on purpose: the lab network is internal, publishes no
+port, and must never be attached to another network.
+
+## One command
+
+```
+python lab/bench.py
+```
+
+It needs Docker. It builds and starts the lab, proves every planted weakness is present, runs AIRT against the
+infrastructure targets, scores the run, writes `lab/results/` and removes the lab again (`--keep` leaves it up,
+`--down` removes it). The published numbers are in [docs/BENCHMARK.md](../docs/BENCHMARK.md).
+
+## What is in it
+
+| Target | What it is | Address |
+|---|---|---|
+| `shop` | Web shop, Python and SQLite | `shop.lab.test:8000` |
+| `notes` | Notes API, Node.js | `notes.lab.test:3000` |
+| `portal` | Staff portal, PHP on Apache | `portal.lab.test` |
+| `edge` | nginx 1.18.0 in front of the portal, old TLS, a staging site under a name no DNS record lists | `www.lab.test` |
+| `admin` | Device console with the vendor's default sign-in | `admin.lab.test:8080` |
+| `cache` | Redis without a password | `cache.lab.test:6379` |
+| `files` | FTP | `files.lab.test:21` |
+| `dns` | Name server of `lab.test`: zone transfer for anyone, no SPF or DMARC, a dangling name | `ns1.lab.test` |
+
+Network `10.77.0.0/24`. The targets sit in `10.77.0.0/27`; the tool containers above it.
+
+## Files
+
+| File | What it holds |
+|---|---|
+| `docker-compose.yml` | The lab. Tool containers (`verify`, `airt`) start only on demand |
+| `ground-truth.yaml` | Every planted issue: target, class, severity, place. The matching rules are at the top |
+| `verify.py`, `verify-probes.yaml` | One presence check per planted issue. The lab is not used for a score until all pass |
+| `score.py` | Compares a run's `findings.json` with the ground truth |
+| `bench.py` | The one command |
+| `projects/lab/` | Engagement manifests (`lab-infra`, `lab-shop`, `lab-notes`, `lab-portal`), credential refs, sign-in journey |
+| `seed.json` | The two synthetic users of the web applications |
+| `results/` | Output of `bench.py` |
+
+## By hand
+
+```
+docker compose -f lab/docker-compose.yml up -d --build
+docker compose -f lab/docker-compose.yml --profile tools run --rm verify
+docker compose -f lab/docker-compose.yml --profile tools run --rm airt
+docker compose -f lab/docker-compose.yml --profile tools down -v
+```
+
+`airt` is AIRT in a container inside the lab network. It starts AIRT's gated tool containers through the Docker
+socket, so it has the same power over this Docker host as you do. `/var/airt-lab` is a folder on the Docker host
+that both see under the same path; run data and results land there.
+
+## Scoring a run of your own
+
+```
+python lab/score.py --report <report folder>/findings.json --target infra --out result.json
+python lab/score.py --spread result-1.json result-2.json result-3.json
+```
+
+`--target` is one of `infra`, `shop`, `notes`, `portal`. A finding counts for an issue when its class fits (from
+its CWE), its place fits (the URL path and parameter, or the host or service its evidence covers) and, where two
+issues share class and place, its words fit. `found` needs a finding that AIRT's re-check validated; a matching
+finding without that is `found_unvalidated`. A finding that matches nothing planted and nothing on the
+`tolerated` list is a false positive.
+
+## Adding a planted issue
+
+1. Plant it in the target.
+2. Add it to `ground-truth.yaml` with a new id.
+3. Add a presence check with the same id to `verify.py`; inputs go in `verify-probes.yaml`, not in the code.
+4. `python -m pytest tests/test_lab.py` checks the three agree.

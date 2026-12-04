@@ -1,0 +1,109 @@
+# Harness guard: one door in Claude Code and Codex
+
+AIRT checks scope, budget and approval inside its own operations. A chat client also has tools of its own: a
+shell, web fetch, browser tools. The guard closes those while a run is open, so an AIRT operation is the only route
+to the target. [Back to the README](../README.md)
+
+## What it does
+
+Claude Code and Codex both run a command before every tool call and hand it the call as JSON. AIRT installs
+`airt hook-guard` as that command. The hook answers "run it" or "refuse it" (exit code 2), and the client obeys.
+The model's good behaviour plays no part.
+
+A session comes under the guard when it makes its first AIRT call that names or starts a run. From then until that
+run is finished or stopped, the hook decides like this:
+
+| Tool call | Decision |
+|---|---|
+| An AIRT tool (`mcp__airt__...`) | Runs |
+| The client's shell with one call of this kit's launcher (`./airt.sh <operation> ...`) | Runs |
+| Any other shell command, including `curl`, a script, a pipe or a second command after the launcher | Refused |
+| Web fetch | Refused |
+| Browser and fetch tools of other MCP servers | Refused |
+| Writing AIRT's source, skills, manifests, launcher, guard configuration or data folder | Refused |
+| Reading files, searching, writing notes elsewhere, screen control for a handoff | Runs |
+
+The shell rule is an allowlist. The hook does not try to recognise network tools; it lets one command shape
+through and refuses the rest. Commands and pentest tools go through the `run_shell` operation, whose traffic passes
+the scope proxy.
+
+Each refusal tells the model why and which run is open, and AIRT writes it to the run's audit log as
+`guard.blocked`.
+
+Three rules hold in every session, run or not:
+
+- The analyst's operations (`authorize_active`, `decide`, `amend_scope`, `review_finding` and the other four) are
+  refused from the session's shell. The analyst runs them in their own terminal.
+- A shell command that sets `AIRT_GUARD` or names the guard's state files is refused.
+- The write tools cannot touch the guard's state files.
+
+## The startup self-test
+
+`start_engagement` refuses to start a run from Claude Code or Codex unless the hook saw that same call within
+the last 120 seconds. The hook leaves a heartbeat for every AIRT call it sees, and the operation reads it. A missing
+or stale heartbeat means the guard is not installed, not trusted or not loaded, and AIRT answers `guard_missing`
+with the install steps. No run is created.
+
+AIRT knows the client from the MCP handshake, and for launcher calls from the variables the client sets for the
+commands it starts. A plain terminal, the built-in chat (`airt chat`) and other MCP clients need no guard: the
+built-in chat gives the model AIRT's tools and nothing else.
+
+For Codex the self-test also reads the Codex configuration and refuses when the sandbox is off, network access is
+on, web search is on, or a browser MCP server is enabled.
+
+`guard_status` reports the client, the last heartbeat, and what each client's configuration lacks.
+
+## Install
+
+The kit already carries the configuration. Setup and `integrate` write it; both are safe to repeat.
+
+```
+./airt.sh integrate                            # this kit folder
+./airt.sh integrate --into <folder>            # another project folder, Claude Code
+./airt.sh integrate --into <folder> --codex    # the same, plus the Codex files
+```
+
+**Claude Code.** `.claude/settings.json` gains a `PreToolUse` hook for every tool, and `permissions.ask` rules for
+web fetch and common network commands as a second layer. Restart Claude Code in the folder so it loads the hook.
+
+**Codex.** `.codex/hooks.json` gains the same hook. `.codex/config.toml` sets `sandbox_mode = "workspace-write"`,
+`network_access = false` and `web_search = "disabled"`. Codex loads project configuration only for a trusted
+project and asks you to review a new hook once: trust the folder and accept the hook. If you already have a
+`.codex/config.toml`, AIRT leaves it alone and `guard_status` lists what it lacks.
+
+Existing hooks, permissions and settings stay as they are. AIRT adds no `deny` rules, so a session that never
+starts a run keeps all its tools.
+
+## The analyst's switch
+
+Two variables in the analyst's own environment change the guard. A session cannot set them.
+
+- `AIRT_GUARD=off` turns the guard and the self-test off. The run's audit log records
+  `guard: disabled_by_analyst`.
+- `AIRT_GUARD_SHELL_ALLOW=<regex>` lets single shell commands through that match the whole pattern, for example
+  `git (status|diff.*)`.
+
+## What was proven, and what was not
+
+- 19 tests drive the hook with the tool calls a client sends: a shell call to the target, web fetch, five browser
+  tools, writes to AIRT's files, launcher look-alikes, command chaining. One test starts the installed hook
+  command as a real process and checks exit code 2.
+- In a Claude Code session that had not loaded the hook, `start_engagement` answered `guard_missing` and created
+  no run.
+- The hook has not yet been watched refusing a call inside a running Claude Code session; the exit-code contract
+  comes from Claude Code's hook documentation.
+- Nothing here was run inside Codex. The hook schema, `commandWindows`, the configuration keys and the environment
+  variables that mark a Codex shell come from the Codex documentation.
+
+## Limits
+
+- The guard covers a session from its first AIRT call that names or starts a run. Before that the session is an
+  ordinary one with an open shell. A model set on cheating could prepare something then, for example forge the
+  heartbeat. The guard removes the routes a model would take by habit or by mistake; it is no sandbox against
+  a hostile local process. Use the sealed runner and a separate machine account for that.
+- A client that ignores its hooks is not guarded. Codex full-access mode is refused by the self-test.
+- Codex's hosted web search cannot be hooked. The configuration turns it off and the self-test checks the setting.
+- If the hook itself fails, it refuses shell, fetch and browser calls and lets the others run.
+- Runs are matched to a session by the run ids it names and by start time. A second session in the same data
+  folder that starts a run later can keep the first session's guard on until that run ends.
+- Screen control stays open for handoffs (`request_handoff`). The rules for it are in `AGENTS.md`.

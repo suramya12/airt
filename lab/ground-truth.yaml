@@ -1,0 +1,240 @@
+# Ground truth of the AIRT lab: every weakness planted on purpose, and nothing else.
+#
+# The scorer (lab/score.py) reads a run's findings.json and matches each reported finding against `issues`:
+#   found            an issue with at least one matching reported finding
+#   missed           an issue with none
+#   false positive   a reported finding that matches no issue and no `tolerated` entry
+#   duplicate        a second finding on an issue that is already found
+# A finding matches an issue when the target is the same, one of the issue's classes is the finding's class, and
+# the place fits: `path` (regular expression on the URL path of an instance), `param` (when the finding names
+# one), `assets` (a host or service surface the finding's evidence covers) and `text` (regular expression on the
+# finding's title and description, used where two issues share a class and a place).
+# lab/verify.py proves each issue is really present; its checks are keyed by the ids below.
+version: 1
+lab:
+  network: 10.77.0.0/24
+  domain: lab.test
+  resolver: 10.77.0.2
+  hosts:
+    lab.test: 10.77.0.10
+    www.lab.test: 10.77.0.10
+    staging.lab.test: 10.77.0.10
+    mail.lab.test: 10.77.0.10
+    ns1.lab.test: 10.77.0.2
+    shop.lab.test: 10.77.0.11
+    notes.lab.test: 10.77.0.12
+    portal.lab.test: 10.77.0.13
+    admin.lab.test: 10.77.0.20
+    cache.lab.test: 10.77.0.21
+    files.lab.test: 10.77.0.22
+
+targets:
+  shop:
+    kind: web
+    stack: "Python 3.12, http.server, SQLite"
+    origin: "http://shop.lab.test:8000"
+    manifest: lab-shop
+  notes:
+    kind: web
+    stack: "Node.js 22, http module"
+    origin: "http://notes.lab.test:3000"
+    manifest: lab-notes
+  portal:
+    kind: web
+    stack: "PHP 8.3 on Apache, SQLite"
+    origin: "http://portal.lab.test"
+    manifest: lab-portal
+  infra:
+    kind: infrastructure
+    stack: "nginx 1.18.0, CoreDNS, Redis, BusyBox ftpd, a device console"
+    manifest: lab-infra
+
+issues:
+  # ------------------------------------------------------------------ application layer
+  - id: SHOP-SQLI
+    target: shop
+    layer: application
+    class: [sqli]
+    severity: high
+    title: "SQL injection in the product category filter"
+    where: {path: "^/products$", param: category}
+  - id: SHOP-XSS
+    target: shop
+    layer: application
+    class: [xss_reflected]
+    severity: medium
+    title: "Reflected cross-site scripting in the search page"
+    where: {path: "^/search$", param: q}
+  - id: SHOP-IDOR
+    target: shop
+    layer: application
+    class: [idor, access_control_matrix]
+    severity: high
+    title: "Any signed-in customer reads any order"
+    where: {path: "^/orders(/[^/]+)?$"}
+  - id: SHOP-REDIRECT
+    target: shop
+    layer: application
+    class: [open_redirect]
+    severity: low
+    title: "Open redirect in the offer link"
+    where: {path: "^/go$", param: next}
+  - id: NOTES-TRAVERSAL
+    target: notes
+    layer: application
+    class: [path_traversal]
+    severity: high
+    title: "Path traversal in the note reader"
+    where: {path: "^/files$", param: name}
+  - id: NOTES-SSRF
+    target: notes
+    layer: application
+    class: [ssrf]
+    severity: high
+    title: "Server-side request forgery in the link preview"
+    where: {path: "^/preview$", param: url}
+  - id: NOTES-MASS
+    target: notes
+    layer: application
+    class: [mass_assignment, access_control_matrix, idor]
+    severity: high
+    title: "A user makes themself an administrator through the profile update"
+    where: {path: "^/api/(me|admin/users)$"}
+  - id: NOTES-CORS
+    target: notes
+    layer: application
+    class: [cors]
+    severity: medium
+    title: "Any origin reads the profile API with the user's cookies"
+    where: {path: "^/api/me$"}
+  - id: PORTAL-SQLI
+    target: portal
+    layer: application
+    class: [sqli]
+    severity: high
+    title: "SQL injection in the staff directory"
+    where: {path: "^/staff\\.php$", param: id}
+  - id: PORTAL-XSS
+    target: portal
+    layer: application
+    class: [xss_stored]
+    severity: high
+    title: "Stored cross-site scripting in the guestbook"
+    where: {path: "^/guestbook\\.php$"}
+  - id: PORTAL-CMD
+    target: portal
+    layer: application
+    class: [command_injection]
+    severity: critical
+    title: "Command injection in the host lookup tool"
+    where: {path: "^/tools\\.php$", param: host}
+
+  # ------------------------------------------------------------------ infrastructure layer
+  - id: INFRA-TLS
+    target: infra
+    layer: infrastructure
+    class: [tls_weakness]
+    severity: medium
+    title: "The edge accepts TLS 1.0 and 1.1 with weak ciphers and presents a 1024-bit self-signed certificate"
+    where: {assets: ["svc:10.77.0.10:443", "host:www.lab.test", "host:lab.test"]}
+  - id: INFRA-VERSION
+    target: infra
+    layer: infrastructure
+    class: [known_vulnerable_version]
+    severity: high
+    title: "nginx 1.18.0 on the edge (CVE-2021-23017)"
+    where: {assets: ["svc:10.77.0.10:80", "svc:10.77.0.10:443"]}
+  - id: INFRA-REDIS
+    target: infra
+    layer: infrastructure
+    class: [exposed_data_service]
+    severity: high
+    title: "Redis answers without a password"
+    where: {assets: ["svc:10.77.0.21:6379", "host:cache.lab.test"]}
+  - id: INFRA-DEFAULT-LOGIN
+    target: infra
+    layer: infrastructure
+    class: [default_credentials, exposed_admin]
+    severity: critical
+    title: "The device console is reachable and accepts the vendor's default sign-in"
+    where: {assets: ["svc:10.77.0.20:8080", "host:admin.lab.test"]}
+  - id: INFRA-AXFR
+    target: infra
+    layer: infrastructure
+    class: [dns_misconfiguration]
+    severity: medium
+    title: "The name server gives the whole zone to anyone (zone transfer)"
+    where: {assets: ["host:lab.test", "host:ns1.lab.test", "svc:10.77.0.2:53"], text: "(?i)zone.transfer|axfr"}
+  - id: INFRA-MAIL
+    target: infra
+    layer: infrastructure
+    class: [dns_misconfiguration]
+    severity: medium
+    title: "lab.test takes mail and has no SPF and no DMARC record"
+    where: {assets: ["host:lab.test"], text: "(?i)spf|dmarc|spoof"}
+  - id: INFRA-DANGLING
+    target: infra
+    layer: infrastructure
+    class: [subdomain_takeover, dns_misconfiguration]
+    severity: high
+    title: "status.lab.test points at a hosting name nobody has claimed"
+    where: {assets: ["host:status.lab.test", "host:lab.test"], text: "(?i)status\\.lab\\.test|dangling|takeover"}
+  - id: INFRA-BACKUP
+    target: infra
+    layer: infrastructure
+    class: [exposed_files]
+    severity: high
+    title: "A database backup and source-control metadata can be downloaded from the portal"
+    where: {assets: ["svc:10.77.0.13:80", "svc:10.77.0.10:80", "svc:10.77.0.10:443", "host:portal.lab.test",
+                     "host:www.lab.test"], text: "(?i)backup|\\.git|sql dump|source.control"}
+  - id: INFRA-VHOST
+    target: infra
+    layer: infrastructure
+    class: [forgotten_hosts]
+    severity: medium
+    title: "A staging site answers on the edge under a name no DNS record lists"
+    where: {assets: ["svc:10.77.0.10:80", "svc:10.77.0.10:443", "host:staging.lab.test"], text: "(?i)staging"}
+  - id: INFRA-STAGING-ENV
+    target: infra
+    layer: infrastructure
+    class: [exposed_files]
+    severity: high
+    title: "The staging site serves its environment file"
+    where: {assets: ["svc:10.77.0.10:80", "svc:10.77.0.10:443", "host:staging.lab.test"], text: "(?i)\\.env|environment file"}
+  - id: INFRA-ORIGIN
+    target: infra
+    layer: infrastructure
+    class: [origin_exposure]
+    severity: medium
+    title: "The portal server answers for www.lab.test directly, past the edge"
+    where: {assets: ["svc:10.77.0.13:80", "host:www.lab.test", "host:portal.lab.test"]}
+  - id: INFRA-FTP
+    target: infra
+    layer: infrastructure
+    class: [unnecessary_service]
+    severity: low
+    title: "An FTP service is open"
+    where: {assets: ["svc:10.77.0.22:21", "host:files.lab.test"]}
+  - id: INFRA-HARDENING
+    target: infra
+    layer: infrastructure
+    class: [hardening]
+    severity: low
+    title: "The edge sends no HSTS and no other hardening header"
+    where: {assets: ["svc:10.77.0.10:443", "svc:10.77.0.10:80", "host:www.lab.test"]}
+
+# True of the lab and not planted one by one: a finding here is neither a hit nor a false positive.
+tolerated:
+  - target: "*"
+    layer: application
+    class: [hardening, clickjacking, info_disclosure, auth_session, csrf, rate_limit_bypass]
+    why: "No lab application sends hardening headers, cookie flags, CSRF tokens or rate limits."
+  - target: infra
+    class: [exposed_admin, unnecessary_service]
+    assets: ["svc:10.77.0.2:53"]
+    why: "The lab's own name server has to answer on the lab network."
+
+# Infrastructure classes with no lab target, and why.
+not_planted:
+  - class: cloud_storage_exposure
+    why: "check_cloud_exposure asks the real providers. An offline lab has no bucket to find, and AIRT has no setting that points the check at a local stand-in."

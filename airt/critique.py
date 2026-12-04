@@ -47,8 +47,8 @@ def _gate(code: str, ok: bool, reason: str) -> dict:
     return {"gate": code, "name": GATES[code], "result": "PASS" if ok else "FAIL", "reason": reason}
 
 
-def finding_class(f) -> str | None:
-    return coverage.class_for_cwe(f["cwe"])
+def finding_class(store: Store, f) -> str | None:
+    return coverage.finding_class(store, f)
 
 
 def _skills_read(store: Store, run_id: str) -> set[str]:
@@ -119,7 +119,7 @@ def evaluate_run(store: Store, run_id: str, statuses=LIVE) -> dict:
               ("duplicate", "false_positive", "model_false_positive")]
     out = {}
     for f in live:
-        cls, status = finding_class(f), f.get("review_status") or "proposed"
+        cls, status = finding_class(store, f), f.get("review_status") or "proposed"
         sev = str(f.get("severity") or "").strip().lower()
         gates = []
         # G1
@@ -181,7 +181,7 @@ def evaluate_run(store: Store, run_id: str, statuses=LIVE) -> dict:
         for o in others:
             if o["id"] == f["id"] or pos[o["id"]] >= pos[f["id"]]:
                 continue
-            okey = finding_class(o) or ("cwe-" + findings._norm_cwe(o["cwe"]) if o["cwe"] else o["title"].casefold())
+            okey = finding_class(store, o) or ("cwe-" + findings._norm_cwe(o["cwe"]) if o["cwe"] else o["title"].casefold())
             if okey == key and mine & {(findings._loc(i["url"]), (i["param"] or "").casefold())
                                        for i in findings.list_instances(store, o["id"])}:
                 dup = o["id"]

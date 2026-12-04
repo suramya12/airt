@@ -192,8 +192,9 @@ def _prepare(target_url, scope_id, credential_profile, checklist_path, column_ma
 @op(("target_url", "scope_id", "credential_profile", "checklist_path"), ("column_map",),
     "Import a checklist, map rows to checks, create a run (no network).")
 def start_engagement(target_url, scope_id, credential_profile, checklist_path, column_map=None):
-    from . import authz
+    from . import authz, guard
 
+    harness = guard.check_start()          # in Claude Code or Codex: no run without the guard hook (guard_missing)
     p = _prepare(target_url, scope_id, credential_profile, checklist_path, column_map)
     scope, store = p["scope"], Store(data_root())
     run_id = f"RUN-{datetime.now(timezone.utc):%Y%m%d-%H%M%S}-{_secrets.token_hex(2)}"
@@ -242,6 +243,7 @@ def start_engagement(target_url, scope_id, credential_profile, checklist_path, c
                                 "checklist": p["path"].name, "sha256": p["sha"],
                                 "manifest_digest": scope.digest, "rows": p["counts"]}
             auditlog.append(store.conn, run_id, "run.created", auditlog_payload)
+            auditlog.append(store.conn, run_id, "guard.checked", harness)
     finally:
         store.close()
     n = p["counts"]["executable"]
@@ -252,9 +254,18 @@ def start_engagement(target_url, scope_id, credential_profile, checklist_path, c
         "engagement": scope.engagement_id, "scope_id": scope_id, "environment": scope.environment,
         "target": target_url, "account_alias": p["alias"], "open_target": p["open_target"],
         "checklist": {"name": p["path"].name, "sha256": p["sha"]}, "run_id": run_id,
-        "rows": p["counts"],
+        "rows": p["counts"], "harness": harness,
         "next_action": f"{next_action}; the other rows stay visible for triage",
     }
+
+
+@op((), ("folder",),
+    "Whether the harness guard is in place: which client drives AIRT (Claude Code, Codex or other), when the guard "
+    "hook last ran, and what each client's configuration in the project folder still lacks. A run starts from "
+    "Claude Code or Codex only with the guard. Reads only.")
+def guard_status(folder=None):
+    from . import guard
+    return guard.status(Path(folder) if folder not in (None, "") else None)
 
 
 @op(("target_url", "scope_id", "credential_profile", "checklist_path"), ("column_map",),
@@ -430,7 +441,19 @@ def get_evidence(evidence_id):
         if e["kind"] in ("png", "jpeg"):
             return {"evidence_id": e["id"], "kind": e["kind"], "sha256": e["sha256"], "path": str(path),
                     "run_id": e["run_id"], "row_id": e["row_id"]}
+        if e["kind"] == "text":                          # raw tool output kept beside its record
+            text = raw.decode("utf-8", "replace")
+            return {"evidence_id": e["id"], "kind": "text", "sha256": e["sha256"], "path": str(path),
+                    "run_id": e["run_id"], "adapter": e["adapter"], "chars": len(text), "text": text[:BODY_VIEW],
+                    "truncated": len(text) > BODY_VIEW}
         doc = json.loads(raw.decode("utf-8"))
+        rawref = doc.get("raw")
+        if isinstance(rawref, dict) and rawref.get("id"):      # the record counts only while its raw output is intact
+            r = store.conn.execute("SELECT * FROM evidence WHERE id=?", (rawref["id"],)).fetchone()
+            state = checked_bytes(store.data_root, r)[1] if r else "missing"
+            if state != "ok" or r["sha256"] != rawref.get("sha256"):
+                raise OpError(f"raw output {rawref['id']} of evidence {e['id']} is {state if state != 'ok' else 'mismatch'}",
+                              "evidence_tampered")
         if e["adapter"] == "attach_artifact":
             obs = doc["observation"]
             if len(obs["text"]) > BODY_VIEW:
@@ -620,6 +643,8 @@ def _print_auth(a: dict) -> None:
             ("Expires (UTC)", a["expires_at"]), ("Scope digest", a["scope_digest"]))
     for label, val in rows:
         print(f"  {label + ':':<17}{val}", file=sys.stderr)
+    for opt in a.get("options") or []:
+        print(f"  [power] {opt['id']}: {opt['label']}", file=sys.stderr)
     print("", file=sys.stderr, flush=True)
 
 
@@ -643,7 +668,8 @@ def authorize_active_with_provider(provider, run_id, decline=False) -> dict:
             return {"run_id": run_id, "auth_id": current["id"], "status": "approved",
                     "decided_at": current["decided_at"],
                     "note": "active testing is already authorized for this run"}
-        _print_auth(a)
+        proposal = authz.popup_proposal(a, scope)
+        _print_auth({**a, "options": proposal.get("options")})
         digest = authz.auth_digest(a)
         proposed = authz._event_payload(store, "authorization.proposed", a["id"])
         if not proposed or proposed.get("auth_digest") != digest:
@@ -653,15 +679,21 @@ def authorize_active_with_provider(provider, run_id, decline=False) -> dict:
             return {"run_id": run_id, "auth_id": a["id"], "status": "declined"}
         if not provider.available():
             return {"run_id": run_id, "auth_id": a["id"], "status": "pending", "reason": "provider_unavailable"}
+        from .trust.provider import confirm_with_options
         try:
-            answer = provider.confirm(authz.popup_proposal(a))
+            answer, ticked = confirm_with_options(provider, proposal)
         except PresenceUnavailable as e:
             return {"run_id": run_id, "auth_id": a["id"], "status": "pending", "reason": f"provider_unavailable: {e}"}
         if answer == "approved":
             approved = authz.approve(store, a["id"], digest, "popup")
-            return {"run_id": run_id, "auth_id": a["id"], "status": "approved",
-                    "decided_at": approved["decided_at"],
-                    "next_action": f"run_worker --run-id {run_id}"}
+            out = {"run_id": run_id, "auth_id": a["id"], "status": "approved",
+                   "decided_at": approved["decided_at"],
+                   "next_action": f"run_worker --run-id {run_id}"}
+            requested = scope.net.requested_powers()
+            if requested:
+                granted = authz.record_grants(store, approved, requested, ticked)
+                out["powers"] = {"granted": granted, "not_granted": [p for p in requested if p not in granted]}
+            return out
         if answer == "declined":
             authz.decline(store, a["id"])
             return {"run_id": run_id, "auth_id": a["id"], "status": "declined"}
@@ -696,6 +728,12 @@ def authz_status(run_id):
             out["note"] = "vetted scanners run under auto; model-written requests (send_request) need this approval"
         if a:
             out["authorization"] = authz.public_view(a)
+        if scope.net.explicit:
+            requested = scope.net.requested_powers()
+            granted = authz.granted_powers(store, run, scope) if ok else []
+            out["network"] = scope.net.describe()
+            out["powers"] = {"requested": requested, "granted": granted,
+                             "not_granted": [p for p in requested if p not in granted]}
         if not ok:
             out["next_action"] = f"authorize_active --run-id {run_id}"
         return out
@@ -901,7 +939,8 @@ def doctor():
 for _mod in ("airt.adapters.ops", "airt.browser.ops", "airt.intake", "airt.probe", "airt.shell", "airt.review",
              "airt.report", "airt.sessions", "airt.handoff", "airt.coverage", "airt.evidence_shot",
              "airt.toolbelt", "airt.retest", "airt.compare", "airt.login", "airt.traffic", "airt.worker_share", "airt.runner",
-             "airt.workflow", "airt.critique", "airt.escalate", "airt.artifact", "airt.openapi", "airt.scope_amend", "airt.state_change", "airt.batch", "airt.hints", "airt.lenses", "airt.packets"):
+             "airt.workflow", "airt.critique", "airt.escalate", "airt.artifact", "airt.openapi", "airt.scope_amend", "airt.state_change", "airt.batch", "airt.hints", "airt.lenses", "airt.packets",
+             "airt.assets", "airt.recon", "airt.infra_validate"):
     try:
         __import__(_mod)
     except ImportError:

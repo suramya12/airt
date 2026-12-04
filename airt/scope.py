@@ -10,6 +10,7 @@ from urllib.parse import unquote, urlsplit
 import yaml
 
 from .common import OpError, sha256_bytes
+from .netscope import NetScope
 
 REQUIRED = ["engagement_id", "authorization_ref", "environment", "origins", "path_allow",
             "accounts", "journeys_allowed", "policies"]
@@ -104,6 +105,7 @@ class Scope:
             self.window = (_ts(w["start"]), _ts(w["end"])) if w else None
         except (KeyError, ValueError) as e:
             raise OpError(f"manifest window is invalid: {e}", "bad_manifest")
+        self.net = NetScope(data.get("network"), self.origins)     # hosts, addresses, ports, recon powers
         self.requests_used = 0
         self._t0: float | None = None
 

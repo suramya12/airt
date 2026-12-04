@@ -1,6 +1,7 @@
 # AIRT features
 
-Everything AIRT does, by stage of an engagement, and the 38 vulnerability classes with their depth floors. [Back to the README](../README.md).
+Everything AIRT does, by stage of an engagement, and the 38 application classes with their depth floors. The 13
+infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to the README](../README.md).
 
 ![The autonomous loop: scope, one approval, map the surface, coverage matrix, test each cell with packets and hints, depth floor check, prove and reflect, report; a stop hook sends the model back while cells or lenses are open](img/airt-loop.svg)
 
@@ -28,6 +29,19 @@ Everything AIRT does, by stage of an engagement, and the 38 vulnerability classe
   not yet observed".
 - **Traffic you already have.** `import_har` reads a HAR export from DevTools or another proxy, and
   `burp_import_items` reads Burp "Save items".
+
+### Map the infrastructure
+
+- **Network scope.** A `network` block in the manifest lists hosts, wildcards, addresses, ranges and ports, with
+  exclusions that always win. The approval popup names each recon power with a tick box. See [SCOPE.md](SCOPE.md).
+- **Recon as typed operations.** `discover_hosts`, `resolve_dns`, `scan_ports`, `identify_service`, `audit_tls`,
+  `probe_web`, `discover_content`, `match_known_vulns`, `check_cloud_exposure` and `check_default_credentials`. dig,
+  nmap and sslscan run in a gated container whose firewall passes only the approved addresses and ports. See
+  [RECON.md](RECON.md).
+- **An inventory.** `inventory` lists every host, address, open port, service and web service with its scope
+  state. A host nobody approved gets no traffic and is reported as untested.
+- **Infrastructure cells.** Each host and open port is a surface in the coverage matrix. Nothing on a host can be
+  closed before its ports are scanned, its services identified and its TLS ports audited.
 
 ### Test every cell, deeply
 

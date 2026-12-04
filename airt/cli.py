@@ -146,7 +146,8 @@ def main(argv=None) -> int:
                                              "doc": o.doc} for n, o in sorted(ops.OPS.items())},
                           "also": ["start [--menu | --builtin]", "ui (local chat)", "worker --run RUN [--foreground] [--until-idle] [--headed]", "mcp  (MCP server over stdio)", "chat (terminal chat)",
                           "integrate [--into FOLDER]  (wire the kit into Claude Code, or into another project folder)",
-                          "hook-stop  (Claude Code Stop hook: the coverage gate)"]})
+                          "hook-stop  (Claude Code Stop hook: the coverage gate)",
+                          "hook-guard --host claude|codex  (PreToolUse hook: AIRT is the only route to the target)"]})
         name, rest = argv[0], argv[1:]
         if name == "worker":
             return _worker_cmd(rest)
@@ -162,6 +163,9 @@ def main(argv=None) -> int:
                 return hook_stop_main()
             except Exception:
                 return 0
+        if name == "hook-guard":               # normally answered in __main__ before this module loads
+            from .guard import hook_main
+            return hook_main(rest)
         if name == "chat":                     # terminal chat over the Anthropic API
             from .chat import main as chat_main
             return chat_main()

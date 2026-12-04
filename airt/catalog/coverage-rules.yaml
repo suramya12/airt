@@ -521,6 +521,134 @@ classes:
       - {id: action_survival, name: "Framed action"}
 
 # class -> skill that holds its playbook
+  # ---- infrastructure classes (HOST and SERVICE surfaces; filled by recon operations, see `infra` below)
+  tls_weakness:
+    name: "Weak TLS configuration"
+    min_families: 4
+    cwe: [326, 327, 295]
+    wstg: [WSTG-CRYP-01]
+    families:
+      - {id: protocol_versions, name: "Protocol versions"}
+      - {id: cipher_strength, name: "Cipher strength"}
+      - {id: certificate_validity, name: "Certificate validity"}
+      - {id: certificate_names, name: "Certificate names"}
+      - {id: known_tls_flaws, name: "Known TLS flaws"}
+  exposed_admin:
+    name: "Exposed management interface"
+    min_families: 2
+    cwe: [284, 306]
+    wstg: [WSTG-CONF-05]
+    families:
+      - {id: port_state, name: "Port state"}
+      - {id: service_identification, name: "Service identification"}
+      - {id: interface_reachability, name: "Interface reachability"}
+      - {id: management_paths, name: "Management paths"}
+  exposed_data_service:
+    name: "Exposed data service"
+    min_families: 2
+    cwe: [306, 668]
+    wstg: [WSTG-CONF-01]
+    families:
+      - {id: port_state, name: "Port state"}
+      - {id: service_identification, name: "Service identification"}
+      - {id: version_detection, name: "Version detection"}
+      - {id: anonymous_access, name: "Anonymous access"}
+  default_credentials:
+    name: "Default credentials"
+    min_families: 2
+    cwe: [798, 521]
+    wstg: [WSTG-ATHN-02]
+    families:
+      - {id: vendor_defaults, name: "Vendor defaults"}
+      - {id: lockout_respected, name: "Lockout respected"}
+      - {id: default_account_review, name: "Default account review"}
+  known_vulnerable_version:
+    name: "Known vulnerable version"
+    min_families: 2
+    cwe: [1104, 937]
+    wstg: [WSTG-INFO-02, WSTG-CONF-01]
+    families:
+      - {id: version_detection, name: "Version detection"}
+      - {id: known_cve_lookup, name: "Known CVE lookup"}
+      - {id: benign_confirmation, name: "Benign confirmation"}
+  subdomain_takeover:
+    name: "Subdomain takeover"
+    min_families: 2
+    cwe: [284]
+    wstg: [WSTG-CONF-10]
+    families:
+      - {id: dangling_record_check, name: "Dangling record check"}
+      - {id: provider_fingerprint, name: "Provider fingerprint"}
+      - {id: claim_feasibility, name: "Claim feasibility"}
+  dns_misconfiguration:
+    name: "DNS misconfiguration"
+    min_families: 2
+    cwe: [200, 290]
+    wstg: [WSTG-INFO-04]
+    families:
+      - {id: record_review, name: "Record review"}
+      - {id: mail_spoofing_records, name: "Mail spoofing records"}
+      - {id: zone_transfer, name: "Zone transfer"}
+      - {id: wildcard_and_dnssec, name: "Wildcard and DNSSEC"}
+  cloud_storage_exposure:
+    name: "Cloud storage exposure"
+    min_families: 2
+    cwe: [552, 668]
+    wstg: [WSTG-CONF-11]
+    families:
+      - {id: name_enumeration, name: "Name enumeration"}
+      - {id: anonymous_listing, name: "Anonymous listing"}
+      - {id: anonymous_read, name: "Anonymous read"}
+  exposed_files:
+    name: "Exposed files"
+    min_families: 3
+    cwe: [538, 548, 552]
+    wstg: [WSTG-CONF-04]
+    families:
+      - {id: vcs_metadata, name: "Source-control metadata"}
+      - {id: backup_files, name: "Backup files"}
+      - {id: config_files, name: "Configuration files"}
+      - {id: directory_listing, name: "Directory listing"}
+  origin_exposure:
+    name: "Origin exposure behind a CDN"
+    min_families: 1
+    cwe: [668]
+    wstg: [WSTG-INFO-10]
+    families:
+      - {id: direct_origin_request, name: "Direct origin request"}
+      - {id: certificate_name_match, name: "Certificate name match"}
+      - {id: dns_history_review, name: "DNS history review"}
+  forgotten_hosts:
+    name: "Forgotten hosts and environments"
+    min_families: 2
+    cwe: [16, 200]
+    wstg: [WSTG-INFO-04]
+    families:
+      - {id: certificate_log_review, name: "Certificate log review"}
+      - {id: web_service_inventory, name: "Web service inventory"}
+      - {id: virtual_host_probe, name: "Virtual host probe"}
+      - {id: environment_markers, name: "Environment markers"}
+  unnecessary_service:
+    name: "Unnecessary service"
+    min_families: 2
+    cwe: [16, 668]
+    wstg: [WSTG-CONF-01]
+    families:
+      - {id: port_state, name: "Port state"}
+      - {id: service_identification, name: "Service identification"}
+      - {id: version_detection, name: "Version detection"}
+      - {id: exposure_review, name: "Exposure review"}
+  hardening:
+    name: "Baseline hardening"
+    min_families: 3
+    cwe: [16, 319, 523]
+    wstg: [WSTG-CONF-07, WSTG-CONF-02]
+    families:
+      - {id: transport_redirect, name: "Transport redirect"}
+      - {id: hsts, name: "HSTS"}
+      - {id: security_headers, name: "Security headers"}
+      - {id: banner_exposure, name: "Banner exposure"}
+
 playbooks:
   sqli: airt-pb-sqli
   xss_reflected: airt-pb-xss
@@ -560,6 +688,32 @@ playbooks:
   llm_app: airt-pb-llm-app
   crlf_injection: airt-pb-crlf-injection
   clickjacking: airt-pb-clickjacking
+  tls_weakness: airt-pb-tls-weakness
+  exposed_admin: airt-pb-exposed-admin
+  exposed_data_service: airt-pb-exposed-data-service
+  default_credentials: airt-pb-default-credentials
+  known_vulnerable_version: airt-pb-known-vulnerable-version
+  subdomain_takeover: airt-pb-subdomain-takeover
+  dns_misconfiguration: airt-pb-dns-misconfiguration
+  cloud_storage_exposure: airt-pb-cloud-storage-exposure
+  exposed_files: airt-pb-exposed-files
+  origin_exposure: airt-pb-origin-exposure
+  forgotten_hosts: airt-pb-forgotten-hosts
+  unnecessary_service: airt-pb-unnecessary-service
+  hardening: airt-pb-hardening
+
+# Infrastructure cells. Hosts and services found by recon are rows of the same matrix: a HOST surface per in-scope
+# host (`host:<name>`) and a SERVICE surface per open port (`svc:<address>:<port>`). Which classes each gets:
+infra:
+  host_cells: [dns_misconfiguration, subdomain_takeover, forgotten_hosts, cloud_storage_exposure, origin_exposure]
+  service_cells: [known_vulnerable_version]          # every open port
+  tls_cells: [tls_weakness]                          # the port speaks TLS
+  web_cells: [hardening, exposed_files, exposed_admin]   # the port speaks HTTP or HTTPS
+  login_cells: [default_credentials]                 # the web service asks for HTTP Basic sign-in
+  with_class: {}                                     # extra cells that follow a named service class
+  # A host's cells may be closed, and its web surfaces tested, only when recon is complete for it: every address
+  # scanned with the approved profile, every open port identified, every TLS port audited.
+  recon_complete: [ports_scanned, services_identified, tls_audited]
 
 # Cells that every parameter gets (query, body, json, path)
 every_param: [sqli, xss_reflected]

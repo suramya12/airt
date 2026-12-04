@@ -328,7 +328,8 @@ def propose_finding(run_id, title, severity, evidence_ids, cwe="", owasp="", cvs
         if not dup:
             from . import hints
             out["self_check"] = SELF_CHECK
-            hints.attach(out, hints.observe_finding(store, run_id, {"cwe": cwe, "url": url, "param": param}))
+            hints.attach(out, hints.observe_finding(store, run_id, {"cwe": cwe, "url": url, "param": param,
+                                                                    "evidence_ids": ids}))
         return out
     finally:
         store.close()
@@ -420,7 +421,8 @@ def _stored_request(store: Store, run_id: str, evidence_id: str, name: str) -> t
 
 
 @op(("run_id", "finding_id", "evidence_id"),
-    ("expect_regex", "expect_status", "control_evidence_id", "session", "instance_id", "control_session"),
+    ("expect_regex", "expect_status", "control_evidence_id", "session", "instance_id", "control_session",
+     "target"),
     "Prove a finding: AIRT replays the stored request of a send_request evidence (same scope, budget, "
     "pause and header rules as send_request) and checks expect_regex (matches the full response body or "
     "headers) and/or expect_status. control_evidence_id is a harmless send_request that is replayed too; "
@@ -429,9 +431,21 @@ def _stored_request(store: Store, run_id: str, evidence_id: str, name: str) -> t
     "or `anonymous`) replays only the control in that session; when omitted the control uses `session`, else "
     "the session its own stored request used. instance_id names the "
     "affected URL being proved (from propose_finding or record_coverage); it becomes 'validated' too. "
-    "On success the finding becomes 'validated'.", exposure="active")
+    "On success the finding becomes 'validated'. When evidence_id is the evidence of a recon operation "
+    "(scan_ports, identify_service, audit_tls, resolve_dns, probe_web, discover_content, ...), AIRT instead runs "
+    "that operation again on the same target and expect_regex must match one of the fresh fact lines (for example "
+    "`port 10.0.0.5 6379/tcp open redis`, `tls issue weak_protocol`, `content hit /.git/HEAD`) and must not match "
+    "the control; target (address:port) picks one port of a scan.", exposure="active")
 def validate_finding(run_id, finding_id, evidence_id, expect_regex=None, expect_status=None,
-                     control_evidence_id=None, session=None, instance_id=None, control_session=None):
+                     control_evidence_id=None, session=None, instance_id=None, control_session=None, target=None):
+    from . import infra_validate
+    probe_store = Store(data_root())
+    try:
+        recon_evidence = infra_validate.is_recon_evidence(probe_store, evidence_id)
+    finally:
+        probe_store.close()
+    if recon_evidence:             # an infrastructure finding: re-check the claim and a control (infra_validate.py)
+        return infra_validate.validate(run_id, finding_id, evidence_id, expect_regex, target)
     store = Store(data_root())
     try:
         f = _finding(store, finding_id)

@@ -5,7 +5,7 @@
 **A guarded harness for AI-driven web penetration testing.**
 The model does the testing. AIRT enforces scope, depth and proof. You approve what matters.
 
-![version](https://img.shields.io/badge/version-2.0.0-1E3A5F)
+![version](https://img.shields.io/badge/version-2.1.0-1E3A5F)
 ![license](https://img.shields.io/badge/license-MIT-2DA44E)
 ![python](https://img.shields.io/badge/python-3.11%2B-0969DA)
 ![tests](https://img.shields.io/badge/tests-652%20passing%20offline-2DA44E)
@@ -31,8 +31,8 @@ records it, and refuses to call a test finished until it went deep enough.
 Three ideas carry the design.
 
 - **One door.** The model reaches the target through AIRT operations, and each one passes a scope check, a budget
-  and the log. The built-in chat gives the model no other tools. In Claude Code and Codex the runtime rules in
-  [`AGENTS.md`](AGENTS.md) forbid any other route.
+  and the log. The built-in chat gives the model no other tools. In Claude Code and Codex a guard hook refuses
+  any other route while a run is open ([docs/GUARD.md](docs/GUARD.md)).
 - **One approval.** Attack traffic waits for a desktop popup that you click. The popup names every power the run
   gets and its budgets. A "yes" typed in chat approves nothing.
 - **Evidence for every claim.** AIRT stores each request and response under its hash, replays a finding's proof
@@ -171,6 +171,25 @@ AIRT also ships framework packs (Spring Boot, Next.js, Django, Laravel, ASP.NET,
 Supabase), drives ZAP, Burp and newman, and can run sqlmap, ffuf, nuclei and other tools in a sealed container
 whose only way out is AIRT's scope proxy. [docs/FEATURES.md](docs/FEATURES.md) has the full list.
 
+**Infrastructure too.** Give the manifest a `network` block (hosts, address ranges, ports) and AIRT maps what is
+there before it tests: DNS, ports, services, TLS and web services, each a typed operation that runs in a gated
+container whose firewall passes only the approved addresses and ports. Every host and open port gets cells for
+13 infrastructure classes, such as weak TLS, exposed data services, default sign-ins, forgotten hosts and
+dangling names. A host AIRT finds that nobody approved gets no traffic and is listed in the report as untested.
+See [docs/RECON.md](docs/RECON.md).
+
+```mermaid
+flowchart LR
+    S[Scope<br/>hosts, ranges, ports] --> R[Recon<br/>DNS, ports, services, TLS, web]
+    R --> I[Inventory]
+    I --> M[Matrix<br/>hosts and services x classes]
+    M --> T[Test, prove, report]
+    R -. found, not approved .-> U[Listed as untested<br/>until you approve it]
+```
+
+On the [lab](lab/README.md)'s infrastructure targets the scripted run finds 13 of 13 planted issues with no false
+positive. Model runs are not measured yet: [docs/BENCHMARK.md](docs/BENCHMARK.md).
+
 ## What you get at the end
 
 - **A report you can hand over**: scope, methodology, coverage, and one table per finding with CWE, CVSS, impact,
@@ -189,6 +208,9 @@ whose only way out is AIRT's scope proxy. [docs/FEATURES.md](docs/FEATURES.md) h
 | [docs/FEATURES.md](docs/FEATURES.md) | Every feature by stage, and the classes with their depth floors |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Every operation, what it sends and how it is tested |
 | [docs/TOOLS.md](docs/TOOLS.md) | The sealed runner, the pentest toolbelt, ZAP, Burp and newman |
+| [docs/SCOPE.md](docs/SCOPE.md) · [docs/RECON.md](docs/RECON.md) · [docs/INFRASTRUCTURE.md](docs/INFRASTRUCTURE.md) | The scope model, the recon operations, the infrastructure classes |
+| [docs/GUARD.md](docs/GUARD.md) | The guard hook for Claude Code and Codex: what it refuses and how to install it |
+| [docs/BENCHMARK.md](docs/BENCHMARK.md) | The lab, how runs are scored, the published numbers and how to reproduce them |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Components, a request's path, the coverage loop |
 | [docs/TRUST-BOUNDARY.md](docs/TRUST-BOUNDARY.md) | What each guardrail stops and what it does not |
 | [docs/LIMITATIONS.md](docs/LIMITATIONS.md) | What AIRT does not do and what is not verified yet |

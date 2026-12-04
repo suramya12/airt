@@ -1,0 +1,4 @@
+[{"issuer_ca_id":1,"common_name":"example.test","name_value":"example.test\nwww.example.test"},
+ {"issuer_ca_id":1,"common_name":"*.corp.example.test","name_value":"*.corp.example.test\npayroll.corp.example.test\ndev.corp.example.test"},
+ {"issuer_ca_id":2,"common_name":"staging.example.test","name_value":"staging.example.test"},
+ {"issuer_ca_id":2,"common_name":"other.invalid","name_value":"unrelated.other.invalid"}]

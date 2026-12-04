@@ -11,6 +11,7 @@ import html
 import io
 import re
 
+from . import report_surface
 from .common import OpError
 
 BLUE, DARK, BORDER, INK = "1F4E79", "1F4E79", "2E75B6", "1A1A1A"
@@ -266,6 +267,8 @@ def build_html(d: dict, ctx: dict, pngs: dict) -> str:
         ("Autonomous activity", f"{a['send_request_requests']} send_request requests, {a['run_shell_commands']} shell "
                                 f"commands, {a['blocked_connections']} blocked connections, {a['model_findings']} "
                                 "model-raised findings"))))
+    if d.get("attack_surface"):
+        b.append(report_surface.render_html(d["attack_surface"], ctx["details"], d["findings"]))
     b.append("<h2>Coverage summary</h2>" + _coverage_html(d))
     b.append("<h2>Vulnerability Details</h2>")
     if ctx["details"]:
@@ -589,6 +592,8 @@ def build_docx(d: dict, ctx: dict, pngs: dict, path) -> None:
         ("Shell isolation", a["shell_isolation"]),
         ("Autonomous activity", f"{a['send_request_requests']} send_request requests, {a['run_shell_commands']} shell "
                                 f"commands, {a['blocked_connections']} blocked connections")])
+    if d.get("attack_surface"):
+        report_surface.render_docx(doc, _docx_table, d["attack_surface"], ctx["details"], d["findings"])
     doc.add_heading("Coverage summary", 1)
     cov = d["coverage_matrix"]
     doc.add_paragraph(f"Surface entries: {cov['surfaces']}. Test cells: {cov['cells']['total']}. Frontier: "

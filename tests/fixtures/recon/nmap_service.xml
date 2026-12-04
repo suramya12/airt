@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<nmaprun scanner="nmap" args="nmap -sT -sV --version-intensity 5 -Pn -n --unprivileged -p 22,80,443,6379 -oX - 203.0.113.10" start="1790000100" version="7.93" xmloutputversion="1.05">
+<host><status state="up" reason="user-set"/>
+<address addr="203.0.113.10" addrtype="ipv4"/>
+<ports>
+<port protocol="tcp" portid="22"><state state="open" reason="syn-ack"/><service name="ssh" product="OpenSSH" version="7.4" extrainfo="protocol 2.0" method="probed" conf="10"/></port>
+<port protocol="tcp" portid="80"><state state="open" reason="syn-ack"/><service name="http" product="Apache httpd" version="2.4.49" extrainfo="(Unix)" method="probed" conf="10"/></port>
+<port protocol="tcp" portid="443"><state state="open" reason="syn-ack"/><service name="http" product="Apache httpd" version="2.4.49" tunnel="ssl" method="probed" conf="10"/></port>
+<port protocol="tcp" portid="6379"><state state="open" reason="syn-ack"/><service name="redis" product="Redis key-value store" version="5.0.7" method="probed" conf="10"/></port>
+</ports>
+</host>
+<runstats><finished time="1790000130" elapsed="30.2" exit="success"/><hosts up="1" down="0" total="1"/></runstats>
+</nmaprun>

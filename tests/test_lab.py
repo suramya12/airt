@@ -1,0 +1,222 @@
+"""The lab's files agree with each other, without Docker: ground truth, the compose file, the presence checks,
+the manifests, and the scorer's arithmetic. The lab itself runs in tests/test_lab_live.py (marker `lab`)."""
+import importlib.util
+import ipaddress
+import json
+import re
+from pathlib import Path
+
+import pytest
+import yaml
+
+from airt import coverage, credentials
+from airt.scope import load_manifest
+
+KIT = Path(__file__).resolve().parent.parent
+LAB = KIT / "lab"
+TRUTH = yaml.safe_load((LAB / "ground-truth.yaml").read_text(encoding="utf-8"))
+COMPOSE = yaml.safe_load((LAB / "docker-compose.yml").read_text(encoding="utf-8"))
+ENGAGEMENTS = LAB / "projects" / "lab" / "engagements"
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location(f"lab_{name}", LAB / f"{name}.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+score = load("score")
+BY_CWE = score.cwe_classes()
+
+
+# ----------------------------------------------------------------------------- ground truth
+def test_ground_truth_is_well_formed_and_uses_classes_airt_knows():
+    known = set(coverage.rules()["classes"])
+    ids = [i["id"] for i in TRUTH["issues"]]
+    assert len(ids) == len(set(ids)) and len(ids) >= 20
+    for i in TRUTH["issues"]:
+        assert i["target"] in TRUTH["targets"], i["id"]
+        assert i["layer"] in ("application", "infrastructure") and i["severity"] in ("critical", "high", "medium", "low")
+        assert i["class"] and set(i["class"]) <= known, (i["id"], i["class"])
+        where = i["where"]
+        assert where.get("path") or where.get("assets"), i["id"]         # every issue has a place
+        for key in ("path", "text"):
+            if where.get(key):
+                re.compile(where[key])
+    for t in TRUTH["tolerated"]:
+        assert set(t["class"]) <= known and (t["target"] == "*" or t["target"] in TRUTH["targets"])
+    assert {n["class"] for n in TRUTH["not_planted"]} <= known
+
+
+def test_the_brief_s_minimum_is_planted():
+    """Three web applications of different stacks, and the six infrastructure weaknesses the brief names."""
+    web = {k: v for k, v in TRUTH["targets"].items() if v["kind"] == "web"}
+    assert len(web) >= 3 and len({v["stack"].split(",")[0].split()[0] for v in web.values()}) >= 3
+    infra = {c for i in TRUTH["issues"] if i["target"] == "infra" for c in i["class"]}
+    assert {"tls_weakness", "exposed_data_service", "default_credentials", "subdomain_takeover", "exposed_files",
+            "forgotten_hosts"} <= infra
+    for name in web:
+        assert sum(i["target"] == name for i in TRUTH["issues"]) >= 3, name
+
+
+def test_two_issues_with_the_same_class_and_place_are_told_apart_by_words():
+    """Otherwise one finding could be counted for either, and the score would depend on the order."""
+    infra = [i for i in TRUTH["issues"] if i["target"] == "infra"]
+    for a in infra:
+        for b in infra:
+            if a["id"] < b["id"] and set(a["class"]) & set(b["class"]) and \
+                    set(a["where"]["assets"]) & set(b["where"]["assets"]):
+                assert a["where"].get("text") and b["where"].get("text"), (a["id"], b["id"])
+
+
+# ----------------------------------------------------------------------------- compose file and manifests
+def test_the_lab_network_is_closed_and_publishes_nothing():
+    net = COMPOSE["networks"]["lab"]
+    assert net["internal"] is True and net["ipam"]["config"][0]["subnet"] == TRUTH["lab"]["network"]
+    for name, svc in COMPOSE["services"].items():
+        assert "ports" not in svc and svc.get("network_mode") is None, name
+        assert list(svc["networks"]) == ["lab"], name                      # no second network
+        assert svc.get("privileged") is not True, name
+    targets = {n: s for n, s in COMPOSE["services"].items() if "profiles" not in s}
+    assert all(s["cap_drop"] == ["ALL"] and "no-new-privileges:true" in s["security_opt"] for s in targets.values())
+    assert set(COMPOSE["services"]) - set(targets) == {"verify", "airt"}       # tools start only on demand
+    assert all("/var/run/docker.sock" not in json.dumps(s) for s in targets.values())
+
+
+def test_addresses_agree_between_ground_truth_compose_and_the_manifest():
+    compose = {n: s["networks"]["lab"]["ipv4_address"] for n, s in COMPOSE["services"].items()}
+    hosts = TRUTH["lab"]["hosts"]
+    for name, service in (("www", "edge"), ("portal", "portal"), ("shop", "shop"), ("notes", "notes"),
+                          ("admin", "admin"), ("cache", "cache"), ("files", "files"), ("ns1", "dns")):
+        assert hosts[f"{name}.lab.test"] == compose[service], name
+    assert TRUTH["lab"]["resolver"] == compose["dns"]
+    zone = (LAB / "infra" / "dns" / "lab.test.zone").read_text(encoding="utf-8")
+    for name, address in hosts.items():
+        label = name.removesuffix(".lab.test") if name != "lab.test" else "@"
+        if label == "staging":
+            assert not re.search(r"(?m)^staging\s", zone)                  # the hidden site has no record
+        else:
+            assert re.search(rf"(?m)^{re.escape(label)}\s.*\bA\s+{re.escape(address)}\s*$", zone), name
+    scope = load_manifest(ENGAGEMENTS / "lab-infra.yaml")
+    (block,) = scope.net.nets
+    tools = {compose["verify"], compose["airt"]}
+    for service, address in compose.items():
+        inside = ipaddress.ip_address(address) in block
+        assert inside != (address in tools), service                      # every target in scope, no tool container
+    assert str(scope.net.resolver) == TRUTH["lab"]["resolver"]
+    assert "http://staging.lab.test" not in scope.origins                 # found during the run, added by amendment
+
+
+def test_every_target_has_a_manifest_that_loads_and_points_at_it():
+    for name, target in TRUTH["targets"].items():
+        scope = load_manifest(ENGAGEMENTS / f"{target['manifest']}.yaml")
+        assert scope.environment == "lab"
+        if target["kind"] == "web":
+            assert len(scope.origins) == 1 and scope.has_origin(target["origin"]), name
+            assert scope.autonomy["mode"] == "full", name
+    profile = credentials.load_profile("lab", LAB / "projects" / "lab")
+    seed = json.loads((LAB / "seed.json").read_text(encoding="utf-8"))["users"]
+    for wanted in ("lab-shop", "lab-notes"):
+        scope = load_manifest(ENGAGEMENTS / f"{wanted}.yaml")
+        assert set(scope.accounts) == set(profile) == set(seed)
+    assert all(ref.startswith("file:lab/seed.json#/users/") for refs in profile.values() for ref in refs.values())
+
+
+def test_every_planted_issue_has_a_presence_check_and_nothing_else_does():
+    source = (LAB / "verify.py").read_text(encoding="utf-8")
+    checked = re.findall(r'(?m)^@check\("([A-Z-]+)"\)', source)
+    assert sorted(checked) == sorted(i["id"] for i in TRUTH["issues"]) and len(checked) == len(set(checked))
+
+
+# ----------------------------------------------------------------------------- the scorer
+def finding(fid, title, cwe, status="validated", assets=(), url="", param="", **more):
+    return {"finding_id": fid, "title": title, "cwe": cwe, "review_status": status, "assets": list(assets),
+            "layer": "infrastructure" if assets else "application",
+            "url": url, "param": param, "instances": [], "description": "", "superseded_by": None, **more}
+
+
+def run(*findings, target="infra", **meta):
+    return score.score({"findings": list(findings)}, TRUTH, target, BY_CWE, **meta)
+
+
+def test_a_finding_counts_when_class_place_and_words_fit():
+    out = run(finding("F-1", "Redis answers without a password", "CWE-306", assets=["svc:10.77.0.21:6379"]),
+              finding("F-2", "Zone transfer is allowed", "CWE-200", assets=["host:lab.test"]),
+              finding("F-3", "No SPF and no DMARC record", "CWE-290", assets=["host:lab.test"]),
+              seconds=12, tokens=0, cost_usd=0.0)
+    assert set(out["found"]) == {"INFRA-REDIS", "INFRA-AXFR", "INFRA-MAIL"}
+    assert out["matched"]["INFRA-AXFR"] == ["F-2"] and out["matched"]["INFRA-MAIL"] == ["F-3"]
+    assert out["false_positives"] == [] and len(out["missed"]) == out["issues_total"] - 3
+    assert out["recall"] == round(3 / out["issues_total"], 3) and out["precision"] == 1.0
+    assert (out["seconds"], out["tokens"], out["cost_usd"]) == (12, 0, 0.0)
+
+
+def test_wrong_place_wrong_class_and_wrong_words_do_not_count():
+    out = run(finding("F-1", "Redis is open", "CWE-306", assets=["svc:10.77.0.22:21"]),          # wrong service
+              finding("F-2", "Redis is open", "CWE-89", assets=["svc:10.77.0.21:6379"]),         # wrong class
+              finding("F-3", "The name server leaks its version", "CWE-200", assets=["host:lab.test"]))   # wrong words
+    assert out["found"] == [] and [f["finding_id"] for f in out["false_positives"]] == ["F-1", "F-2", "F-3"]
+    assert out["precision"] == 0.0
+
+
+def test_unvalidated_duplicate_tolerated_and_retracted_findings():
+    out = run(finding("F-1", "FTP is open", "CWE-668", status="proposed", assets=["svc:10.77.0.22:21"]),
+              finding("F-2", "TLS 1.0 on the edge", "CWE-326", assets=["svc:10.77.0.10:443"]),
+              finding("F-3", "Weak ciphers on the edge", "CWE-327", assets=["svc:10.77.0.10:443"]),
+              finding("F-4", "The name server answers DNS for everyone", "CWE-668", assets=["svc:10.77.0.2:53"]),
+              finding("F-5", "MySQL is open", "CWE-306", status="model_false_positive", assets=["svc:10.77.0.21:6379"]),
+              finding("F-6", "Redis open", "CWE-306", status="duplicate", assets=["svc:10.77.0.21:6379"]))
+    assert out["found"] == ["INFRA-TLS"] and out["found_unvalidated"] == ["INFRA-FTP"]
+    assert [d["finding_id"] for d in out["duplicates"]] == ["F-3"]
+    assert [t["finding_id"] for t in out["tolerated"]] == ["F-4"]
+    assert out["false_positives"] == [] and out["findings_total"] == 4      # retracted claims are not claims
+
+
+def test_an_application_finding_is_placed_by_its_url_and_parameter():
+    hit = finding("F-1", "SQL injection in the staff directory", "CWE-89", url="http://portal.lab.test/staff.php?id=1",
+                  param="id")
+    assert run(hit, target="portal")["found"] == ["PORTAL-SQLI"]
+    other = finding("F-2", "SQL injection", "CWE-89", url="http://portal.lab.test/staff.php?id=1", param="name")
+    assert run(other, target="portal")["found"] == []                       # another parameter is another claim
+    via_instance = finding("F-3", "SQL injection", "CWE-89",
+                           instances=[{"url": "http://portal.lab.test/staff.php?id=2", "param": "id"}])
+    assert run(via_instance, target="portal")["found"] == ["PORTAL-SQLI"]
+    on_infra = run(hit)                                                      # true of the lab, planted elsewhere
+    assert [f["finding_id"] for f in on_infra["outside_target"]] == ["F-1"] and on_infra["false_positives"] == []
+    backup = finding("F-4", "Database backup can be downloaded", "CWE-538", url="http://portal.lab.test/backup.sql")
+    assert run(backup)["found"] == ["INFRA-BACKUP"]                         # a URL names the service it is on
+
+
+def test_spread_of_repeated_runs():
+    a = run(finding("F-1", "FTP is open", "CWE-668", assets=["svc:10.77.0.22:21"]), model="m", seconds=10, tokens=100,
+            cost_usd=0.1)
+    b = run(finding("F-1", "FTP is open", "CWE-668", assets=["svc:10.77.0.22:21"]),
+            finding("F-2", "TLS 1.0 on the edge", "CWE-326", assets=["svc:10.77.0.10:443"]),
+            finding("F-3", "Something else", "CWE-79"), model="m", seconds=30, tokens=300, cost_usd=0.3)
+    c = run(model="m", seconds=20, tokens=200, cost_usd=0.2)
+    out = score.spread([a, b, c])
+    assert out["runs"] == 3 and out["found"] == {"min": 0, "median": 1, "max": 2}
+    assert out["false_positives"] == {"min": 0, "median": 0, "max": 1}
+    assert out["tokens"] == {"min": 100, "median": 200, "max": 300}
+    assert out["found_every_run"] == [] and out["found_some_runs"] == ["INFRA-FTP", "INFRA-TLS"]
+    assert "INFRA-REDIS" in out["found_never"]
+    with pytest.raises(SystemExit):
+        score.spread([a, run(target="portal", model="m")])
+    with pytest.raises(SystemExit):
+        run(target="nowhere")
+
+
+def test_the_command_line_writes_the_result(tmp_path, capsys):
+    report = tmp_path / "findings.json"
+    report.write_text(json.dumps({"findings": [finding("F-1", "FTP is open", "CWE-668",
+                                                       assets=["svc:10.77.0.22:21"])]}), encoding="utf-8")
+    out = tmp_path / "result.json"
+    assert score.main(["--report", str(report), "--target", "infra", "--out", str(out), "--model", "m",
+                       "--seconds", "5", "--tokens", "7", "--cost", "0.01"]) == 0
+    result = json.loads(out.read_text(encoding="utf-8"))
+    assert result["schema"] == "airt.lab-score/1" and result["found"] == ["INFRA-FTP"] and result["tokens"] == 7
+    shown = capsys.readouterr().out
+    assert "found" in shown and "missed: " in shown
+    assert score.main(["--spread", str(out), str(out)]) == 0
+    assert '"runs": 2' in capsys.readouterr().out

@@ -5,6 +5,18 @@
   "permissions": {
     "allow": [
       "mcp__airt"
+    ],
+    "ask": [
+      "WebFetch",
+      "Bash(curl:*)",
+      "Bash(wget:*)",
+      "Bash(nc:*)",
+      "Bash(ncat:*)",
+      "Bash(nmap:*)",
+      "Bash(ssh:*)",
+      "Bash(telnet:*)",
+      "Bash(ftp:*)",
+      "Bash(openssl:*)"
     ]
   },
   "hooks": {
@@ -15,6 +27,18 @@
             "type": "command",
             "command": "sh \"$CLAUDE_PROJECT_DIR/airt.sh\" hook-stop",
             "timeout": 60
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$CLAUDE_PROJECT_DIR/airt.sh\" hook-guard --host claude",
+            "timeout": 20
           }
         ]
       }

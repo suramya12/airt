@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<nmaprun scanner="nmap" args="nmap -sT -Pn -n --unprivileged -p 8080 -oX - 203.0.113.10" version="7.93">
+<host><status state="up" reason="user-set"/>
+<address addr="203.0.113.10" addrtype="ipv4"/>
+<ports>
+<port protocol="tcp" portid="8080"><state state="closed" reason="conn-refused"/><service name="http-proxy" method="table" conf="3"/></port>
+</ports>
+</host>
+</nmaprun>

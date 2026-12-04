@@ -1,0 +1,18 @@
+{
+  "description": "AIRT guard: AIRT operations are the only route to the target during a run.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh ./airt.sh hook-guard --host codex",
+            "timeout": 20,
+            "commandWindows": ".venv\\Scripts\\python.exe -m airt hook-guard --host codex"
+          }
+        ]
+      }
+    ]
+  }
+}

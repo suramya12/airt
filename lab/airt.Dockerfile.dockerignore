@@ -1,0 +1,19 @@
+# What never goes into the image: version control, virtual environments, caches, local settings, run data.
+.git
+.venv
+.codex-specs
+.mypy_cache
+.pt
+.pytest*
+.coverage
+.mcp.json
+dist
+data
+debug.log
+config.yaml
+.claude/settings.local.json
+**/__pycache__
+**/*.db
+**/*.db-*
+**/.cert
+lab/results

@@ -1,0 +1,8 @@
+# Sign-in of the lab's shop and notes applications: the same form, a different page afterwards.
+journeys:
+  sign_in:
+    - goto: /login
+    - fill: {selector: "input[name=username]", secret: username}
+    - fill: {selector: "input[name=password]", secret: password}
+    - click: "form button"
+    - wait_url: "**/{orders,api/me}"

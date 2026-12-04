@@ -1,7 +1,8 @@
-"""Generate the operation table in docs/OPERATIONS.md from the op registry.
+"""Generate the operation table in docs/OPERATIONS.md from the op registry, and the pinned-versions table in
+docs/TOOLS.md from the Dockerfile, the tool catalogs and the lockfile.
 
-Usage: python scripts/gen_docs.py            rewrite the table between the ops markers in docs/OPERATIONS.md
-       python scripts/gen_docs.py --check    exit 1 when docs/OPERATIONS.md differs from the generated table
+Usage: python scripts/gen_docs.py            rewrite both tables between their markers
+       python scripts/gen_docs.py --check    exit 1 when a file differs from its generated table
 
 Operation names, exposure (passive, active, human_only) and the first sentence of the doc string come from
 airt/ops.py. The hand-written columns ("What it does", "Traffic", "Tested") come from scripts/op_notes.yaml;
@@ -93,21 +94,70 @@ def render(readme_text: str, reg: dict | None = None, groups: list[dict] | None 
     return f"{head}{START}\n\n{table(reg, groups)}\n\n{END}{tail}"
 
 
+# ----------------------------------------------------------------------------- pinned versions (docs/TOOLS.md)
+PINS_TARGET = ROOT / "docs" / "TOOLS.md"
+PINS_START, PINS_END = "<!-- pins:start -->", "<!-- pins:end -->"
+
+
+def pins_rows() -> list[list[str]]:
+    from airt import toolbelt
+    base = re.search(r"(?m)^ARG PYTHON_BASE=(\S+)@(sha256:[0-9a-f]{64})$",
+                     (ROOT / "runner" / "Dockerfile").read_text(encoding="utf-8"))
+    if not base:
+        raise SystemExit("runner/Dockerfile does not pin PYTHON_BASE by digest")
+    recon = yaml.safe_load((ROOT / "airt" / "catalog" / "recon.yaml").read_text(encoding="utf-8"))["tools"]
+    catalog = yaml.safe_load((ROOT / "airt" / "catalog" / "toolbelt.yaml").read_text(encoding="utf-8"))["tools"]
+    lock = [ln for ln in (ROOT / "requirements.lock").read_text(encoding="utf-8").splitlines()
+            if "==" in ln and not ln.lstrip().startswith("#")]
+    out = [[f"Base image `{base.group(1)}`", f"`{base.group(2)}`", "`runner/Dockerfile`"]]
+    for name, pin in toolbelt.PIP_PINS.items():
+        out.append([f"`{name}`", pin.split("==")[1] + " (PyPI)", "`airt/toolbelt.py` (`PIP_PINS`)"])
+    for name, spec in toolbelt.RELEASES.items():
+        out.append([f"`{name}`", f"{spec['tag']} (GitHub release of {spec['repo']}, checked against the checksums "
+                                 "published with it)", "`airt/toolbelt.py`, `runner/fetch_tools.py` (`RELEASES`)"])
+    for name, spec in recon.items():
+        out.append([f"`{name}`", f"Debian package `{spec['apt']['package']}` {spec['apt']['version']} from the base "
+                                 "image's release; the build fails outside the pattern", "`airt/catalog/recon.yaml`"])
+    listed = set(toolbelt.PIP_PINS) | set(toolbelt.RELEASES) | set(recon)
+    for name in catalog:
+        if name not in listed:
+            out.append([f"`{name}`", "not installed by AIRT: the analyst installs it on the host", "-"])
+    out.append(["Python packages of AIRT", f"{len(lock)} exact pins", "`requirements.lock`"])
+    return out
+
+
+def pins_table() -> str:
+    head = ["Tool", "Version", "Pinned in"]
+    return "\n".join(["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+                     + ["| " + " | ".join(cell(c) for c in r) + " |" for r in pins_rows()])
+
+
+def render_pins(text: str) -> str:
+    if text.count(PINS_START) != 1 or text.count(PINS_END) != 1:
+        raise SystemExit(f"docs/TOOLS.md needs exactly one {PINS_START} and one {PINS_END}")
+    head, rest = text.split(PINS_START, 1)
+    _, tail = rest.split(PINS_END, 1)
+    return f"{head}{PINS_START}\n\n{pins_table()}\n\n{PINS_END}{tail}"
+
+
 def main(argv: list[str]) -> int:
-    text = TARGET.read_text(encoding="utf-8")
-    new = render(text)
-    if "--check" in argv:
-        if new != text:
-            print("docs/OPERATIONS.md op table is stale: run python scripts/gen_docs.py")
-            return 1
-        print("docs/OPERATIONS.md op table is current")
-        return 0
-    if new != text:
-        TARGET.write_text(new, encoding="utf-8", newline="\n")
-        print("docs/OPERATIONS.md op table updated")
-    else:
-        print("docs/OPERATIONS.md op table already current")
-    return 0
+    status = 0
+    for target, make, what in ((TARGET, render, "op table"), (PINS_TARGET, render_pins, "pinned-versions table")):
+        text = target.read_text(encoding="utf-8")
+        new = make(text)
+        name = f"docs/{target.name} {what}"
+        if "--check" in argv:
+            if new != text:
+                print(f"{name} is stale: run python scripts/gen_docs.py")
+                status = 1
+            else:
+                print(f"{name} is current")
+        elif new != text:
+            target.write_text(new, encoding="utf-8", newline="\n")
+            print(f"{name} updated")
+        else:
+            print(f"{name} already current")
+    return status
 
 
 if __name__ == "__main__":

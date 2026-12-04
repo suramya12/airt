@@ -27,6 +27,40 @@ from .store import Store
 from .trust.provider import PresenceUnavailable, get_platform_provider
 
 ID_RE = re.compile(r"AM-[0-9a-f]{8}")
+NET_KEYS = ("hosts", "addresses", "ports")
+
+
+def _network_items(scope, hosts, addresses, ports) -> dict:
+    """New hosts (names or *.wildcards), addresses or CIDR ranges, and ports for the manifest's `network` block.
+    Entries the scope already covers are dropped; an entry the manifest excludes is refused (exclusions win)."""
+    from .netscope import IN_SCOPE, OUT_OF_SCOPE, NetScope
+    asked = {"hosts": _list(hosts, "hosts"), "addresses": _list(addresses, "addresses"), "ports": _list(ports, "ports")}
+    try:
+        probe = NetScope({k: v for k, v in asked.items() if v}, [])
+    except OpError as e:
+        raise OpError(str(e).replace("manifest network", "scope amendment"), "bad_input")
+    out: dict[str, list[str]] = {"hosts": [], "addresses": [], "ports": []}
+    for rule in probe.hosts:
+        state, why = scope.net.host_state(rule.name)
+        if state == OUT_OF_SCOPE:
+            raise OpError(f"{why}; an exclusion always wins, so the analyst changes the manifest instead", "out_of_scope")
+        if rule.wildcard or state != IN_SCOPE:
+            if rule.text not in [r.text for r in scope.net.hosts]:
+                out["hosts"].append(rule.text)
+    for net in probe.nets:
+        if any(net.version == x.version and net.subnet_of(x) for x in scope.net.ex_nets):
+            raise OpError(f"{net} is excluded by the manifest; an exclusion always wins, so the analyst changes the "
+                          "manifest instead", "out_of_scope")
+        if not any(net.version == n.version and net.subnet_of(n) for n in scope.net.nets):
+            out["addresses"].append(str(net))
+    for lo, hi in probe.ports:
+        if any(x_lo <= lo and hi <= x_hi for x_lo, x_hi in scope.net.ex_ports):
+            raise OpError(f"port {lo if lo == hi else f'{lo}-{hi}'} is excluded by the manifest; an exclusion always "
+                          "wins, so the analyst changes the manifest instead", "out_of_scope")
+        if not all(scope.net.port_allowed(p)[0] for p in (lo, hi)) or not scope.net.explicit:
+            out["ports"].append(str(lo) if lo == hi else f"{lo}-{hi}")
+    return {k: list(dict.fromkeys(v)) for k, v in out.items()}
+
 MAX_ITEMS = 20
 POPUP_MINUTES = 10
 
@@ -65,6 +99,20 @@ def _path(value: str) -> str:
     return value
 
 
+def _net_action(request: dict) -> str:
+    """The hosts, address ranges (with their size) and ports of an amendment, for the popup."""
+    import ipaddress
+    text = ""
+    if request.get("hosts"):
+        text += ". ADD hosts: " + ", ".join(request["hosts"])
+    if request.get("addresses"):
+        total = sum(ipaddress.ip_network(a, strict=False).num_addresses for a in request["addresses"])
+        text += f". ADD address ranges: {', '.join(request['addresses'])} ({total} addresses)"
+    if request.get("ports"):
+        text += ". ADD ports: " + ", ".join(request["ports"])
+    return text
+
+
 def _command(run_id: str, amendment_id: str) -> str:
     return f"{launcher()} amend_scope --run-id {run_id} --amendment-id {amendment_id}"
 
@@ -80,28 +128,33 @@ def open_scope_amendments(store: Store, run_id: str) -> list[dict]:
     pending: dict[str, dict] = {}
     for kind, data in _events(store, run_id, ("scope.amendment_requested", "scope.amended", "scope.amendment_declined")):
         if kind == "scope.amendment_requested":
-            pending[data["id"]] = {k: data.get(k) for k in ("id", "origins", "paths", "reason", "authorization_ref",
-                                                            "command", "requested_at")}
+            pending[data["id"]] = {**{k: data.get(k) for k in ("id", "origins", "paths", "reason",
+                                                               "authorization_ref", "command", "requested_at")},
+                                   **{k: data.get(k) or [] for k in NET_KEYS}}
         else:
             pending.pop(data.get("id") or data.get("amendment_id"), None)
     return list(pending.values())
 
 
-@op(("run_id", "reason"), ("origins", "paths", "authorization_ref"),
+@op(("run_id", "reason"), ("origins", "paths", "authorization_ref", "hosts", "addresses", "ports"),
     "Ask the analyst to widen the scope for this run: new origins (scheme://host[:port]) and/or path prefixes "
-    "(each starting with /), the reason, and the authorization reference you were given for them (the analyst "
-    "confirms it). This only records a waiting item (see `waiting`, scope_amendments) and returns the exact command "
-    "for the analyst; the scope does not change until they approve the popup. Nothing outside the current scope "
-    "may be tested before that.")
-def request_scope_amendment(run_id, reason, origins=None, paths=None, authorization_ref=None):
+    "(each starting with /), and for recon new hosts (a name or *.domain), addresses or CIDR ranges, and ports; "
+    "plus the reason and the authorization reference you were given for them (the analyst confirms it). A host "
+    "that recon found (discovered_unapproved in `inventory`) becomes testable only this way. This only records a "
+    "waiting item (see `waiting`, scope_amendments) and returns the exact command for the analyst; the scope does "
+    "not change until they approve the popup. Nothing outside the current scope may be tested before that.")
+def request_scope_amendment(run_id, reason, origins=None, paths=None, authorization_ref=None, hosts=None,
+                            addresses=None, ports=None):
     store = Store(data_root())
     try:
         run = store.get_run(run_id)
         scope = load_manifest(store.get_engagement(run["engagement_id"])["manifest_path"])
         new_origins = [o for o in dict.fromkeys(_origin(x) for x in _list(origins, "origins")) if o not in scope.origins]
         new_paths = [p for p in dict.fromkeys(_path(x) for x in _list(paths, "paths")) if p not in scope.path_allow]
-        if not new_origins and not new_paths:
-            raise OpError("give at least one origin or path prefix that the scope does not already allow", "bad_input")
+        net = _network_items(scope, hosts, addresses, ports)
+        if not new_origins and not new_paths and not any(net.values()):
+            raise OpError("give at least one origin, path prefix, host, address or port that the scope does not "
+                          "already allow", "bad_input")
         reason = str(reason or "").strip()
         ref = str(authorization_ref or "").strip()
         if not reason or len(reason) > 300 or len(ref) > 200:
@@ -111,9 +164,9 @@ def request_scope_amendment(run_id, reason, origins=None, paths=None, authorizat
         amendment_id = "AM-" + secrets.token_hex(4)
         command = _command(run_id, amendment_id)
         store.emit(run_id, "scope.amendment_requested", {
-            "id": amendment_id, "origins": new_origins, "paths": new_paths, "reason": reason,
+            "id": amendment_id, "origins": new_origins, "paths": new_paths, **net, "reason": reason,
             "authorization_ref": ref or None, "command": command, "requested_at": now_iso()})
-        return {"run_id": run_id, "amendment_id": amendment_id, "origins": new_origins, "paths": new_paths,
+        return {"run_id": run_id, "amendment_id": amendment_id, "origins": new_origins, "paths": new_paths, **net,
                 "waiting_for": "the analyst", "command": command,
                 "note": "Ask the analyst to run this command in their own terminal and approve the popup. You cannot "
                         "run it. Until then the new origins and paths stay out of scope."}
@@ -131,8 +184,16 @@ def _apply(store: Store, run, eng, request: dict, ref: str) -> dict:
     data = yaml.safe_load(raw)
     data["origins"] = list(data["origins"]) + [o for o in request["origins"] if o not in data["origins"]]
     data["path_allow"] = list(data["path_allow"]) + [p for p in request["paths"] if p not in data["path_allow"]]
+    added_net = {k: list(request.get(k) or []) for k in NET_KEYS}
+    if any(added_net.values()):
+        block = dict(data.get("network") or {})
+        for key, values in added_net.items():
+            if values:
+                block[key] = list(block.get(key) or []) + [v for v in values if v not in (block.get(key) or [])]
+        data["network"] = block
     data["scope_amendments"] = list(data.get("scope_amendments") or []) + [{
         "id": request["id"], "added_origins": request["origins"], "added_paths": request["paths"],
+        **{"added_" + k: v for k, v in added_net.items() if v},
         "authorization_ref": ref, "previous_digest": old_digest, "approved_at": now_iso()}]
     new_raw = yaml.safe_dump(data, sort_keys=False, allow_unicode=True, default_flow_style=False).encode("utf-8")
     new_path = old_path.with_name(f"{old_path.stem}.{request['id']}{old_path.suffix}")
@@ -145,6 +206,7 @@ def _apply(store: Store, run, eng, request: dict, ref: str) -> dict:
     new_digest = new_scope.digest
     was_authorized = authz.is_authorized(store, run, "active")[0]
     old_auth = authz.latest_for_class(store, run["run_id"], "active")
+    old_powers = authz.granted_powers(store, run, load_manifest(old_path)) if was_authorized else []
     rebound = None
     with store.tx():
         store.conn.execute("UPDATE engagements SET manifest_path=?, manifest_digest=? WHERE id=?",
@@ -153,10 +215,14 @@ def _apply(store: Store, run, eng, request: dict, ref: str) -> dict:
         if was_authorized and old_auth:
             authz.revoke(store, old_auth["id"], "scope amended")
             fresh = authz.create_authorization(store, store.get_run(run["run_id"]), new_scope, "active")
-            rebound = authz.approve(store, fresh["id"], authz.auth_digest(fresh), via="amend_scope")["id"]
+            again = authz.approve(store, fresh["id"], authz.auth_digest(fresh), via="amend_scope")
+            rebound = again["id"]
+            if new_scope.net.requested_powers():        # the ticks carry over: an amendment grants no new power
+                authz.record_grants(store, again, new_scope.net.requested_powers(), old_powers, via="amend_scope")
         store.emit(run["run_id"], "scope.amended", {
             "id": request["id"], "old_digest": old_digest, "new_digest": new_digest,
-            "added_origins": request["origins"], "added_paths": request["paths"], "authorization_ref": ref,
+            "added_origins": request["origins"], "added_paths": request["paths"],
+            **{"added_" + k: v for k, v in added_net.items() if v}, "authorization_ref": ref,
             "manifest": new_path.name, "rebound_authorization": rebound,
             "revoked_authorization": old_auth["id"] if rebound and old_auth else None})
     return {"old_digest": old_digest, "new_digest": new_digest, "manifest": str(new_path),
@@ -182,7 +248,8 @@ def amend_scope_with_provider(provider, run_id, amendment_id, authorization_ref=
             raise OpError("authorization_ref must be 1 to 200 characters", "bad_input")
         action = ("Widen the scope of run " + run_id + ". ADD origins: "
                   + (", ".join(request["origins"]) or "none") + ". ADD path prefixes: "
-                  + (", ".join(request["paths"]) or "none") + f". Authorization reference: {ref}. The run's "
+                  + (", ".join(request["paths"]) or "none") + _net_action(request)
+                  + f". Authorization reference: {ref}. The run's "
                   "active-testing approval is re-issued for the new scope.")
         print(f"\nAIRT scope amendment {amendment_id}", file=sys.stderr)
         for label, val in (("Action", action), ("Reason", request["reason"]), ("Environment", scope.environment),

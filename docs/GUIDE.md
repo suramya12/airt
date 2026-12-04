@@ -239,6 +239,18 @@ autonomy: {mode: full, import_sessions: true, share_traces: true}
   `annotate_row`.
 - `build_report` and `export_csv` include all of it.
 
+## Testing infrastructure
+
+Add a `network` block to the manifest (hosts, address ranges, ports, and the recon powers you allow), start the
+run, and read the approval popup: it names the network scope, the number of addresses, the exclusions and each
+power with a tick box. Untick what you do not want. The model then maps hosts, ports, services, TLS and web
+services before it tests, and the report gains an attack-surface section. Recon needs Docker: network tools run
+only in AIRT's gated container. A web service or host that recon finds outside the manifest is listed and left
+alone until you approve it with `amend_scope`.
+
+[SCOPE.md](SCOPE.md) has the block, [RECON.md](RECON.md) the operations, [INFRASTRUCTURE.md](INFRASTRUCTURE.md)
+the classes.
+
 ## The report
 
 When coverage is complete, the model builds the report on its own (or ask *"Give me the
@@ -252,6 +264,10 @@ report"*). `build_report` writes to `exports/<RUN>/`:
 | `findings.json`, `findings.sarif` | Machine-readable findings for DefectDojo, GitHub code scanning, and similar tools |
 | `checklist.csv` | Your checklist with AIRT's verdicts, the model's proposed verdicts, and linked finding IDs |
 | `evidence/` | Copies of the cited evidence. The report has no local paths, so you can hand the folder over |
+
+With a `network` block the report also has an **attack surface** section: the asset inventory, what was not
+scanned and why, what was found and never approved, application and infrastructure findings in one table, and
+every open infrastructure cell with its reason.
 
 It holds a title page, executive summary, findings summary, scope and methodology, a coverage
 summary (with a red box listing any gaps), and **Vulnerability Details**: one bordered table per

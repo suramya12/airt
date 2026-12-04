@@ -1,0 +1,11 @@
+# Planted: the zone can be transferred by anyone (DNS misconfiguration).
+lab.test:53 {
+    file /zones/lab.test.zone
+    transfer {
+        to *
+    }
+    errors
+}
+.:53 {
+    errors
+}

@@ -1,0 +1,50 @@
+name: Release
+
+# A tag v<version> builds the kit from a clean checkout with one command, builds the runner image from its pinned
+# base, writes a bill of materials for both, and attaches everything to the GitHub release.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and attach the release files
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r requirements.lock pip-audit==2.9.0
+      - name: The tag is the version, and everything is pinned
+        run: python scripts/check_release.py --tag "$GITHUB_REF_NAME"
+      - name: Build the kit (the one command)
+        run: python scripts/build_release.py --out release
+      - name: Bill of materials for the Python packages
+        run: pip-audit -r requirements.lock --no-deps --disable-pip -f cyclonedx-json -o release/airt-python.cdx.json
+      - name: Build the runner image with every tool
+        run: python -m airt.runner build --with-tools
+      - name: Record the image and the tool versions found in it
+        run: |
+          {
+            echo "image id: $(docker image inspect --format '{{.Id}}' airt-runner:1)"
+            docker run --rm --entrypoint sh airt-runner:1 -c 'python --version; nmap --version | head -1; sslscan --version | head -1; dig -v 2>&1 | head -1; iptables --version; ip -V; for t in sqlmap arjun wafw00f; do pip show "$t" 2>/dev/null | sed -n "1,2p"; done; ls -l /opt/airt/tools'
+          } > release/runner-tool-versions.txt
+          cat release/runner-tool-versions.txt
+      - name: Bill of materials for the runner image
+        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610  # v0
+        with:
+          image: airt-runner:1
+          format: spdx-json
+          output-file: release/airt-runner.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - name: Attach the files to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python scripts/check_release.py --notes > release-notes.md
+          gh release create "$GITHUB_REF_NAME" release/* --title "AIRT ${GITHUB_REF_NAME#v}" --notes-file release-notes.md

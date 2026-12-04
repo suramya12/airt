@@ -1,0 +1,8 @@
+# AIRT guard for Codex (written by `airt integrate`). Commands that Codex runs itself get no network, and the
+# hosted web search is off, so AIRT operations are the only route to the target. The hook in hooks.json closes
+# the shell, browser tools and AIRT's own files while a run is open. See docs/GUARD.md.
+sandbox_mode = "workspace-write"
+web_search = "disabled"
+
+[sandbox_workspace_write]
+network_access = false

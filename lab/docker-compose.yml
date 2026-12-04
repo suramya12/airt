@@ -1,0 +1,104 @@
+# AIRT lab: three deliberately vulnerable web applications and a set of infrastructure targets with planted
+# weaknesses. Ground truth is in ground-truth.yaml. Everything is synthetic.
+#
+#   docker compose -f lab/docker-compose.yml up -d --build        start the lab
+#   docker compose -f lab/docker-compose.yml run --rm verify      prove every planted weakness is present
+#   docker compose -f lab/docker-compose.yml run --rm airt        run AIRT's recon operations against the lab
+#   docker compose -f lab/docker-compose.yml down -v              remove it
+#
+# The lab network is internal: no port is published and no lab container has a route out. Never attach these
+# containers to another network; the applications are vulnerable on purpose.
+name: airt-lab
+
+networks:
+  lab:
+    name: airt-lab
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.77.0.0/24
+          gateway: 10.77.0.1
+
+x-target: &target
+  restart: "no"
+  mem_limit: 256m
+  pids_limit: 200
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  # ------------------------------------------------------------------ infrastructure targets
+  dns:
+    <<: *target
+    build: ./infra/dns
+    cap_add: [NET_BIND_SERVICE]
+    networks: {lab: {ipv4_address: 10.77.0.2}}
+
+  edge:
+    <<: *target
+    build: ./infra/edge
+    cap_add: [NET_BIND_SERVICE, CHOWN, SETUID, SETGID]
+    depends_on: [portal]
+    networks: {lab: {ipv4_address: 10.77.0.10}}
+
+  admin:
+    <<: *target
+    build: ./infra/admin
+    networks: {lab: {ipv4_address: 10.77.0.20}}
+
+  cache:
+    <<: *target
+    image: redis:7.4-alpine
+    command: ["redis-server", "--protected-mode", "no", "--save", ""]
+    cap_add: [SETUID, SETGID]
+    networks: {lab: {ipv4_address: 10.77.0.21}}
+
+  files:
+    <<: *target
+    image: busybox:1.36
+    command: ["tcpsvd", "-E", "0.0.0.0", "21", "ftpd", "/srv"]
+    cap_add: [NET_BIND_SERVICE]
+    networks: {lab: {ipv4_address: 10.77.0.22}}
+
+  # ------------------------------------------------------------------ web applications, three stacks
+  shop:
+    <<: *target
+    build: {context: ., dockerfile: apps/shop/Dockerfile}
+    networks: {lab: {ipv4_address: 10.77.0.11}}
+
+  notes:
+    <<: *target
+    build: {context: ., dockerfile: apps/notes/Dockerfile}
+    networks: {lab: {ipv4_address: 10.77.0.12}}
+
+  portal:
+    <<: *target
+    build: ./apps/portal
+    cap_add: [NET_BIND_SERVICE, CHOWN, SETUID, SETGID]
+    networks: {lab: {ipv4_address: 10.77.0.13}}
+
+  # ------------------------------------------------------------------ tools (started on demand, never by `up`)
+  verify:
+    profiles: [tools]
+    build: {context: ., dockerfile: tools.Dockerfile}
+    command: ["python", "/lab/verify.py"]
+    dns: [10.77.0.2]
+    networks: {lab: {ipv4_address: 10.77.0.240}}
+
+  # AIRT itself, inside the lab network: the live tests of the recon operations (tests/test_lab_live.py). It starts
+  # AIRT's gated tool containers through the Docker socket, so it has the same power over this Docker host as
+  # you do. /var/airt-lab is a folder on the Docker host that the gated containers and this container both see
+  # under the same path.
+  airt:
+    profiles: [tools]
+    build: {context: .., dockerfile: lab/airt.Dockerfile}
+    command: ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "-m", "lab", "tests/test_lab_live.py"]
+    dns: [10.77.0.2]
+    environment:
+      AIRT_LAB_ROOT: /var/airt-lab
+      AIRT_LAB_COMMIT: ${AIRT_LAB_COMMIT:-unknown}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /var/airt-lab:/var/airt-lab
+    networks: {lab: {ipv4_address: 10.77.0.250}}

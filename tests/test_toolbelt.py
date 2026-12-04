@@ -332,7 +332,7 @@ def zip_with(name, payload=b"MZ-fake-binary"):
 def fake_release(blob, digest):
     asset = "ffuf_9.9_windows_amd64.zip"
     sums = "ffuf_9.9_checksums.txt"
-    rel = {"tag_name": "v9.9", "assets": [
+    rel = {"tag_name": toolbelt.RELEASES["ffuf"]["tag"], "assets": [
         {"name": asset, "browser_download_url": "https://github.com/ffuf/ffuf/releases/download/v9.9/" + asset},
         {"name": sums, "browser_download_url": "https://github.com/ffuf/ffuf/releases/download/v9.9/" + sums}]}
     sums_text = f"{digest}  {asset}\n{'0' * 64}  other.tar.gz\n"

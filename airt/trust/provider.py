@@ -62,6 +62,11 @@ class PopupProvider(TrustProvider):
         return True   # Windows and macOS always have a desktop; nothing is opened just to check
 
     def confirm(self, proposal: dict) -> str:
+        return self.confirm_options({k: v for k, v in proposal.items() if k != "options"})[0]
+
+    def confirm_options(self, proposal: dict) -> tuple[str, list[str]]:
+        """Like confirm, with one tick box per entry of proposal["options"] ([{id, label}], all ticked at first).
+        Returns the answer and the ids left ticked."""
         try:
             import tkinter as tk
         except ImportError:
@@ -71,11 +76,6 @@ class PopupProvider(TrustProvider):
         except tk.TclError as e:
             raise PresenceUnavailable(f"cannot open a display: {e}")
         answer = {"v": "no_answer"}
-
-        def done(value):
-            answer["v"] = value
-            root.destroy()
-
         root.title(POPUP_TITLE)
         root.attributes("-topmost", True)
         root.resizable(False, False)
@@ -91,8 +91,24 @@ class PopupProvider(TrustProvider):
                      ).grid(row=i, column=0, sticky="ne", padx=(0, 8), pady=2)
             tk.Label(frame, text=str(value), wraplength=460, anchor="nw", justify="left"
                      ).grid(row=i, column=1, sticky="nw", pady=2)
+        ticks: dict[str, tk.BooleanVar] = {}
+        options = list(proposal.get("options") or [])
+        if options:
+            box = tk.LabelFrame(frame, text=str(proposal.get("options_title") or "Options"), padx=8, pady=6)
+            box.grid(row=len(rows), column=0, columnspan=2, sticky="we", pady=(8, 0))
+            for opt in options:
+                ticks[opt["id"]] = tk.BooleanVar(master=root, value=True)
+                tk.Checkbutton(box, text=str(opt["label"]), variable=ticks[opt["id"]], wraplength=520, anchor="w",
+                               justify="left").pack(anchor="w")
+        chosen: list[str] = []
+
+        def done(value):
+            answer["v"] = value
+            chosen[:] = [k for k, v in ticks.items() if v.get()]
+            root.destroy()
+
         buttons = tk.Frame(frame, pady=10)
-        buttons.grid(row=len(rows), column=0, columnspan=2)
+        buttons.grid(row=len(rows) + 1, column=0, columnspan=2)
         tk.Button(buttons, text="Approve", width=14, command=lambda: done("approved")).pack(side="left", padx=8)
         tk.Button(buttons, text="Decline", width=14, command=lambda: done("declined")).pack(side="left", padx=8)
         root.protocol("WM_DELETE_WINDOW", lambda: done("no_answer"))
@@ -100,7 +116,19 @@ class PopupProvider(TrustProvider):
         root.lift()
         root.focus_force()
         root.mainloop()
-        return answer["v"]
+        return answer["v"], (chosen if answer["v"] == "approved" else [])
+
+
+def confirm_with_options(provider, proposal: dict) -> tuple[str, list[str]]:
+    """Ask the provider, returning (answer, option ids granted). A provider that cannot show tick boxes grants
+    every listed option with its approval: the options are named in the proposal it showed."""
+    options = [o["id"] for o in proposal.get("options") or []]
+    ask = getattr(provider, "confirm_options", None)
+    if ask is None or not options:
+        answer = provider.confirm(proposal)
+        return answer, (options if answer == "approved" else [])
+    answer, chosen = ask(proposal)
+    return answer, [o for o in options if o in set(chosen)]
 
 
 def get_platform_provider() -> TrustProvider:

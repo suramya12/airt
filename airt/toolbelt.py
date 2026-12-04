@@ -527,19 +527,20 @@ def import_tool_output(run_id, tool, path):
 
 # ----------------------------------------------------------------------------- installer (opt-in)
 PIP_PINS = {"sqlmap": "sqlmap==1.10.11", "arjun": "arjun==2.2.7", "wafw00f": "wafw00f==2.4.2"}
-GITHUB_API = "https://api.github.com/repos/{repo}/releases/latest"
+# Every tool is fetched from one named release (never "latest"); scripts/gen_docs.py lists the tags in docs/TOOLS.md.
+GITHUB_API = "https://api.github.com/repos/{repo}/releases/tags/{tag}"
 ALLOWED_HOSTS = ("api.github.com", "github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com")
 RELEASES = {
-    "ffuf": {"repo": "ffuf/ffuf", "checksums": r"^ffuf_.*_checksums\.txt$",
+    "ffuf": {"repo": "ffuf/ffuf", "tag": "v2.3.0", "checksums": r"^ffuf_.*_checksums\.txt$",
              "assets": {"windows-amd64": r"_windows_amd64\.zip$", "linux-amd64": r"_linux_amd64\.tar\.gz$",
                         "macos-arm64": r"_macOS_arm64\.tar\.gz$", "macos-amd64": r"_macOS_amd64\.tar\.gz$"}},
-    "nuclei": {"repo": "projectdiscovery/nuclei", "checksums": r"^nuclei_.*_checksums\.txt$",
+    "nuclei": {"repo": "projectdiscovery/nuclei", "tag": "v3.11.1", "checksums": r"^nuclei_.*_checksums\.txt$",
                "assets": {"windows-amd64": r"_windows_amd64\.zip$", "linux-amd64": r"_linux_amd64\.zip$",
                           "macos-arm64": r"_macOS_arm64\.zip$", "macos-amd64": r"_macOS_amd64\.zip$"}},
-    "katana": {"repo": "projectdiscovery/katana", "checksums": r"^katana-.*-checksums\.txt$",
+    "katana": {"repo": "projectdiscovery/katana", "tag": "v1.9.0", "checksums": r"^katana-.*-checksums\.txt$",
                "assets": {"windows-amd64": r"_windows_amd64\.zip$", "linux-amd64": r"_linux_amd64\.zip$",
                           "macos-arm64": r"_macOS_arm64\.zip$", "macos-amd64": r"_macOS_amd64\.zip$"}},
-    "dalfox": {"repo": "hahwul/dalfox", "checksums": r"^checksum\.txt$",
+    "dalfox": {"repo": "hahwul/dalfox", "tag": "v3.3.0", "checksums": r"^checksum\.txt$",
                "assets": {"windows-amd64": r"-windows-x86_64\.zip$", "linux-amd64": r"-linux-x86_64\.tar\.gz$",
                           "macos-arm64": r"-macos-aarch64\.tar\.gz$", "macos-amd64": r"-macos-x86_64\.tar\.gz$"}},
 }
@@ -606,9 +607,11 @@ def install_release(tool: str, dest: Path, fetch=None, api: str = GITHUB_API, pl
     fetch = fetch or _fetch
     spec = RELEASES[tool]
     plat = plat or platform_key()
-    url = api.format(repo=spec["repo"])
+    url = api.format(repo=spec["repo"], tag=spec["tag"])
     log(f"  fetch {url}")
     rel = json.loads(fetch(url).decode("utf-8"))
+    if rel.get("tag_name") != spec["tag"]:
+        raise ValueError(f"{tool}: asked for release {spec['tag']}, the answer is {rel.get('tag_name')}")
     assets = {a["name"]: a["browser_download_url"] for a in rel.get("assets", [])}
     pat = spec["assets"].get(plat)
     if not pat:

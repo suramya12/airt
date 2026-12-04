@@ -7,12 +7,23 @@ only operates it. Contributions must keep that.
 
 ```sh
 sh ./setup.sh            # Windows: powershell -ExecutionPolicy Bypass -File .\setup.ps1
-.venv/bin/python -m pytest -q         # Windows: .venv\Scripts\python.exe
-.venv/bin/python -m pyflakes airt tests scripts
+.venv/bin/python -m pip install -r requirements-dev.txt      # Windows: .venv\Scripts\python.exe
+.venv/bin/python -m pytest -q -m unit
+.venv/bin/python -m pytest -q -m live
+.venv/bin/python -m pyflakes airt runner scripts tests
+.venv/bin/python -m mypy
 ```
 
 Tests run offline: local test servers, fake providers, fake popups and the bundled demo app. A test must never need
-the internet, a real target or a real API key. Docker and other live tests are opt-in (`AIRT_LIVE_DOCKER=1`).
+the internet, a real target or a real API key. Three kinds, by marker:
+
+| Marker | What it needs | When CI runs it |
+|---|---|---|
+| `unit` (set automatically) | Nothing but Python | Every push and pull request, on Linux and Windows, Python 3.11 to 3.13 |
+| `live` | Local ports and Chromium: the demo app, the scope proxy, test servers | Every push and pull request |
+| `lab` | Docker and the lab in `lab/` | Nightly |
+
+Docker tests of the sealed runner are opt-in (`AIRT_LIVE_DOCKER=1`).
 
 ## Rules
 
@@ -27,9 +38,35 @@ the internet, a real target or a real API key. Docker and other live tests are o
 - **No new dependencies** without discussing it in an issue first.
 - **Docs change with code:** update `README.md` (keep it short; detail goes in `docs/`), `AGENTS.md`, the matching skills (`.agents/skills`, mirrored byte for
   byte in `.claude/skills`) and `docs/STATUS.md`. Add a line to `CHANGELOG.md` for user-visible changes.
-- **Run `python scripts/gen_docs.py`** after adding or changing an op; it rewrites the op table in `docs/OPERATIONS.md`, and
-  `tests/test_p14_docs.py` fails when the table is stale. Add the op's "Traffic" and "Tested" text to
-  `scripts/op_notes.yaml`.
+- **Run `python scripts/gen_docs.py`** after adding or changing an op, a tool pin or the lockfile. It rewrites the op
+  table in `docs/OPERATIONS.md` and the pinned-versions table in `docs/TOOLS.md`; tests fail when either is stale.
+  Add the op's "Traffic" and "Tested" text to `scripts/op_notes.yaml`.
+- **Pin what you add.** A Python package goes into `requirements.lock` with an exact version, together with
+  everything it needs. A tool release gets a tag in `airt/toolbelt.py` and `runner/fetch_tools.py`. A workflow
+  action is named by commit. `python scripts/check_release.py` checks all three.
+
+## Versions and releases
+
+AIRT uses MAJOR.MINOR.PATCH. Choose the part by what an existing user has to change:
+
+| Bump | When |
+|---|---|
+| Major | A manifest that worked is now refused, an operation's arguments changed, or a report field was renamed or removed |
+| Minor | New operations, classes, manifest keys or report fields; everything that worked still works |
+| Patch | Fixes only |
+
+The version lives in four places and `scripts/check_release.py` fails when they differ: `airt/__init__.py`,
+`pyproject.toml`, the README badge and the first heading of `CHANGELOG.md`.
+
+To release:
+
+1. Set the version in the four places and write the `CHANGELOG.md` entry. It becomes the release notes.
+2. Run the unit and live tests, then `python scripts/check_release.py`.
+3. `python scripts/build_release.py` builds the kit zip, its SHA-256 file and the file manifest from the allowlist.
+   That one command is the whole build.
+4. Tag the commit `v<version>` and push the tag. The release workflow checks the tag against the version, builds
+   the kit, builds the tool container, writes an SBOM for the Python packages and one for the container, and
+   attaches all of it to the GitHub release.
 
 ## Pull requests
 

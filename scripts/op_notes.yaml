@@ -25,6 +25,33 @@ groups:
   traffic: AIRT scope checks, budget, target back-off, optional Burp chain
   tested: Live (demo app)
 - ops:
+  - scan_ports
+  - identify_service
+  - audit_tls
+  - resolve_dns
+  what: Starts nmap, sslscan or dig in the gated container against in-scope hosts, addresses and ports (the model picks a target, AIRT writes the command line); needs the port_scan or dns power from the popup
+  traffic: Firewall in the container allows only the checked address and port pairs; rate and noise budget enforced
+  tested: Unit tests (fixtures); live needs the Docker lab
+- ops:
+  - probe_web
+  - discover_content
+  - check_default_credentials
+  what: Starts AIRT's own HTTP client against in-scope web services (find web services, a fixed list of exposed files, at most five default sign-ins); the last two need their power from the popup
+  traffic: Pinned address, scope and port checks, request and noise budgets
+  tested: Unit tests (local server)
+- ops:
+  - discover_hosts
+  - check_cloud_exposure
+  what: Starts lookups at third parties (certificate logs, cloud storage endpoints) for in-scope names; nothing goes to the target; needs the passive_discovery or cloud_checks power
+  traffic: Fixed third-party URLs only
+  tested: Unit tests (fixtures)
+- ops:
+  - match_known_vulns
+  - inventory
+  what: Shows the asset inventory (hosts, addresses, ports, services, scope state, missing recon) and compares its versions with AIRT's list of known vulnerable versions
+  traffic: None
+  tested: Unit tests
+- ops:
   - target_health
   what: 'Shows whether model requests are held after repeated network errors; `probe: true` sends two in-scope canaries and re-opens cells blocked by an outage'
   traffic: None, or two canaries (budgeted)
@@ -42,7 +69,7 @@ groups:
 - ops:
   - request_scope_amendment
   - amend_scope
-  what: The model asks for more origins or paths with a reason; you approve the amendment in a popup, which writes a new manifest version and re-binds the run's approval (`amend_scope` is not available to the model)
+  what: The model asks for more origins, paths, hosts, address ranges or ports with a reason; you approve the amendment in a popup, which writes a new manifest version and re-binds the run's approval (`amend_scope` is not available to the model)
   traffic: None
   tested: Fake popup provider
 - ops:
@@ -214,3 +241,8 @@ groups:
   what: Shows what the other chat workers did and lets a worker post a lead for them (needs manifest autonomy.share_traces and the run approval); notes never change scope, ownership or approvals
   traffic: None
   tested: Unit tests
+- ops:
+  - guard_status
+  what: Says whether the harness guard is in place for Claude Code and Codex (the hook, the ask rules, the Codex sandbox settings) and when the hook last ran; a run starts from those clients only with the guard
+  traffic: None
+  tested: Unit tests (hook driven with recorded tool calls; not run inside Codex)

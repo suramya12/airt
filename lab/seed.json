@@ -1,0 +1,6 @@
+{
+  "users": {
+    "user-a": {"username": "user-a", "password": "Lab-A!4tQz-synthetic", "role": "user"},
+    "user-b": {"username": "user-b", "password": "Lab-B!9mWx-synthetic", "role": "user"}
+  }
+}

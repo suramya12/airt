@@ -413,6 +413,9 @@ def observe_cells(store: Store, run_id: str, cells) -> list[dict]:
 @_guard
 def observe_finding(store: Store, run_id: str, finding: dict) -> list[dict]:
     """Hints for a proposed finding whose CWE maps to a class (sweep for siblings)."""
+    from . import infra_validate
+    if any(infra_validate.is_recon_evidence(store, i) for i in finding.get("evidence_ids") or []):
+        return []          # an infrastructure finding: its class has a cell on every host or service, no page to sweep
     hit = observe.class_hit(finding, coverage.class_for_cwe)
     if not hit:
         return []

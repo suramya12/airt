@@ -1,0 +1,95 @@
+# Scope model
+
+Scope is what AIRT may touch. It comes from the engagement manifest, the analyst approves it once per run, and
+AIRT checks it again on every request and every packet. The model cannot widen it.
+
+## Two layers in one manifest
+
+| Layer | Manifest keys | What it allows |
+|---|---|---|
+| Web | `origins`, `path_allow`, `path_deny` | HTTP requests to those origins and paths: the browser, `send_request`, scanners, tools behind the scope proxy |
+| Network | `network` | Recon: DNS, port scans, service identification, TLS audits, web probes of hosts, addresses and ports |
+
+A manifest without a `network` block is a web-only engagement. Recon operations refuse, and the report says the
+infrastructure was not assessed.
+
+## The network block
+
+```yaml
+network:
+  hosts: [app.example.com, "*.example.com"]    # exact names, or *.suffix for every name below it
+  addresses: [203.0.113.0/28, 198.51.100.7]    # single addresses and CIDR ranges
+  ports: [80, 443, "8000-8100"]
+  protocols: [http, tls, dns, tcp]
+  exclude: {hosts: [mail.example.com], addresses: [203.0.113.7], ports: [25]}
+  shared_addresses: [198.51.100.7]             # CDN or shared hosting that may be scanned by address
+  resolver: 203.0.113.2                        # the DNS server resolve_dns asks
+  recon:
+    passive_discovery: true
+    dns: true
+    port_scan: {profile: top100, rate: 50}
+    content_discovery: true
+    default_credentials: false
+    cloud_checks: false
+  noise: {per_host_rate: 50, per_host_requests: 20000}
+```
+
+## Three states
+
+Every host and address AIRT meets has one state, computed from the manifest on each check:
+
+| State | Meaning | Traffic |
+|---|---|---|
+| `in_scope` | Listed, and not excluded | Allowed, within the granted powers |
+| `discovered_unapproved` | Found during the run, listed by nobody | None, until the analyst approves an amendment |
+| `out_of_scope` | Excluded, or outside every listed name and range | None |
+
+`inventory` shows the state of every asset. The report lists the `discovered_unapproved` ones as found and
+untested.
+
+## Rules that always hold
+
+- An exclusion wins over an inclusion.
+- A range holds at most 65,536 addresses per entry, and a scan takes at most 256 addresses per call.
+- Loopback, link-local, multicast and cloud metadata addresses are refused unless the manifest lists the
+  address. A host name that resolves to one is refused the same way.
+- An address that belongs to a CDN or shared hosting provider is not port-scanned unless it is in
+  `shared_addresses`. Web requests to the approved host name stay allowed. The providers are listed in
+  `airt/catalog/third-party.yaml`; `python scripts/refresh_third_party.py` refreshes the published ranges.
+- A host name is resolved once and pinned. Later DNS changes do not move the target.
+- A refusal is final. The operation answers `out_of_scope` and logs `scope.blocked`.
+
+## Recon powers
+
+The `recon` block asks for powers. The approval popup lists each one with a tick box, and the analyst can leave
+any unticked. An operation whose power was not granted answers `power_not_granted`.
+
+| Power | Operations | What leaves the machine |
+|---|---|---|
+| `passive_discovery` | `discover_hosts` | The domain name, to public certificate logs. Nothing to the target |
+| `dns` | `resolve_dns` | DNS queries and a zone-transfer attempt to in-scope name servers |
+| `port_scan` | `scan_ports`, `identify_service` | TCP connects at the granted profile and rate |
+| `content_discovery` | `discover_content` | A fixed list of paths per web service |
+| `default_credentials` | `check_default_credentials` | At most five default sign-ins per HTTP Basic page |
+| `cloud_checks` | `check_cloud_exposure` | Anonymous listing requests to cloud providers, never to the target |
+
+`noise` caps packets per second and requests per host. AIRT counts them and answers `budget_exhausted` at the cap.
+
+## Changing scope during a run
+
+The model asks with `request_scope_amendment` (origins, paths, hosts, addresses, ports, and a reason). That only
+records a waiting item. The analyst runs `amend_scope` in their own terminal and answers a popup that names the
+additions and the authorization reference. Approval writes a new manifest version, points the run at it and
+re-binds the run's approval to the new digest. Until then the new targets stay out of scope.
+
+## Where it is enforced
+
+| Traffic | Check |
+|---|---|
+| Every operation | The scope check in the operation, before anything is sent |
+| HTTP from tools and the shell | The scope proxy: a request outside scope gets `403` with `X-AIRT-Blocked` |
+| Everything else (DNS, port scans, TLS audits) | A gated container with a default-deny firewall: one accept rule per approved address and port, a default route that leads nowhere, and a counter of dropped packets that AIRT logs as `scope.blocked` |
+
+Network tools never run on the host. Without Docker the recon operations answer `isolation_unavailable`.
+
+See also [RECON.md](RECON.md), [INFRASTRUCTURE.md](INFRASTRUCTURE.md) and [GUARD.md](GUARD.md).

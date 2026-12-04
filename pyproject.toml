@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "airt"
-version = "2.0.0"
+version = "2.1.0"
 description = "Chat-operated web security assessment harness: typed ops, scope enforcement, human-approved active testing"
 readme = "README.md"
 license = "MIT"
@@ -27,4 +27,61 @@ airt = ["catalog/*.yaml", "catalog/checks/*.yaml", "catalog/taxonomy/*.yaml", "p
 pythonpath = ["."]
 testpaths = ["tests"]
 addopts = "--basetemp=.pytest_tmp"
-markers = ["live: end-to-end tests that start the demo app and a real Chromium"]
+markers = [
+    "unit: no network, no browser, no Docker (set automatically on every test without another marker)",
+    "live: end-to-end tests that start the demo app and a real Chromium",
+    "lab: needs Docker, ZAP or a lab target (nightly)",
+]
+
+[tool.coverage.run]
+source = ["airt", "runner"]
+
+[tool.coverage.report]
+# The floor is the measured unit-test coverage minus a small margin; raise it when coverage rises. CI fails below it.
+fail_under = 68
+show_missing = false
+
+[tool.mypy]
+python_version = "3.11"
+files = ["airt"]
+ignore_missing_imports = true
+
+# Modules written before the type check existed. New modules are checked; take a name off this list when you
+# fix its errors, and never add one.
+[[tool.mypy.overrides]]
+module = [
+    "airt.adapters.har",
+    "airt.adapters.ops",
+    "airt.authz",
+    "airt.batch",
+    "airt.browser.adapter",
+    "airt.browser.explore",
+    "airt.browser.journeys",
+    "airt.browser.ops",
+    "airt.capture",
+    "airt.cli",
+    "airt.coverage",
+    "airt.decisions",
+    "airt.evidence_shot",
+    "airt.findings",
+    "airt.hints",
+    "airt.login",
+    "airt.openapi",
+    "airt.ops",
+    "airt.packets",
+    "airt.pilot",
+    "airt.pilot_detect",
+    "airt.probe",
+    "airt.proxy",
+    "airt.redact",
+    "airt.report",
+    "airt.review",
+    "airt.runner",
+    "airt.scope_amend",
+    "airt.sessions",
+    "airt.store",
+    "airt.toolbelt",
+    "airt.traffic",
+    "airt.worker",
+]
+ignore_errors = true

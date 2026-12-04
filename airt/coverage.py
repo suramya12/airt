@@ -747,6 +747,33 @@ def class_for_cwe(cwe) -> str | None:
     return (rules().get("cwe_class") or {}).get(findings._norm_cwe(cwe))
 
 
+def infra_classes() -> set[str]:
+    """The classes that live on host and service surfaces."""
+    from . import assets
+    R = assets.infra_rules()
+    cells = {c for key in ("host_cells", "service_cells", "tls_cells", "web_cells", "login_cells")
+             for c in R.get(key) or []}
+    return cells | set(assets.recon_catalog().get("service_classes") or {})
+
+
+def finding_class(store: Store, f: dict) -> str | None:
+    """The class a finding belongs to. The cell it was recorded on as vulnerable says so. Without one, a finding
+    that rests on recon evidence belongs to the one infrastructure class that lists its CWE (none when several
+    do: the application table would name the wrong class). Any other finding goes by the application table."""
+    row = store.conn.execute("SELECT vuln_class FROM coverage WHERE run_id=? AND finding_id=? ORDER BY updated_at "
+                             "LIMIT 1", (f["run_id"], f["id"])).fetchone()
+    if row:
+        return row["vuln_class"]
+    from . import infra_validate
+    cited = findings.finding_view(f)["evidence_ids"]
+    if any(infra_validate.is_recon_evidence(store, i) for i in cited):
+        cwe = findings._norm_cwe(f.get("cwe"))
+        fits = [c for c in sorted(infra_classes())
+                if cwe and cwe in {str(x) for x in (rules()["classes"].get(c) or {}).get("cwe") or []}]
+        return fits[0] if len(fits) == 1 else None
+    return class_for_cwe(f.get("cwe"))
+
+
 def tech_summary(store: Store, run_id: str) -> dict:
     """Technologies the attack-surface reader fingerprinted (headers, cookies, script paths, meta generator) and the
     framework skills to read for them."""
@@ -803,7 +830,7 @@ def status_data(store: Store, run_id: str, limit: int = 30, classes=None) -> dic
                 incomplete.append({"finding_id": f["id"], "title": f["title"], "missing": miss})
         elif f.get("source_kind") == "model":
             unvalidated.append(f["id"])
-        cls = class_for_cwe(f["cwe"])
+        cls = finding_class(store, f)
         if cls and by_class.get(cls, {}).get("open"):
             open_class.append({"finding_id": f["id"], "vuln_class": cls, "open_cells": by_class[cls]["open"]})
     order = {c: i for i, c in enumerate(class_order())}
@@ -855,6 +882,11 @@ def status_data(store: Store, run_id: str, limit: int = 30, classes=None) -> dic
     failing = critique.failing(store, run_id)
     if failing:
         reasons.append(f"{len(failing)} findings fail reviewer checks (critique_findings)")
+    from . import assets
+    recon = assets.recon_summary(store, run_id, scope)
+    if recon["open_total"]:
+        reasons.append(f"recon incomplete for {recon['open_total']} in-scope hosts or address ranges (see recon.open "
+                       "and inventory)")
     attempts = store.conn.execute("SELECT COUNT(*) FROM coverage_attempts WHERE run_id=?", (run_id,)).fetchone()[0]
     from . import lenses
     reflect = {"lenses_open": [], "lenses_open_total": 0, "lens_groups": []}
@@ -871,7 +903,7 @@ def status_data(store: Store, run_id: str, limit: int = 30, classes=None) -> dic
                       "auto_not_applicable": store.conn.execute(
                           "SELECT COUNT(*) FROM coverage WHERE run_id=? AND status='not_applicable' AND note LIKE "
                           "'auto: not applicable - %'", (run_id,)).fetchone()[0]},
-            "frontier": fr,
+            "frontier": fr, "recon": recon,
             "rows": {"model_testing": len(mt), "model_testing_without_class": len(no_class),
                      "model_testing_without_class_ids": no_class[:30]},
             "findings_missing_report_fields": incomplete, "findings_unvalidated": unvalidated,
@@ -983,6 +1015,9 @@ def _workflow_templates(store: Store, run_id: str, s) -> list[str]:
 
 
 def _ev_matches(store: Store, run_id: str, ev_id: str, template: str, note: str, templates=()) -> dict | None:
+    if template.startswith(("host:", "svc:")):        # infrastructure surface: evidence of a recon operation
+        from . import assets
+        return assets.evidence_covers(store, ev_id, template)
     info = findings.evidence_request(store, ev_id)
     if not info:
         return None
@@ -1111,9 +1146,21 @@ def record_coverage(run_id, cells):
                     matched = _ev_matches(store, run_id, ev, s["path_template"], note, wf_templates)
                     if matched:
                         break
+                if not matched and s["method"] in ("HOST", "SERVICE"):
+                    raise bad(f"{status} needs the evidence id of a recon operation that covered "
+                              f"{s['path_template']} (scan_ports, identify_service, audit_tls, probe_web, ...)")
                 if not matched:
                     raise bad(f"{status} needs an evidence id whose request URL path matches {s['path_template']} "
                               "(send_request evidence, or run_shell evidence with a note naming the tool and URL)")
+            if s["method"] in ("HOST", "SERVICE") and status in ("tested_clean", "not_applicable"):
+                from . import assets
+                where = assets.surface_target(s["path_template"]) or {}
+                try:
+                    assets.require_recon_complete(store, run_id, _run_scope(store, run_id)[1],
+                                                  where.get("host") or where.get("address") or "",
+                                                  f"closing {cls} on {s['path_template']}")
+                except OpError as e:
+                    raise OpError(f"cells[{i}]: {e}", "recon_incomplete")
             if status == "tested_clean" and class_families(cls):
                 d = depth_state(store, run_id, sid, param, cls, list(dict.fromkeys(ids + json.loads(cell["evidence_ids"] or "[]"))))
                 if not d["met"]:

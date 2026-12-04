@@ -1,7 +1,7 @@
 """Image build helper (WITH_TOOLS=1): download the Linux toolbelt binaries from their official GitHub releases into
 a folder, each verified against the checksums published with the release, exactly like `airt.toolbelt install`
 (setup.ps1 -Toolbelt). It refuses any host outside GitHub's release hosts and writes nothing for a checksum
-mismatch. The table and the verification mirror airt/toolbelt.py (tests/test_p9_runner.py keeps them equal).
+mismatch. The table and the verification mirror airt/toolbelt.py (tests/test_sealed_runner.py keeps them equal).
 
     python fetch_tools.py /opt/airt/tools [ffuf,nuclei,katana,dalfox]
 """
@@ -16,17 +16,18 @@ import zipfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
-GITHUB_API = "https://api.github.com/repos/{repo}/releases/latest"
+# Every tool is fetched from one named release (never "latest"); scripts/gen_docs.py lists the tags in docs/TOOLS.md.
+GITHUB_API = "https://api.github.com/repos/{repo}/releases/tags/{tag}"
 ALLOWED_HOSTS = ("api.github.com", "github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com")
 PLATFORM = "linux-amd64"
 RELEASES = {
-    "ffuf": {"repo": "ffuf/ffuf", "checksums": r"^ffuf_.*_checksums\.txt$",
+    "ffuf": {"repo": "ffuf/ffuf", "tag": "v2.3.0", "checksums": r"^ffuf_.*_checksums\.txt$",
              "assets": {"linux-amd64": r"_linux_amd64\.tar\.gz$"}},
-    "nuclei": {"repo": "projectdiscovery/nuclei", "checksums": r"^nuclei_.*_checksums\.txt$",
+    "nuclei": {"repo": "projectdiscovery/nuclei", "tag": "v3.11.1", "checksums": r"^nuclei_.*_checksums\.txt$",
                "assets": {"linux-amd64": r"_linux_amd64\.zip$"}},
-    "katana": {"repo": "projectdiscovery/katana", "checksums": r"^katana-.*-checksums\.txt$",
+    "katana": {"repo": "projectdiscovery/katana", "tag": "v1.9.0", "checksums": r"^katana-.*-checksums\.txt$",
                "assets": {"linux-amd64": r"_linux_amd64\.zip$"}},
-    "dalfox": {"repo": "hahwul/dalfox", "checksums": r"^checksum\.txt$",
+    "dalfox": {"repo": "hahwul/dalfox", "tag": "v3.3.0", "checksums": r"^checksum\.txt$",
                "assets": {"linux-amd64": r"-linux-x86_64\.tar\.gz$"}},
 }
 
@@ -79,9 +80,11 @@ def extract(data, name, binary, dest):
 
 def install(tool, dest):
     spec = RELEASES[tool]
-    url = GITHUB_API.format(repo=spec["repo"])
+    url = GITHUB_API.format(repo=spec["repo"], tag=spec["tag"])
     print(f"  fetch {url}")
     rel = json.loads(fetch(url).decode("utf-8"))
+    if rel.get("tag_name") != spec["tag"]:
+        raise ValueError(f"{tool}: asked for release {spec['tag']}, the answer is {rel.get('tag_name')}")
     assets = {a["name"]: a["browser_download_url"] for a in rel.get("assets", [])}
     name = next((n for n in assets if re.search(spec["assets"][PLATFORM], n)), None)
     # A per-asset "<asset>.sha256" (dalfox v3) wins over a release-wide list that may omit the binaries.

@@ -140,6 +140,31 @@ can still truncate the end of the log or replace the whole database. To make tha
 detectable, copy the `head` value from `verify_log` to a system you do not control, such as
 the SOC, at the end of each run.
 
+## Gated container for recon
+
+Recon tools speak DNS and raw TCP, which the scope proxy cannot see. They run in a container that starts with a
+gate (`runner/netgate.py`):
+
+What holds, by construction:
+- The firewall is default-deny for IPv4 and IPv6. It has one accept rule per approved address and port set, with
+  the rate limit in the rule, and a final counted drop.
+- The default route leads nowhere; only the approved addresses have a route.
+- Host names are resolved once by AIRT and pinned. The container has no resolver of its own; `resolve_dns` asks
+  only the DNS server the manifest names.
+- The gate sets the rules as root, then drops to an unprivileged user without `NET_ADMIN` before the tool
+  starts. If the firewall cannot be set, the tool does not start.
+- Dropped packets are counted and logged as `scope.blocked`.
+- Network tools never run on the host. Without Docker the operation answers `isolation_unavailable`.
+
+What it does not stop:
+- Traffic to an approved address and port is allowed whatever it carries. The scope is the limit, not the content.
+- `probe_web`, `discover_content` and `check_default_credentials` use AIRT's own HTTP client on the host. They are
+  held by the scope check in the operation, not by this firewall.
+- A person with access to the Docker daemon can change any container.
+
+Proven on Docker Desktop (Windows): with one address allowed, connections to other addresses fail, the drop
+counter rises, and the tool cannot change the rules (`tests/test_netgate_firewall.py`, marker `lab`).
+
 ## Host isolation recommendations
 
 - Run the chat model with command approval on: Codex `workspace-write` sandbox with

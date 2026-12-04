@@ -22,7 +22,7 @@ from airt import __version__  # noqa: E402
 
 ALLOW = [
     "AGENTS.md", "CLAUDE.md", "README.md", "CHANGELOG.md", "SECURITY.md", "CONTRIBUTING.md", "LICENSE", ".gitignore", ".gitattributes",
-    "requirements-api.txt", ".claude/settings.json", ".claude/skills/*/SKILL.md", "docs/img/*", "airt.ps1", "airt.cmd", "airt.sh", "setup.ps1", "setup.sh",
+    "requirements-api.txt", "requirements-dev.txt", ".claude/settings.json", ".codex/hooks.json", ".codex/config.toml", ".claude/skills/*/SKILL.md", "docs/img/*", "airt.ps1", "airt.cmd", "airt.sh", "setup.ps1", "setup.sh",
     "requirements.lock", "pyproject.toml", "config.example.yaml", "docker-compose.yml",
     ".agents/skills/*/SKILL.md",
     "airt/**/*.py", "airt/**/*.yaml", "airt/**/*.html", "airt/**/*.md",
@@ -30,13 +30,15 @@ ALLOW = [
     "projects/demo/**/*.yaml",
     "examples/*",
     "docs/*.md",
-    "tests/*.py", "tests/fixtures/*.json",
-    "scripts/build_release.py", "scripts/gen_docs.py", "scripts/op_notes.yaml",
+    "tests/*.py", "tests/fixtures/*.json", "tests/fixtures/recon/*",
+    "scripts/*.py", "scripts/op_notes.yaml",
+    "lab/**/*",
     "runner/Dockerfile", "runner/*.py",
 ]
 DENY = [
     "config.yaml", "*.db", "*.db-*", "*.log", "*.pem", "*.key", "*.crt", ".venv/*", "*/__pycache__/*",
     "demo/.cert/*", "*/profiles/*", "*/evidence/*", "*trust-key*", "*authorization-record*", ".pytest_tmp/*",
+    "lab/results/*",
 ]
 # Paths that must never appear inside shipped text (developer machine specifics).
 LEAK_PATTERNS = [re.compile(r"[A-Za-z]:\\Users\\(?!<)", re.I), re.compile(r"Z:\\work", re.I),

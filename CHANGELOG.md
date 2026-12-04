@@ -3,6 +3,42 @@
 What changed for the analyst in each release, newest first. AIRT only tests targets you are authorized to test; every
 release keeps the same limits: scope from the manifest, one approval popup per run, secrets never in results or logs.
 
+## 2.1.0 (2026-12-04)
+
+AIRT now tests infrastructure as well as web applications. A manifest without a `network` block works as before.
+
+- **Network scope.** The manifest can list hosts, wildcards, addresses, ranges and ports, with exclusions that
+  always win. Every asset is `in_scope`, `discovered_unapproved` or `out_of_scope`; a host AIRT finds that nobody
+  listed gets no traffic until you approve an amendment. See `docs/SCOPE.md`.
+- **Recon as typed operations.** `discover_hosts`, `resolve_dns`, `scan_ports`, `identify_service`, `audit_tls`,
+  `probe_web`, `discover_content`, `match_known_vulns`, `check_cloud_exposure` and `check_default_credentials`, plus
+  `inventory`. The model gets no scanner and no shell for this. See `docs/RECON.md`.
+- **A firewall for everything that is not HTTP.** dig, nmap and sslscan run in a gated container that allows only
+  the approved addresses and ports and counts what it drops. Network tools never run on the host.
+- **Powers in the popup.** The approval popup names the network scope and each recon power on its own line with a
+  tick box. An unticked power is refused.
+- **Infrastructure in the coverage matrix.** Each host and open port is a surface with cells for 13 new classes
+  (weak TLS, exposed data and management services, default sign-ins, known vulnerable versions, DNS faults,
+  dangling names, forgotten hosts, exposed files, origin exposure, cloud storage, unnecessary services,
+  hardening), each with a playbook and a depth floor. Nothing on a host can be closed before its recon is
+  complete. See `docs/INFRASTRUCTURE.md`.
+- **Proof for infrastructure findings.** `validate_finding` runs the recon operation again and checks the claimed
+  fact against a control. Raw tool output is stored under its hash. `capture_evidence_screenshot` draws recon
+  evidence as a figure (the operation, the tool command, the facts), and the finish gates, hints and escalation
+  class such a finding by its cell, not by the application meaning of its CWE.
+- **The report** gained an attack-surface section: the inventory, what was not scanned and why, what was found
+  and never approved, both layers in one findings table, and every open cell with its reason.
+- **A guard for Claude Code and Codex.** While a run is open, a hook refuses the client's own shell, web fetch,
+  browser tools and edits to AIRT's files, and `start_engagement` answers `guard_missing` without it. See
+  `docs/GUARD.md`.
+- **A lab and a score.** `lab/` holds three vulnerable web applications and five infrastructure targets with 24
+  planted issues, their ground truth and a scorer. `python lab/bench.py` reproduces the published result: the
+  scripted run finds 13 of 13 planted infrastructure issues with no false positive. Model runs are not measured
+  yet. See `docs/BENCHMARK.md`.
+- **Releases.** Dependencies, the container base image, the pentest tools and the CI actions are pinned. CI checks
+  the pins, audits dependencies and scans for secrets; a `v*` tag builds the kit with checksums and a bill of
+  materials. A nightly job runs the lab.
+
 ## 2.0.0 (2026-12-03)
 
 Covers everything since 1.1.2. Pilot mode and the hints, lenses and work packets change how the harness is driven.

@@ -1,0 +1,19 @@
+; Zone of the AIRT lab. Planted: no SPF and no DMARC record although the domain takes mail (mail spoofing),
+; and `status` points at a hosting provider name that nobody has claimed (dangling record).
+; `staging` is deliberately absent: that name exists only on the edge server (hidden virtual host).
+$ORIGIN lab.test.
+$TTL 300
+@        IN SOA   ns1.lab.test. hostmaster.lab.test. ( 2026120401 3600 600 86400 300 )
+@        IN NS    ns1.lab.test.
+@        IN MX    10 mail.lab.test.
+@        IN A     10.77.0.10
+ns1      IN A     10.77.0.2
+mail     IN A     10.77.0.10
+www      IN A     10.77.0.10
+shop     IN A     10.77.0.11
+notes    IN A     10.77.0.12
+portal   IN A     10.77.0.13
+admin    IN A     10.77.0.20
+cache    IN A     10.77.0.21
+files    IN A     10.77.0.22
+status   IN CNAME airt-lab-unclaimed.github.io.
