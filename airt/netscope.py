@@ -36,8 +36,9 @@ LEGACY_PROTOCOLS = ("http", "tls")
 MAX_RANGE = 65536                                   # addresses one entry may hold (a /16)
 MAX_ENTRIES = 200
 PROFILES = ("top100", "top1000", "full")
+GUESS_CAP = 1000          # the most host names one run may guess (recon.dns.guess_names)
 POWERS = ("passive_discovery", "dns", "port_scan", "tls_audit", "web_probe", "content_discovery",
-          "default_credentials", "cloud_checks")
+          "default_credentials", "cloud_checks", "template_scan")
 RATE_CAP = 1000                                     # packets per second a manifest may ask for
 DEFAULT_RATE = 50
 CATALOG = Path(__file__).resolve().parent / "catalog" / "third-party.yaml"
@@ -221,6 +222,16 @@ class NetScope:
                 out[name] = {"profile": profile, "rate": self._rate(value.get("rate", DEFAULT_RATE), "recon.port_scan.rate")}
             elif name == "port_scan" and _truthy(value):
                 out[name] = {"profile": "top100", "rate": DEFAULT_RATE}
+            elif name == "dns" and isinstance(value, dict):
+                if set(value) - {"guess_names"}:
+                    raise _bad("recon.dns takes true, or a mapping with guess_names")
+                try:
+                    guesses = int(value.get("guess_names") or 0)
+                except (TypeError, ValueError):
+                    raise _bad("recon.dns.guess_names must be a whole number")
+                if not 0 <= guesses <= GUESS_CAP:
+                    raise _bad(f"recon.dns.guess_names must be between 0 and {GUESS_CAP}")
+                out[name] = {"guess_names": guesses}
             else:
                 out[name] = _truthy(value)
         if out["port_scan"] and "tcp" not in self.protocols:

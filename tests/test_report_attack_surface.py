@@ -150,6 +150,7 @@ def test_both_layers_in_one_report(workspace, monkeypatch):
     ws, run_id, ids, fid = scenario(lambda: workspace(build="b1", demo_idle=300), monkeypatch,
                                     extra="model_requests: {enabled: true, max_requests: 50}\n")
     url = ws.target + "/search?q=%27"
+    ops.call("scan_ports", {"run_id": run_id, "target": "localhost"})       # the recon gate: map the web host first
     ev = ops.call("send_request", {"run_id": run_id, "method": "GET", "url": url})["evidence_id"]
     app = ops.call("propose_finding", {"run_id": run_id, "title": "SQL error echoed from search", "severity": "high",
                                        "evidence_ids": [ev], "cwe": "CWE-89", "url": url, "param": "q",

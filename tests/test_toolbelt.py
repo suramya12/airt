@@ -329,47 +329,37 @@ def zip_with(name, payload=b"MZ-fake-binary"):
     return buf.getvalue()
 
 
-def fake_release(blob, digest):
-    asset = "ffuf_9.9_windows_amd64.zip"
-    sums = "ffuf_9.9_checksums.txt"
-    rel = {"tag_name": toolbelt.RELEASES["ffuf"]["tag"], "assets": [
-        {"name": asset, "browser_download_url": "https://github.com/ffuf/ffuf/releases/download/v9.9/" + asset},
-        {"name": sums, "browser_download_url": "https://github.com/ffuf/ffuf/releases/download/v9.9/" + sums}]}
-    sums_text = f"{digest}  {asset}\n{'0' * 64}  other.tar.gz\n"
-    files = {"https://github.com/ffuf/ffuf/releases/download/v9.9/" + asset: blob,
-             "https://github.com/ffuf/ffuf/releases/download/v9.9/" + sums: sums_text.encode()}
-
-    def fetch(url):
-        if url.startswith("https://api.github.com/"):
-            return json.dumps(rel).encode()
-        return files[url]
-    return fetch
+def pin(monkeypatch, blob, digest=None):
+    """A release table with one made-up file; the pinned digest is the file's own unless the test plants another."""
+    name = "ffuf_9.9_windows_amd64.zip"
+    monkeypatch.setitem(toolbelt.RELEASES, "ffuf", {"repo": "ffuf/ffuf", "tag": "v9.9", "assets": {
+        "windows-amd64": (name, digest or hashlib.sha256(blob).hexdigest())}})
+    return "https://github.com/ffuf/ffuf/releases/download/v9.9/" + name
 
 
-def test_checksum_helper_accepts_a_match_and_refuses_a_mismatch(tmp_path):
+def test_checksum_helper_accepts_the_pinned_file_and_refuses_any_other():
     data = b"payload"
     good = hashlib.sha256(data).hexdigest()
-    assert toolbelt.verify_checksum(data, f"{good}  pkg.zip\n", "pkg.zip") == good
-    assert toolbelt.verify_checksum(data, f"{good.upper()} *dist/pkg.zip\n", "pkg.zip") == good
-    with pytest.raises(ValueError, match="checksum mismatch"):
-        toolbelt.verify_checksum(data, f"{'a' * 64}  pkg.zip\n", "pkg.zip")
-    with pytest.raises(ValueError, match="not listed"):
-        toolbelt.verify_checksum(data, f"{good}  other.zip\n", "pkg.zip")
+    assert toolbelt.check_digest(data, "pkg.zip", good) == good
+    with pytest.raises(ValueError, match="checksum mismatch for pkg.zip: pinned a{64}, downloaded " + good):
+        toolbelt.check_digest(data, "pkg.zip", "a" * 64)
 
 
-def test_installer_refuses_a_bad_checksum_and_installs_a_good_one(tmp_path):
+def test_installer_refuses_a_file_that_is_not_the_pinned_one_and_installs_the_pinned_one(tmp_path, monkeypatch):
     blob = zip_with("ffuf.exe")
     dest = tmp_path / "tools"
     lines = []
+    url = pin(monkeypatch, blob, "b" * 64)
     with pytest.raises(ValueError, match="checksum mismatch"):
-        toolbelt.install_release("ffuf", dest, fetch=fake_release(blob, "b" * 64), plat="windows-amd64",
-                                 log=lines.append)
-    assert not list(dest.glob("*")) if dest.exists() else True
-    out = toolbelt.install_release("ffuf", dest, fetch=fake_release(blob, hashlib.sha256(blob).hexdigest()),
-                                   plat="windows-amd64", log=lines.append)
+        toolbelt.install_release("ffuf", dest, fetch={url: blob}.__getitem__, plat="windows-amd64", log=lines.append)
+    assert not dest.exists() or not list(dest.iterdir())                   # nothing is written
+    pin(monkeypatch, blob)
+    out = toolbelt.install_release("ffuf", dest, fetch={url: blob}.__getitem__, plat="windows-amd64",
+                                   log=lines.append)
     assert out.name == "ffuf.exe" and out.read_bytes() == b"MZ-fake-binary"
-    assert any("download https://github.com/ffuf/ffuf/releases/download/v9.9/ffuf_9.9_windows_amd64.zip" in ln
-               for ln in lines)                                            # every download URL is printed
+    assert f"  download {url}" in lines                                    # every download URL is printed
+    with pytest.raises(ValueError, match="no pinned release file for linux-arm64"):
+        toolbelt.install_release("ffuf", dest, fetch={url: blob}.__getitem__, plat="linux-arm64", log=lines.append)
 
 
 def test_installer_only_downloads_from_github_over_https():

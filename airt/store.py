@@ -324,7 +324,7 @@ class Store:
             cols["evidence_ids"] = json.dumps(cols["evidence_ids"])
         sets = ",".join(f"{k}=?" for k in cols) + (",updated_at=?" if cols else "updated_at=?")
         with self.tx():
-            self.conn.execute(f"UPDATE rows SET {sets} WHERE run_id=? AND row_id=?",
+            self.conn.execute(f"UPDATE rows SET {sets} WHERE run_id=? AND row_id=?",  # noqa: S608
                               [*cols.values(), now_iso(), run_id, row_id])
             auditlog.append(self.conn, run_id, event_type, {"row": row_id, **payload})
 

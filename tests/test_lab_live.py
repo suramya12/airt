@@ -30,6 +30,7 @@ from . import netlab
 KIT = Path(__file__).resolve().parent.parent
 TRUTH = yaml.safe_load((KIT / "lab" / "ground-truth.yaml").read_text(encoding="utf-8"))
 PROBES = yaml.safe_load((KIT / "lab" / "verify-probes.yaml").read_text(encoding="utf-8"))
+TEMPLATES = yaml.safe_load((KIT / "airt" / "catalog" / "templates" / "index.yaml").read_text(encoding="utf-8"))["templates"]
 HOSTS = TRUTH["lab"]["hosts"]
 EDGE, PORTAL, ADMIN, CACHE, FILES, NS, SHOP, NOTES = (
     HOSTS[f"{n}.lab.test"] for n in ("www", "portal", "admin", "cache", "files", "ns1", "shop", "notes"))
@@ -62,6 +63,15 @@ ISSUES = [
     ("INFRA-VERSION", "nginx 1.18.0 on the edge is in the range of CVE-2021-23017", "high", "CWE-1104",
      "vulns", r"known_vuln CVE-2021-23017 \S+ 1\.18\.0 at 10\.77\.0\.10:443", None,
      (f"svc:{EDGE}:443", "known_vulnerable_version")),
+    ("INFRA-JOOMLA", "A Joomla 3.6.0 manifest left on the edge site is in the range of CVE-2016-8870", "high",
+     "CWE-1104", "templates", r"template hit CVE-2016-8870 \S+ at http://www\.lab\.test/administrator/\S+ version 3\.6\.0",
+     None, (f"svc:{EDGE}:80", "known_vulnerable_version")),
+    ("INFRA-WP-PLUGIN", "The Meta Box plugin 4.16.1 left on the edge site is in the range of CVE-2019-14793", "high",
+     "CWE-1104", "templates", r"template hit CVE-2019-14793 \S+ at http://www\.lab\.test/wp-content/plugins/\S+ version 4\.16\.1",
+     None, None),
+    ("INFRA-WP-THEME", "The Newspaper theme 6.7 left on the edge site is in the range of CVE-2016-10972", "critical",
+     "CWE-1104", "templates", r"template hit CVE-2016-10972 \S+ at http://www\.lab\.test/wp-content/themes/\S+ version 6\.7",
+     None, None),
     ("INFRA-REDIS", "Redis on the cache host answers anyone on the network without a password", "high", "CWE-306",
      "service:cache", r"port 10\.77\.0\.21 6379/tcp open redis .*\d+\.\d+", f"{CACHE}:6379",
      (f"svc:{CACHE}:6379", "exposed_data_service")),
@@ -152,6 +162,19 @@ def test_dns_finds_the_zone_transfer_the_mail_gap_and_the_dangling_name(run_id):
     assert out["names"]["discovered_unapproved"] == ["airt-lab-unclaimed.github.io"]
 
 
+def test_common_names_are_guessed_under_the_wildcard_inside_the_budget(run_id):
+    """The manifest allows 120 names: two made-up ones for the wildcard check, then the first 118 of the list."""
+    out = call("guess_hosts", run_id=run_id, domain="lab.test")
+    words = yaml.safe_load((KIT / "airt" / "catalog" / "recon.yaml").read_text(encoding="utf-8"))["dns_guess"]["names"]
+    zone = {"www", "mail", "ns1", "shop", "notes", "portal", "admin", "cache", "files", "status"}
+    assert out["wildcard"] is False and out["budget"] == {"limit": 120, "used": 120}, out
+    assert out["found"] == sorted(f"{w}.lab.test" for w in words[:118] if w in zone), out["found"]
+    assert "staging.lab.test" not in out["found"] and "staging" in words[:118]      # asked for, and not in the zone
+    assert refused(lambda: call("guess_hosts", run_id=run_id, domain="lab.test")).code == "budget_exhausted"
+    tool = call("get_evidence", evidence_id=out["evidence_id"])["evidence"]["tool"]
+    assert tool["name"] == "dig" and tool["firewall"]["dropped"] == 0 and NS in " ".join(tool["allowed"]), tool
+
+
 def test_port_scan_of_the_range_finds_every_planted_service_and_nothing_leaves_the_range(run_id):
     out = call("scan_ports", run_id=run_id, target="10.77.0.0/27")
     EV["scan"] = out["evidence_id"]
@@ -239,6 +262,23 @@ def test_known_version_match_and_default_sign_in(run_id):
     vulns = call("match_known_vulns", run_id=run_id)
     EV["vulns"] = vulns["evidence_id"]
     assert {(lead["cve"], lead["address"]) for lead in vulns["leads"]} == {("CVE-2021-23017", EDGE)}
+    # The template scanner: three leftovers that no banner names and no fixed path of content discovery reaches.
+    scan = call("scan_templates", run_id=run_id, url="http://www.lab.test/")
+    EV["templates"] = scan["evidence_id"]
+    read = {h["template"]: h["version"] for h in scan["hits"]}
+    planted = {"CVE-2016-8870": "3.6.0", "CVE-2019-14793": "4.16.1", "CVE-2016-10972": "6.7"}
+    assert {k: read.get(k) for k in planted} == planted, scan["hits"]
+    # a second CVE of the same plugin version is the same leftover file, not another place
+    assert len({h["url"] for h in scan["hits"]}) == 3 and all("www.lab.test/" in h["url"] for h in scan["hits"])
+    assert scan["templates_run"] == len(TEMPLATES) and not any(h["in_seed_catalog"] for h in scan["hits"])
+    others = json.dumps({k: v for k, v in SEEN.items() if k != "scan_templates"})
+    for h in scan["hits"]:                                     # only the template path finds them
+        assert h["template"] not in others and h["url"].split("lab.test", 1)[1] not in others, h
+    tool = call("get_evidence", evidence_id=scan["evidence_id"])["evidence"]["tool"]
+    assert tool["name"] == "nuclei" and tool["version"].startswith("3."), tool
+    assert tool["container"]["network"].endswith("(gated)") and tool["firewall"]["exit"] == 0, tool
+    assert tool["firewall"]["accepted"] > 0 and tool["firewall"]["dropped"] == 0, tool["firewall"]
+    assert EDGE in " ".join(tool["allowed"]) and "0.0.0.0" not in " ".join(tool["allowed"]), tool["allowed"]
     creds = call("check_default_credentials", run_id=run_id, url="http://admin.lab.test:8080/")
     EV["credentials"] = creds["evidence_id"]
     assert creds["accepted"]["user"] == "admin" and creds["accepted"]["status"] == 200

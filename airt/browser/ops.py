@@ -45,7 +45,7 @@ def _store_recon(store, scope, run_id: str, adapter: str, observation: dict, tou
     ids = [t for t in touched if t]
     if ids:
         with store.tx():
-            store.conn.execute("UPDATE surface SET page_evidence_id=COALESCE(page_evidence_id, ?) WHERE run_id=? "
+            store.conn.execute("UPDATE surface SET page_evidence_id=COALESCE(page_evidence_id, ?) WHERE run_id=? "  # noqa: S608
                                f"AND id IN ({','.join('?' for _ in ids)})", [rec["id"], run_id, *ids])
     return rec["id"]
 

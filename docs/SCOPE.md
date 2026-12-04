@@ -26,11 +26,12 @@ network:
   resolver: 203.0.113.2                        # the DNS server resolve_dns asks
   recon:
     passive_discovery: true
-    dns: true
+    dns: true                                  # or {guess_names: 200} to also guess common host names
     port_scan: {profile: top100, rate: 50}
     tls_audit: true
     web_probe: true
     content_discovery: true
+    template_scan: true
     default_credentials: false
     cloud_checks: false
   noise: {per_host_rate: 50, per_host_requests: 20000}
@@ -80,12 +81,13 @@ any unticked. An operation whose power was not granted answers `power_not_grante
 
 | Power | Operations | What leaves the machine |
 |---|---|---|
-| `passive_discovery` | `discover_hosts` | The domain name, to public certificate logs. Nothing to the target |
-| `dns` | `resolve_dns` | DNS queries and a zone-transfer attempt to in-scope name servers |
+| `passive_discovery` | `discover_hosts` | The domain name, to four public services (crt.sh, Cert Spotter, HackerTarget, AlienVault OTX). Nothing to the target |
+| `dns` | `resolve_dns`, `guess_hosts` | DNS queries and a zone-transfer attempt to in-scope name servers. With `guess_names`, up to that many queries for common host names under in-scope wildcard domains |
 | `port_scan` | `scan_ports`, `identify_service` | TCP connects at the granted profile and rate |
 | `tls_audit` | `audit_tls` | About 150 TLS handshakes per address |
 | `web_probe` | `probe_web` | One GET for the front page over HTTPS and HTTP per open port, and one per virtual host name asked for |
 | `content_discovery` | `discover_content` | A fixed list of paths per web service |
+| `template_scan` | `scan_templates` | At most 45 GET requests for fixed paths per web service, sent by the pinned scanner with AIRT's 41 known-version templates. No payload |
 | `default_credentials` | `check_default_credentials` | At most five default sign-ins per HTTP Basic page |
 | `cloud_checks` | `check_cloud_exposure` | Anonymous listing requests to cloud providers, never to the target |
 

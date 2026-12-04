@@ -101,7 +101,7 @@ def open_jar(store: Store, run_id: str, name) -> Jar:
 
 
 # ------------------------------------------------------------------ token jars (G1)
-TOKEN_PREFIX = "token:"
+TOKEN_PREFIX = "token:"  # noqa: S105
 TOKEN_REFUSED_HEADERS = {"cookie", "host", "content-length", "transfer-encoding", "connection", "upgrade", "te",
                          "trailer", "keep-alive"}
 

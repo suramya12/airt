@@ -41,6 +41,26 @@ source = ["airt", "runner"]
 fail_under = 68
 show_missing = false
 
+[tool.ruff]
+line-length = 130
+extend-exclude = ["dist", "tools", "third_party"]
+
+[tool.ruff.lint]
+# F: unused and undefined names. S: the security rules (flake8-bandit). A finding is fixed, or the line carries
+# `# noqa: <rule>` after someone has read it; a new line that trips a rule fails CI until that is done.
+select = ["F", "S"]
+ignore = [
+    "S603", "S607",   # AIRT starts its tools as an argument list. The rules for a shell (S602, S604, S605) stay on.
+    "S110", "S112",   # `except: pass` on a best-effort step (closing, cleaning up) is not a finding here
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S"]              # tests assert, listen on test ports and carry made-up secrets
+"demo/**" = ["S"]               # the demo app is vulnerable on purpose
+"lab/apps/**" = ["S"]           # so are the lab's applications
+"lab/infra/**" = ["S"]          # and its services
+"lab/verify.py" = ["S101"]      # the lab's self-check is a list of assertions
+
 [tool.mypy]
 python_version = "3.11"
 files = ["airt"]
@@ -52,7 +72,6 @@ ignore_missing_imports = true
 module = [
     "airt.adapters.har",
     "airt.adapters.ops",
-    "airt.authz",
     "airt.batch",
     "airt.browser.adapter",
     "airt.browser.explore",
@@ -67,17 +86,13 @@ module = [
     "airt.hints",
     "airt.login",
     "airt.openapi",
-    "airt.ops",
     "airt.packets",
     "airt.pilot",
     "airt.pilot_detect",
-    "airt.probe",
     "airt.proxy",
     "airt.redact",
     "airt.report",
     "airt.review",
-    "airt.runner",
-    "airt.scope_amend",
     "airt.sessions",
     "airt.store",
     "airt.toolbelt",

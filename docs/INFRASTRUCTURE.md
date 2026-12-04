@@ -14,7 +14,7 @@ surface (`svc:<address>:<port>`).
 | `forgotten_hosts` | Staging copies, old sites, extra virtual hosts | every host | 2 of 4 | `discover_hosts`, `probe_web` |
 | `origin_exposure` | An origin server reachable past its CDN or proxy | every host | 1 of 3 | `probe_web` with `vhosts` |
 | `cloud_storage_exposure` | Public storage named after the hosts | every host | 2 of 3 | `check_cloud_exposure` |
-| `known_vulnerable_version` | A product version in a known vulnerable range | every service | 2 of 3 | `identify_service`, `match_known_vulns` |
+| `known_vulnerable_version` | A product version in a known vulnerable range | every service | 2 of 3 | `identify_service`, `scan_templates`, `match_known_vulns` |
 | `tls_weakness` | Old protocols, weak ciphers, certificate faults | every TLS service | 4 of 5 | `audit_tls` |
 | `hardening` | Missing redirect to HTTPS, HSTS and security headers, version banners | every web service | 3 of 4 | `probe_web` |
 | `exposed_files` | Source-control metadata, backups, configuration files, listings | every web service | 3 of 4 | `discover_content` |
@@ -62,6 +62,7 @@ missing), the finding is not validated either. The result names the control's ev
 | `exposed_data_service`, `unnecessary_service` | `scan_ports`, `identify_service` | `port 203.0.113.10 6379/tcp open redis Redis key-value store 7.2.4` | A scan of a port of the same address that no scan found open. It must not be open |
 | `tls_weakness` | `audit_tls` | `tls 203.0.113.10:443 protocol TLS 1.0 enabled` | A TLS audit of such a port. It must get no answer |
 | `known_vulnerable_version` | `match_known_vulns` | `known_vuln CVE-2021-23017 nginx 1.18.0 at 203.0.113.10:443` | A fresh service identification of that port. It must show the same version |
+| `known_vulnerable_version` | `scan_templates` | `template hit CVE-2019-14793 CVE-2019-14793 at http://www.example.com/wp-content/plugins/meta-box/readme.txt version 4.16.1 severity high` | The matched templates, run under a made-up folder of the same service. None may match |
 | `dns_misconfiguration` | `resolve_dns` | `dns issue zone_transfer ...` | A transfer of a made-up zone under the same name, from the server that gave the real one. It must be refused |
 | `subdomain_takeover` | `resolve_dns` | `dns record status.example.com CNAME old.github.io` | The records of a made-up name under the same name. There must be none |
 | `forgotten_hosts`, `origin_exposure` | `probe_web` | `web vhost staging.example.com status 200 at 203.0.113.10:80 differs from the default site` | A made-up host name on the same service. It must get the default site |

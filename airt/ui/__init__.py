@@ -151,7 +151,7 @@ def _open_folder(run_id):
     if not chat.RUN_ID.fullmatch(run_id) or folder != folder.resolve() or not folder.is_dir():
         raise OpError("Build the report first.", "not_found")
     if os.name == "nt":
-        os.startfile(str(folder))
+        os.startfile(str(folder))  # noqa: S606
     else:
         subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(folder)])
     return {"message": "Opened report folder."}

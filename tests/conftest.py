@@ -26,6 +26,16 @@ SYNTHETIC = KIT / "examples" / "checklist-synthetic.csv"
 WINDOWS_ONLY = ("tests/test_autonomy.py::test_autonomous_shell_through_scope_proxy",)
 
 
+def pytest_runtest_logreport(report):
+    """On GitHub Actions, name each failing test in an annotation: the job log needs a sign-in, annotations do not."""
+    if report.failed and os.environ.get("GITHUB_ACTIONS") == "true":
+        path, line, _ = report.location
+        tail = str(report.longrepr)[-900:].replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+        sys.__stdout__.write(f"\n::error file={path},line={(line or 0) + 1},title={report.nodeid} ({report.when})::"
+                             f"{tail}\n")
+        sys.__stdout__.flush()
+
+
 def pytest_collection_modifyitems(items):
     """Every test is `unit` unless it says otherwise: `live` starts the bundled demo app and a real Chromium,
     `lab` needs Docker, ZAP or a lab target. CI runs unit and live on every push and lab nightly."""

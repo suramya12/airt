@@ -105,7 +105,8 @@ def pins_rows() -> list[list[str]]:
                      (ROOT / "runner" / "Dockerfile").read_text(encoding="utf-8"))
     if not base:
         raise SystemExit("runner/Dockerfile does not pin PYTHON_BASE by digest")
-    recon = yaml.safe_load((ROOT / "airt" / "catalog" / "recon.yaml").read_text(encoding="utf-8"))["tools"]
+    recon_file = yaml.safe_load((ROOT / "airt" / "catalog" / "recon.yaml").read_text(encoding="utf-8"))
+    recon, day = recon_file["tools"], str(recon_file["apt_snapshot"])[:8]
     catalog = yaml.safe_load((ROOT / "airt" / "catalog" / "toolbelt.yaml").read_text(encoding="utf-8"))["tools"]
     lock = [ln for ln in (ROOT / "requirements.lock").read_text(encoding="utf-8").splitlines()
             if "==" in ln and not ln.lstrip().startswith("#")]
@@ -113,16 +114,16 @@ def pins_rows() -> list[list[str]]:
     for name, pin in toolbelt.PIP_PINS.items():
         out.append([f"`{name}`", pin.split("==")[1] + " (PyPI)", "`airt/toolbelt.py` (`PIP_PINS`)"])
     for name, spec in toolbelt.RELEASES.items():
-        out.append([f"`{name}`", f"{spec['tag']} (GitHub release of {spec['repo']}, checked against the checksums "
-                                 "published with it)", "`airt/toolbelt.py`, `runner/fetch_tools.py` (`RELEASES`)"])
+        out.append([f"`{name}`", f"{spec['tag']} (GitHub release of {spec['repo']}, checked against the SHA-256 "
+                                 "committed with the pin)", "`airt/toolbelt.py`, `runner/fetch_tools.py` (`RELEASES`)"])
     for name, spec in recon.items():
-        out.append([f"`{name}`", f"Debian package `{spec['apt']['package']}` {spec['apt']['version']} from the base "
-                                 "image's release; the build fails outside the pattern", "`airt/catalog/recon.yaml`"])
+        out.append([f"`{name}`", f"Debian package `{spec['apt']['package']}` {spec['apt']['version']} (exact), from "
+                                 f"the Debian archive of {day[:4]}-{day[4:6]}-{day[6:]}", "`airt/catalog/recon.yaml`"])
     listed = set(toolbelt.PIP_PINS) | set(toolbelt.RELEASES) | set(recon)
     for name in catalog:
         if name not in listed:
             out.append([f"`{name}`", "not installed by AIRT: the analyst installs it on the host", "-"])
-    out.append(["Python packages of AIRT", f"{len(lock)} exact pins", "`requirements.lock`"])
+    out.append(["Python packages of AIRT", f"{len(lock)} exact pins, every file with its SHA-256", "`requirements.lock`"])
     return out
 
 

@@ -488,7 +488,7 @@ def verify_evidence(run_id=None):
     try:
         if run_id:
             store.get_run(run_id)
-        rows = store.conn.execute("SELECT * FROM evidence" + (" WHERE run_id=?" if run_id else ""),
+        rows = store.conn.execute("SELECT * FROM evidence" + (" WHERE run_id=?" if run_id else ""),  # noqa: S608
                                   (run_id,) if run_id else ()).fetchall()
         ids = {"ok": [], "missing": [], "mismatch": []}
         for row in rows:
@@ -665,7 +665,7 @@ def authorize_active_with_provider(provider, run_id, decline=False) -> dict:
         a = authz.ensure_proposal(store, run, scope, "active")
         if a["status"] == "approved":
             ok, reason, current = authz.is_authorized(store, run, "active")
-            if not ok:
+            if not ok or current is None:
                 return {"run_id": run_id, "auth_id": a["id"], "status": "invalid", "reason": reason}
             return {"run_id": run_id, "auth_id": current["id"], "status": "approved",
                     "decided_at": current["decided_at"],

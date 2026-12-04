@@ -319,7 +319,7 @@ def docker_args(cfg: dict, run_id: str, name: str, work: Path, egress: Egress, c
     out = ["run", "--rm", "--pull", "never", "--name", name, "--label", f"airt.run={runner.run_hash(run_id)}",
            "--label", "airt.role=gated", "--network", gate_network(), "--dns", "127.0.0.1",
            "--cap-drop", "ALL", "--cap-add", "NET_ADMIN", "--cap-add", "SETUID", "--cap-add", "SETGID",
-           "--security-opt", "no-new-privileges", "--read-only", "--tmpfs", "/tmp", "--tmpfs", "/run",
+           "--security-opt", "no-new-privileges", "--read-only", "--tmpfs", "/tmp", "--tmpfs", "/run",  # noqa: S108
            "--user", "0:0", "--pids-limit", str(cfg["pids"]), "--memory", cfg["memory"], "--memory-swap",
            cfg["memory"], "--cpus", str(cfg["cpus"]), "-v", f"{work}:{runner.WORK_MOUNT}", "-w", runner.WORK_MOUNT,
            "-e", f"HOME={runner.WORK_MOUNT}", "-e", "PYTHONIOENCODING=utf-8"]

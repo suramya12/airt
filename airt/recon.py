@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 from urllib.parse import urlsplit
 
-from . import assets, evidence, netgate, recon_parse, redact, runner
+from . import assets, evidence, netgate, recon_parse, redact, runner, templates
 from .common import OpError, data_root, now_iso, sha256_bytes
 from .netscope import IN_SCOPE, PROFILES, normalize_host, parse_address
 from .ops import op
@@ -102,9 +102,11 @@ class Ctx:
 
 
 def catalog_tool(tool: str) -> dict | None:
-    """A network tool of the runner image, or one of AIRT's own programs in it (airt/catalog/recon.yaml)."""
+    """A network tool of the runner image, one of AIRT's own programs in it, or the template scanner of the
+    toolbelt (airt/catalog/recon.yaml)."""
     cat = assets.recon_catalog()
-    return (cat.get("tools") or {}).get(tool) or (cat.get("scripts") or {}).get(tool)
+    return ((cat.get("tools") or {}).get(tool) or (cat.get("scripts") or {}).get(tool)
+            or (cat.get("toolbelt") or {}).get(tool))
 
 
 def tool_version(store: Store, rt: runner.Runtime, tool: str) -> str:
@@ -119,6 +121,9 @@ def tool_version(store: Store, rt: runner.Runtime, tool: str) -> str:
                                   "--user", "1000:1000", rt.image, spec.get("path") or tool,
                                   *(spec.get("version_args") or ["--version"])], timeout=30)
     text = ((p.stdout or "") + (p.stderr or "")).strip()
+    if spec.get("version_match"):                      # a tool that prints more than its version names the line
+        found = re.search(str(spec["version_match"]), text)
+        return found.group(1)[:120] if found else ""
     version = next((line.strip() for line in text.splitlines() if re.search(r"\d", line)), "")[:120]
     return version
 
@@ -130,6 +135,8 @@ def gated(ctx: Ctx, tool: str, args: list[str], egress: netgate.Egress, timeout:
         raise OpError(f"{tool} is not in the recon tool catalog", "internal_error")
     rt = netgate.runtime()
     command = [spec["path"], *(spec.get("args") or []), *args]
+    if spec.get("env"):
+        command = ["/usr/bin/env", *[f"{k}={v}" for k, v in sorted(spec["env"].items())], *command]
     version = tool_version(ctx.store, rt, tool)
     if version:
         ctx.store.emit(ctx.run_id, "tool.version", {"image_id": rt.image_id, "tool": tool, "version": version})
@@ -206,7 +213,8 @@ def _note_host(ctx: Ctx, name: str, source: str, evidence_id: str | None, detail
 # The only services a lookup may go to, whatever the catalog says: the certificate log and the three storage
 # endpoints. A catalog entry that names another place is refused before anything is sent.
 _BUCKET = r"[a-z0-9](?:[a-z0-9.-]{0,61}[a-z0-9])?"
-LOOKUP_HOSTS = (re.compile(r"crt\.sh"), re.compile(_BUCKET + r"\.s3\.amazonaws\.com"),
+LOOKUP_HOSTS = (re.compile(r"crt\.sh"), re.compile(r"api\.certspotter\.com"), re.compile(r"api\.hackertarget\.com"),
+                re.compile(r"otx\.alienvault\.com"), re.compile(_BUCKET + r"\.s3\.amazonaws\.com"),
                 re.compile(_BUCKET + r"\.blob\.core\.windows\.net"), re.compile(r"storage\.googleapis\.com"))
 
 
@@ -232,7 +240,7 @@ def fetch(url: str, timeout: int = 30, limit: int = 5_000_000) -> tuple[int, str
     and never a redirect's destination."""
     if not lookup_allowed(url):
         raise OpError(f"{urlsplit(str(url)).hostname} is not one of AIRT's lookup services", "out_of_scope")
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "*/*"})
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "*/*"})  # noqa: S310
     try:
         with urllib.request.build_opener(_NoRedirect).open(req, timeout=timeout) as r:
             return int(r.status), r.read(limit).decode("utf-8", "replace")
@@ -250,7 +258,8 @@ def lookup(ctx: Ctx, url: str, timeout: int = 30, limit: int = 5_000_000) -> tup
     here, so an edited catalog cannot point a lookup anywhere else."""
     if not lookup_allowed(url):
         raise netgate.refuse(ctx.store, ctx.run_id, f"{urlsplit(str(url)).hostname} is not one of AIRT's lookup "
-                             "services (crt.sh, Amazon S3, Azure Blob, Google Cloud Storage); nothing was sent",
+                             "services (the passive sources of the catalog, Amazon S3, Azure Blob, Google Cloud "
+                             "Storage); nothing was sent",
                              kind="lookup")
     return FETCH(url, timeout, limit)
 
@@ -327,6 +336,11 @@ def _public(result: dict) -> dict:
 
 
 # ----------------------------------------------------------------------------- 1. discover_hosts
+def _source_names(src: dict, text: str, domain: str) -> list[str]:
+    """The host names under `domain` in one passive source's answer, read the way the catalog says."""
+    return recon_parse.crtsh(text, domain) if src.get("parse") == "crtsh" else recon_parse.names_in(text, domain)
+
+
 @op(("run_id", "domain"), (),
     "Passive host discovery: list the host names under an in-scope domain from certificate transparency logs. "
     "Nothing is sent to the target; the domain name goes to the passive source. Each name is recorded in the "
@@ -344,15 +358,27 @@ def discover_hosts(run_id, domain):
         if not covered:
             raise netgate.refuse(ctx.store, run_id, f"{name} is not an in-scope host or the base of an in-scope "
                                  "wildcard, so AIRT will not look up its subdomains", host=name, kind="passive")
-        found: set[str] = set()
-        used, raw_parts = [], []
+        found: dict[str, str] = {}                          # name -> the kind of source that listed it first
+        used, raw_parts, failures = [], [], []
         for sid, src in (assets.recon_catalog().get("passive_sources") or {}).items():
             url = src["url"].format(domain=name)
-            status, text = lookup(ctx, url)
-            used.append({"source": sid, "what": src["what"], "url": url, "status": status})
+            entry = {"source": sid, "what": src["what"], "url": url}
+            try:
+                status, text = lookup(ctx, url, timeout=20)
+                listed = _source_names(src, text, name) if status == 200 else []
+            except OpError as e:
+                if e.code == "out_of_scope":
+                    raise
+                failures.append(e)                           # one source down does not stop the others
+                used.append({**entry, "status": None, "error": str(e)[:160], "names": 0})
+                raw_parts.append(f"# GET {url} -> no usable answer ({e.code})")
+                continue
+            used.append({**entry, "status": status, "names": len(listed)})
             raw_parts.append(f"# GET {url} -> {status}\n{text}")
-            if status == 200:
-                found.update(recon_parse.crtsh(text, name))
+            for n in listed:
+                found.setdefault(n, str(src.get("kind") or "passive_dns"))
+        if failures and len(failures) == len(used):
+            raise failures[0]
         names = sorted(found)[:MAX_NAMES]
         by_state = _state_lists(ctx.scope, names)
         observation = {"operation": "discover_hosts", "domain": name, "sources": used, "names_total": len(found),
@@ -361,7 +387,7 @@ def discover_hosts(run_id, domain):
             rec = ctx.save("discover_hosts", observation, "\n".join(raw_parts),
                            [assets.host_template(n) for n in by_state[IN_SCOPE]])
             for n in names:
-                _note_host(ctx, n, "certificate_transparency", rec["id"])
+                _note_host(ctx, n, found[n], rec["id"])
             if ctx.scope.net.host_state(name)[0] == IN_SCOPE:
                 assets.note_families(ctx.store, run_id, assets.host_surface(ctx.store, run_id, name, rec["id"]),
                                      "forgotten_hosts", ["certificate_log_review"], rec["id"])
@@ -372,6 +398,96 @@ def discover_hosts(run_id, domain):
                 "out_of_scope": by_state["out_of_scope"][:50],
                 "next": "resolve_dns and scan_ports the in_scope hosts. A discovered_unapproved host needs "
                         "request_scope_amendment (hosts) and the analyst's popup before any traffic."}
+
+
+# ----------------------------------------------------------------------------- 1b. guess_hosts
+def _guessed_so_far(ctx: Ctx) -> list[dict]:
+    rows = ctx.store.conn.execute("SELECT payload_json FROM events WHERE run_id=? AND type='recon.guess_hosts' "
+                                  "ORDER BY id", (ctx.run_id,))
+    return [json.loads(r["payload_json"]) for r in rows]
+
+
+@op(("run_id", "domain"), (),
+    "Ask the resolver whether common host names (www, mail, vpn, staging and the like, from AIRT's fixed list) "
+    "exist under an in-scope wildcard domain. The manifest sets how many names one run may ask for "
+    "(network.recon.dns.guess_names); a further call goes on where the last one stopped. Two made-up names are "
+    "asked first: when they resolve, the zone answers every name and nothing is guessed. Only DNS queries to the "
+    "resolver leave; nothing is sent to a host. Needs the dns power.", exposure="active")
+def guess_hosts(run_id, domain):
+    with Ctx(run_id) as ctx:
+        setting = ctx.power("dns")
+        limit = int(setting.get("guess_names") or 0) if isinstance(setting, dict) else 0
+        if limit < 1:
+            raise netgate.refuse(ctx.store, run_id, "the manifest does not ask for name guessing "
+                                 "(network.recon.dns.guess_names); the analyst adds it to the manifest and approves "
+                                 "a new run", "power_not_granted", power="dns")
+        try:
+            base = normalize_host(domain)
+        except ValueError as e:
+            raise OpError(str(e), "bad_input")
+        if not any(r.wildcard and r.name == base for r in ctx.scope.net.hosts):
+            raise netgate.refuse(ctx.store, run_id, f"{base} is not the base of an in-scope wildcard (*.{base}), so "
+                                 "AIRT will not guess names under it", host=base, kind="dns")
+        cat = assets.recon_catalog()
+        spec = cat.get("dns_guess") or {}
+        words = [str(w) for w in spec.get("names") or []]
+        earlier = _guessed_so_far(ctx)
+        used = sum(int(e.get("asked") or 0) for e in earlier)
+        done = sum(int(e.get("words") or 0) for e in earlier if e.get("domain") == base)
+        if any(e.get("domain") == base and e.get("wildcard") for e in earlier):
+            raise OpError(f"{base} answers every name (a wildcard record), so guessing shows nothing", "bad_input")
+        if done >= len(words):
+            raise OpError(f"every name of the list was already asked for under {base}", "bad_input")
+        left = limit - used - 2                                           # the two made-up names count too
+        if left < 1:
+            raise netgate.refuse(ctx.store, run_id, f"the name guessing budget of this run is used up ({used} of "
+                                 f"{limit} names asked)", "budget_exhausted", host=base, kind="dns")
+        chunk = words[done:done + left]
+        asking = [f"{w}.{base}" for w in chunk if ctx.scope.net.host_state(f"{w}.{base}")[0] == IN_SCOPE]
+        resolver = ctx.scope.net.resolver or str(cat.get("default_resolver"))
+        rate = netgate.rate_for(ctx.scope)
+
+        def ask(names: list[str]) -> tuple[list[dict], str, dict]:
+            egress = netgate.Egress(rate=rate)
+            egress.allow(resolver, 53, protocol="udp")
+            egress.allow(resolver, 53, protocol="tcp")
+            netgate.charge(ctx.store, run_id, ctx.scope, base, len(names))
+            queries = [part for n in names for part in (n, "A")]
+            result, facts = gated(ctx, "dig", [f"@{resolver}", "+noall", "+answer", "+time=2", "+tries=1", *queries],
+                                  egress, 30 + 3 * len(names))
+            return recon_parse.dig(result["stdout"]), result["stdout"], facts
+
+        made_up = [f"{_made_up()}.{base}", f"{_made_up()}.{base}"]
+        records, raw, facts = ask(made_up)
+        wildcard = bool(records)
+        asked, answers = len(made_up), []
+        if not wildcard:
+            size = max(1, int(spec.get("batch") or 50))
+            for i in range(0, len(asking), size):
+                more, text, facts = ask(asking[i:i + size])
+                asked += len(asking[i:i + size])
+                raw += f"\n; batch {i // size + 1}\n" + text
+                answers += [r for r in more if r["name"] in asking and r["type"] in ("A", "AAAA", "CNAME")]
+        names = sorted({r["name"] for r in answers})
+        by_state = _state_lists(ctx.scope, names)
+        observation = {"operation": "guess_hosts", "domain": base, "resolver": resolver, "wildcard": wildcard,
+                       "asked": asked, "list": {"size": len(words), "from": done,
+                                                "to": done if wildcard else done + len(chunk)},
+                       "budget": {"limit": limit, "used": used + asked}, "names": names,
+                       "records": [{"name": r["name"], "type": r["type"], "data": r["data"]} for r in answers][:400]}
+        with ctx.store.tx():
+            rec = ctx.save("guess_hosts", observation, raw, [assets.host_template(n) for n in by_state[IN_SCOPE]],
+                           facts)
+            for n in names:
+                _note_host(ctx, n, "name_guess", rec["id"])
+            ctx.store.emit(run_id, "recon.guess_hosts", {"domain": base, "asked": asked, "wildcard": wildcard,
+                                                         "words": 0 if wildcard else len(chunk),
+                                                         "found": len(names), "evidence": rec["id"]})
+        return {"run_id": run_id, "evidence_id": rec["id"], "domain": base, "asked": asked, "wildcard": wildcard,
+                "found": names, "budget": observation["budget"],
+                "next": f"{base} answers every name (a wildcard record): guessing shows nothing here." if wildcard
+                else "resolve_dns each found name, then scan_ports it. A name the resolver knows is not yet a "
+                     "finding." if names else "No name of the list exists under this domain."}
 
 
 # ----------------------------------------------------------------------------- 2. resolve_dns
@@ -807,6 +923,32 @@ def probe_web(run_id, target, ports=None, vhosts=None):
 
 
 # ----------------------------------------------------------------------------- 7. discover_content
+def _web_base(ctx: Ctx, url: Any, address: Any) -> tuple[netgate.Target, int, Any, str, bool]:
+    """For an operation that asks for paths under one in-scope URL: the checked server, the port, the split URL,
+    the folder the paths go under, and whether the URL's host is a virtual host of that server."""
+    base = str(url or "").strip()
+    ok, why = ctx.scope.check_url(base)
+    sp = urlsplit(base)
+    if not ok or sp.scheme not in ("http", "https") or not sp.hostname:
+        raise netgate.refuse(ctx.store, ctx.run_id, f"{base[:120]} is out of scope ({why})", kind="web")
+    port = sp.port or (443 if sp.scheme == "https" else 80)
+    virtual = address not in (None, "")
+    if virtual:
+        # A virtual host: the name is checked as a name, the server as an address, and the request goes to
+        # that address with the name in the Host header.
+        state, why = ctx.scope.net.host_state(sp.hostname)
+        if state != IN_SCOPE:
+            raise netgate.refuse(ctx.store, ctx.run_id, why, kind="web", host=sp.hostname)
+        if parse_address(address) is None:
+            raise OpError("address must be one IP address", "bad_input")
+        aim = str(parse_address(address))
+    else:
+        aim = sp.hostname
+    t = netgate.targets(ctx.store, ctx.run_id, ctx.scope, "web", aim, port=port)[0]
+    prefix = sp.path if sp.path.endswith("/") else sp.path.rsplit("/", 1)[0] + "/"
+    return t, port, sp, prefix, virtual
+
+
 @op(("run_id", "url"), ("address",),
     "Look under an in-scope URL for files that should not be served: source-control metadata, backups, "
     "configuration files and management pages, from AIRT's fixed list. A hit counts only when the answer carries "
@@ -817,25 +959,7 @@ def probe_web(run_id, target, ports=None, vhosts=None):
 def discover_content(run_id, url, address=None):
     with Ctx(run_id) as ctx:
         ctx.power("content_discovery")
-        base = str(url or "").strip()
-        ok, why = ctx.scope.check_url(base)
-        sp = urlsplit(base)
-        if not ok or sp.scheme not in ("http", "https") or not sp.hostname:
-            raise netgate.refuse(ctx.store, run_id, f"{base[:120]} is out of scope ({why})", kind="web")
-        port = sp.port or (443 if sp.scheme == "https" else 80)
-        if address not in (None, ""):
-            # A virtual host: the name is checked as a name, the server as an address, and the request goes to
-            # that address with the name in the Host header.
-            state, why = ctx.scope.net.host_state(sp.hostname)
-            if state != IN_SCOPE:
-                raise netgate.refuse(ctx.store, run_id, why, kind="web", host=sp.hostname)
-            if parse_address(address) is None:
-                raise OpError("address must be one IP address", "bad_input")
-            found = netgate.targets(ctx.store, run_id, ctx.scope, "web", str(parse_address(address)), port=port)[:1]
-        else:
-            found = netgate.targets(ctx.store, run_id, ctx.scope, "web", sp.hostname, port=port)[:1]
-        t = found[0]
-        prefix = sp.path if sp.path.endswith("/") else sp.path.rsplit("/", 1)[0] + "/"
+        t, port, sp, prefix, virtual = _web_base(ctx, url, address)
         entries = [e for e in assets.recon_catalog().get("content") or []
                    if ctx.scope.check_url(f"{sp.scheme}://{sp.netloc}{prefix}{e['path']}")[0]]
         netgate.charge(ctx.store, run_id, ctx.scope, sp.hostname, len(entries) + 1)
@@ -858,7 +982,6 @@ def discover_content(run_id, url, address=None):
             hits.append({"path": prefix + e["path"], "url": f"{sp.scheme}://{sp.netloc}{prefix}{e['path']}",
                          "what": e["what"], "class": e["class"], "status": r["status"], "length": r["length"],
                          "body_sha256": r["body_sha256"], "signature": str(signature)[:40]})
-        virtual = address not in (None, "")
         covers = [assets.service_template(t.address, port)] + ([assets.host_template(sp.hostname)] if virtual else [])
         observation = {"operation": "discover_content", "base": f"{sp.scheme}://{sp.netloc}{prefix}",
                        "address": t.address, "virtual_host": virtual,
@@ -887,7 +1010,89 @@ def discover_content(run_id, url, address=None):
                 if hits else "No listed file answered with its signature."}
 
 
-# ----------------------------------------------------------------------------- 8. match_known_vulns
+# ----------------------------------------------------------------------------- 8. scan_templates
+TEMPLATE_TIMEOUT = 8                      # seconds the scanner waits for one answer
+NO_SCANNER = ("the runner image has no template scanner. Build it with the toolbelt (setup.ps1 -Runner -Toolbelt, "
+              "or python -m airt.runner build --with-tools); nothing was sent")
+
+
+def _template_run(ctx: Ctx, t: netgate.Target, port: int, base: str, host: str,
+                  only: list[str] | None = None) -> tuple[list[dict], list[dict], dict, dict, int]:
+    """One run of the template scanner against one base URL, with the allow list or the ids in `only`.
+    Returns (hits, the templates that ran, the tool's result, tool facts, output lines that were not a result)."""
+    wanted = [r for r in templates.index().get("templates") or []
+              if (only is None or r["id"] in only) and all(ctx.scope.check_url(base + p)[0] for p in r["paths"])]
+    if not wanted:
+        raise netgate.refuse(ctx.store, ctx.run_id, f"no template path under {base[:120]} is in scope", kind="web")
+    folder, rows = templates.stage(ctx.store.data_root / "workspace" / ctx.run_id, [r["id"] for r in wanted])
+    asked = sum(len(r["paths"]) for r in rows)
+    netgate.charge(ctx.store, ctx.run_id, ctx.scope, host, asked)
+    ctx.spend(asked)
+    rate = netgate.rate_for(ctx.scope)
+    # The scanner asks for the URL by name, so the name is pinned to the checked address inside the container.
+    egress = netgate.plan([netgate.Target(host if host != t.address else None, t.address)], [port], rate=rate)
+    args = ["-target", base, "-templates", f"{runner.WORK_MOUNT}/{folder.name}", "-jsonl", "-silent", "-no-color",
+            "-no-interactsh", "-disable-update-check", "-disable-unsigned-templates", "-omit-template", "-no-stdin",
+            "-rate-limit", str(max(1, min(rate, 50))), "-concurrency", "2", "-timeout", str(TEMPLATE_TIMEOUT),
+            "-retries", "0", "-disable-redirects"]
+    result, facts = gated(ctx, "nuclei", args, egress, timeout=60 + asked * TEMPLATE_TIMEOUT)
+    if result["exit_code"] in (126, 127):
+        raise OpError(NO_SCANNER, "tool_unavailable")
+    hits, other = templates.parse(result["stdout"], rows, base)
+    return hits, rows, result, facts, other
+
+
+def _scanner_output(result: dict) -> str:
+    tail = result["stderr"][-4000:].strip()
+    return (result["stdout"] or "(the scanner printed no result line: no template matched)\n") + (
+        "\n# stderr\n" + tail if tail else "")
+
+
+@op(("run_id", "url"), ("address",),
+    "Run the pinned template scanner in the gated container against one in-scope web service, with the "
+    "known-version templates of AIRT's allow list and no others (airt/catalog/templates/). Each template is a GET "
+    "of at most three fixed paths that reads a version and compares it with the range of a CVE; none sends a "
+    "payload. A hit is a lead with the CVE and the version read. address is the in-scope server to ask when the "
+    "URL's host name has no DNS record. Needs the template_scan power.", exposure="active")
+def scan_templates(run_id, url, address=None):
+    with Ctx(run_id) as ctx:
+        ctx.power("template_scan")
+        t, port, sp, prefix, virtual = _web_base(ctx, url, address)
+        base = f"{sp.scheme}://{sp.netloc}{prefix}".rstrip("/")
+        hits, rows, result, facts, other = _template_run(ctx, t, port, base, sp.hostname)
+        import yaml
+        seed = yaml.safe_load((assets.CATALOG / "known-vulns.yaml").read_text(encoding="utf-8")).get("rules") or []
+        listed = {str(r.get("cve")).upper() for r in seed}
+        for h in hits:
+            h["in_seed_catalog"] = bool(set(h["cve"]) & listed)
+        covers = [assets.service_template(t.address, port)] + ([assets.host_template(sp.hostname)] if virtual else [])
+        source = templates.index().get("source") or {}
+        observation = {"operation": "scan_templates", "base": base, "address": t.address, "virtual_host": virtual,
+                       "templates_run": len(rows), "requests": sum(len(r["paths"]) for r in rows),
+                       "allow_list": {"repository": source.get("repository"), "tag": source.get("tag"),
+                                      "index_sha256": sha256_bytes(templates.INDEX.read_bytes())},
+                       "other_lines": other, "hits": hits}
+        with ctx.store.tx():
+            rec = ctx.save("scan_templates", observation, _scanner_output(result), covers, facts)
+            assets.note_target(ctx.store, run_id, t.host, t.address, "scan_templates", rec["id"])
+            http_detail = {} if virtual else {"http": {"scheme": sp.scheme, "origin": f"{sp.scheme}://{sp.netloc}",
+                                                       "in_manifest": True}}
+            d = assets.record(ctx.store, run_id, "port", f"{port}/tcp", t.address, "scan_templates", rec["id"],
+                              {"state": "open", **http_detail, "service_identified": True})["detail"]
+            sid = assets.service_surface(ctx.store, run_id, t.address, port, d, rec["id"])
+            assets.note_families(ctx.store, run_id, sid, "known_vulnerable_version",
+                                 ["version_detection", "known_cve_lookup"], rec["id"])
+            ctx.store.emit(run_id, "recon.scan_templates", {"base": base, "templates": len(rows), "hits": len(hits),
+                                                            "evidence": rec["id"]})
+        return {"run_id": run_id, "evidence_id": rec["id"], "base": base, "templates_run": len(rows),
+                "requests": observation["requests"], "hits": hits, "service_surface": sid,
+                "next": "Each hit is a lead: a version inside the range of a CVE, read from a page of the service. "
+                        "Propose a finding with this evidence id, then validate_finding: it runs the template "
+                        "again, and once more under a folder that does not exist."
+                if hits else "No template of the allow list matched."}
+
+
+# ----------------------------------------------------------------------------- 9. match_known_vulns
 def known_vulns(product: str, version: str) -> list[dict]:
     import yaml
     rules = yaml.safe_load((assets.CATALOG / "known-vulns.yaml").read_text(encoding="utf-8")).get("rules") or []
@@ -964,7 +1169,7 @@ def match_known_vulns(run_id, target=None):
                         "match is a lead until the owner or a benign check confirms it."}
 
 
-# ----------------------------------------------------------------------------- 9. check_cloud_exposure
+# ----------------------------------------------------------------------------- 10. check_cloud_exposure
 def _cloud_verdict(spec: dict, status: int, text: str) -> str:
     if spec["listing"] and spec["listing"] in text and status == 200:
         return "public_listing"
@@ -1359,19 +1564,48 @@ def _control_hosts(ctx: Ctx, obs: dict, matched: list[str]) -> tuple:
             continue
         raw.append(f"# GET {url} -> {status}" + chr(10) + body[:2000])
         if status == 200:
+            try:
+                names.update(_source_names(src, body, label))
+            except OpError:
+                continue                                     # an answer nobody can read is no answer
             answered += 1
-            names.update(recon_parse.crtsh(body, label))
-    lines = [f"host name {n}" for n in sorted(names)][:20] or [f"host control {label} is in no certificate log"]
+    lines = [f"host name {n}" for n in sorted(names)][:20] or [f"host control {label} is in no source"]
     problem = "" if answered and not names else (
-        f"a name that cannot exist ({label}) is listed too" if names else "the source did not answer the control")
-    return ("a made-up name under the same domain, looked up at the same source", lines, problem, chr(10).join(raw),
+        f"a name that cannot exist ({label}) is listed too" if names else "no source answered the control")
+    return ("a made-up name under the same domain, looked up at the same sources", lines, problem, chr(10).join(raw),
             [assets.host_template(domain)], None)
+
+
+def _control_templates(ctx: Ctx, obs: dict, matched: list[str]) -> tuple:
+    ctx.power("template_scan")
+    base = str(obs["base"])
+    sp = urlsplit(base + "/")
+    ok, why = ctx.scope.check_url(base + "/")
+    if not ok or not sp.hostname:
+        raise netgate.refuse(ctx.store, ctx.run_id, f"{base[:120]} is out of scope ({why})", kind="web")
+    port = sp.port or (443 if sp.scheme == "https" else 80)
+    aim = str(obs["address"]) if obs.get("virtual_host") else sp.hostname
+    t = netgate.targets(ctx.store, ctx.run_id, ctx.scope, "web", aim, port=port)[0]
+    text = chr(10).join(matched)
+    hits = [h for h in obs.get("hits") or [] if f" {h['template']} " in text] or list(obs.get("hits") or [])
+    if not hits:
+        raise OpError("the re-check matched no template, so there is nothing to run a control against", "bad_input")
+    only = sorted({str(h["template"]) for h in hits})[:5]
+    elsewhere = f"{base}/{_made_up()}"
+    again, _, result, facts, _ = _template_run(ctx, t, port, elsewhere, sp.hostname, only)
+    said_yes = {str(h["template"]) for h in again}
+    lines = [f"template control {name} under {elsewhere}: {'match' if name in said_yes else 'no match'}"
+             for name in only]
+    problem = "; ".join(f"the template {name} matches under a folder that cannot exist ({elsewhere}) too: the server "
+                        "answers every path with that page, so the hit proves nothing" for name in sorted(said_yes))
+    return ("the same templates, run under a made-up folder of the same service", lines, problem,
+            _scanner_output(result), [assets.service_template(t.address, port)], facts)
 
 
 CONTROLS: dict[str, Callable[..., tuple]] = {
     "resolve_dns": _control_dns, "probe_web": _control_web, "discover_content": _control_content,
     "check_default_credentials": _control_credentials, "check_cloud_exposure": _control_cloud,
-    "discover_hosts": _control_hosts}
+    "discover_hosts": _control_hosts, "scan_templates": _control_templates}
 
 
 def control(run_id: str, observation: dict, matched: list[str]) -> dict:

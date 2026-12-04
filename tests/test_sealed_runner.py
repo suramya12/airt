@@ -706,19 +706,18 @@ def load_fetch_tools():
 def test_image_tool_download_mirrors_the_toolbelt_installer():
     ft = load_fetch_tools()
     assert set(ft.RELEASES) == set(toolbelt.RELEASES) and ft.ALLOWED_HOSTS == toolbelt.ALLOWED_HOSTS
+    assert ft.DOWNLOAD == toolbelt.DOWNLOAD
     for name, spec in toolbelt.RELEASES.items():
-        assert ft.RELEASES[name]["repo"] == spec["repo"] and ft.RELEASES[name]["checksums"] == spec["checksums"]
+        assert ft.RELEASES[name]["repo"] == spec["repo"]
         assert ft.RELEASES[name]["tag"] == spec["tag"] and spec["tag"].startswith("v")     # one named release
-        assert ft.RELEASES[name]["assets"]["linux-amd64"] == spec["assets"]["linux-amd64"]
+        assert ft.RELEASES[name]["assets"] == {"linux-amd64": spec["assets"]["linux-amd64"]}   # same file, same hash
     import hashlib
     blob = b"binary"
     digest = hashlib.sha256(blob).hexdigest()
-    for fn in (ft.verify_checksum, toolbelt.verify_checksum):
-        assert fn(blob, f"{digest}  tool.zip\n", "tool.zip") == digest
-        assert fn(blob, f"{digest}\n", "tool.zip") == digest
-        for text in (f"{'0' * 64}  tool.zip\n", f"{digest}  other.zip\n", ""):
-            with pytest.raises(ValueError):
-                fn(blob, text, "tool.zip")
+    for fn in (ft.check_digest, toolbelt.check_digest):
+        assert fn(blob, "tool.zip", digest) == digest
+        with pytest.raises(ValueError, match="checksum mismatch"):
+            fn(blob, "tool.zip", "0" * 64)
     with pytest.raises(ValueError):
         ft.fetch("https://evil.example/x")
     with pytest.raises(ValueError):
@@ -736,10 +735,16 @@ def test_dockerfile_is_non_root_has_the_scripts_and_pins_nothing_it_cannot_build
     assert "COPY relay.py probe.py fetch_tools.py /opt/airt/" in text and "/opt/airt/tools" in text
     assert "socat" not in text and "curl" not in text
     assert "COPY netgate.py httpprobe.py /opt/airt/" in text and 'ARG RECON_PINS=""' in text
-    assert text.count("apt-get install") == 1 and "exit 1" in text      # only the pinned recon packages, versions checked
+    # only the pinned recon packages, each at one exact version, from one dated archive
+    assert text.count("apt-get install") == 1 and "apt-get install -y --no-install-recommends $RECON_PINS" in text
+    assert 'ARG APT_SNAPSHOT=""' in text and "snapshot.debian.org/archive/${suite% *}/$APT_SNAPSHOT" in text
     pins = runner.recon_pins().split()
     assert [p.split("=")[0] for p in pins] == ["nmap", "sslscan", "bind9-dnsutils", "iptables", "iproute2"]
-    assert all("=" in p and p.split("=", 1)[1] for p in pins)
+    for p in pins:
+        version = p.split("=", 1)[1]
+        assert version[0].isdigit() and version[-1].isdigit() and not set(version) & set("*?[]<>"), p   # no pattern
+    day = runner.apt_snapshot()
+    assert len(day) == 16 and day[:8].isdigit() and day[8] == "T" and day.endswith("Z")
     assert runner.RELAY_SCRIPT == "/opt/airt/relay.py" and runner.PROBE_SCRIPT == "/opt/airt/probe.py"
 
 

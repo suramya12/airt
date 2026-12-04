@@ -150,7 +150,7 @@ def _jlist(value) -> list:
 
 def _set(store: Store, finding_id: str, **cols) -> None:
     sets = ",".join(f"{k}=?" for k in cols)
-    store.conn.execute(f"UPDATE findings SET {sets} WHERE id=?", [*cols.values(), finding_id])
+    store.conn.execute(f"UPDATE findings SET {sets} WHERE id=?", [*cols.values(), finding_id])  # noqa: S608
 
 
 def _editable(f) -> None:

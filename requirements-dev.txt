@@ -2,7 +2,7 @@
 pytest==9.0.3
 pytest-cov==6.0.0
 coverage==7.18.0
-pyflakes==4.1.0
+ruff==0.17.6
 mypy==1.14.1
 mypy_extensions==1.2.0
 types-PyYAML==6.0.12.20261122

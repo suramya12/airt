@@ -63,7 +63,7 @@ allow the docker bridge to reach the scope proxy. Anything a tool writes to `/wo
 
 `.\setup.ps1 -Toolbelt` installs sqlmap, arjun, wafw00f, and commix into the venv, and downloads
 ffuf, nuclei, katana, and dalfox from their official GitHub releases into `tools\`, checking
-each file against the release's published checksums. `doctor` shows which tools it finds. The
+each file against the SHA-256 committed with its pin. `doctor` shows which tools it finds. The
 model runs them through `run_shell --shell none --argv ...`; AIRT adds the proxy flag, a rate
 limit (20 requests a second by default, `autonomy.tool_rate_max`), and nuclei's
 `-no-interactsh`, so nothing calls out to a third-party server. `import_tool_output` feeds
@@ -133,17 +133,17 @@ installed in a built image are in the bill of materials attached to each release
 | `sqlmap` | 1.10.11 (PyPI) | `airt/toolbelt.py` (`PIP_PINS`) |
 | `arjun` | 2.2.7 (PyPI) | `airt/toolbelt.py` (`PIP_PINS`) |
 | `wafw00f` | 2.4.2 (PyPI) | `airt/toolbelt.py` (`PIP_PINS`) |
-| `ffuf` | v2.3.0 (GitHub release of ffuf/ffuf, checked against the checksums published with it) | `airt/toolbelt.py`, `runner/fetch_tools.py` (`RELEASES`) |
-| `nuclei` | v3.11.1 (GitHub release of projectdiscovery/nuclei, checked against the checksums published with it) | `airt/toolbelt.py`, `runner/fetch_tools.py` (`RELEASES`) |
-| `katana` | v1.9.0 (GitHub release of projectdiscovery/katana, checked against the checksums published with it) | `airt/toolbelt.py`, `runner/fetch_tools.py` (`RELEASES`) |
-| `dalfox` | v3.3.0 (GitHub release of hahwul/dalfox, checked against the checksums published with it) | `airt/toolbelt.py`, `runner/fetch_tools.py` (`RELEASES`) |
-| `nmap` | Debian package `nmap` 7.9* from the base image's release; the build fails outside the pattern | `airt/catalog/recon.yaml` |
-| `sslscan` | Debian package `sslscan` 2.* from the base image's release; the build fails outside the pattern | `airt/catalog/recon.yaml` |
-| `dig` | Debian package `bind9-dnsutils` 1:9.* from the base image's release; the build fails outside the pattern | `airt/catalog/recon.yaml` |
-| `iptables` | Debian package `iptables` 1.8.* from the base image's release; the build fails outside the pattern | `airt/catalog/recon.yaml` |
-| `ip` | Debian package `iproute2` 6.* from the base image's release; the build fails outside the pattern | `airt/catalog/recon.yaml` |
+| `ffuf` | v2.3.0 (GitHub release of ffuf/ffuf, checked against the SHA-256 committed with the pin) | `airt/toolbelt.py`, `runner/fetch_tools.py` (`RELEASES`) |
+| `nuclei` | v3.11.1 (GitHub release of projectdiscovery/nuclei, checked against the SHA-256 committed with the pin) | `airt/toolbelt.py`, `runner/fetch_tools.py` (`RELEASES`) |
+| `katana` | v1.9.0 (GitHub release of projectdiscovery/katana, checked against the SHA-256 committed with the pin) | `airt/toolbelt.py`, `runner/fetch_tools.py` (`RELEASES`) |
+| `dalfox` | v3.3.0 (GitHub release of hahwul/dalfox, checked against the SHA-256 committed with the pin) | `airt/toolbelt.py`, `runner/fetch_tools.py` (`RELEASES`) |
+| `nmap` | Debian package `nmap` 7.95+dfsg-3 (exact), from the Debian archive of 2026-12-03 | `airt/catalog/recon.yaml` |
+| `sslscan` | Debian package `sslscan` 2.1.5-1 (exact), from the Debian archive of 2026-12-03 | `airt/catalog/recon.yaml` |
+| `dig` | Debian package `bind9-dnsutils` 1:9.20.30-1~deb13u1 (exact), from the Debian archive of 2026-12-03 | `airt/catalog/recon.yaml` |
+| `iptables` | Debian package `iptables` 1.8.11-2 (exact), from the Debian archive of 2026-12-03 | `airt/catalog/recon.yaml` |
+| `ip` | Debian package `iproute2` 6.15.0-1 (exact), from the Debian archive of 2026-12-03 | `airt/catalog/recon.yaml` |
 | `jwt_tool` | not installed by AIRT: the analyst installs it on the host | - |
 | `commix` | not installed by AIRT: the analyst installs it on the host | - |
-| Python packages of AIRT | 29 exact pins | `requirements.lock` |
+| Python packages of AIRT | 29 exact pins, every file with its SHA-256 | `requirements.lock` |
 
 <!-- pins:end -->

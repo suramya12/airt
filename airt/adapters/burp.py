@@ -92,7 +92,7 @@ class BurpAdapter(Adapter):
     # ---- live REST (only reached when available())
     def _live_scan(self, base_url: str) -> dict:
         body = json.dumps({"urls": [base_url]}).encode("utf-8")
-        req = urllib.request.Request(self.addr + "/v0.1/scan", data=body, method="POST",
+        req = urllib.request.Request(self.addr + "/v0.1/scan", data=body, method="POST",  # noqa: S310
                                      headers={"Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=30) as r:   # noqa: S310
             loc = r.headers.get("Location", "")
@@ -123,9 +123,12 @@ class BurpAdapter(Adapter):
 
     @staticmethod
     def parse_issues_xml(text: str) -> list[dict]:
-        """Parse a Burp issue-export XML into normalized finding dicts (fully offline)."""
+        """Parse a Burp issue-export XML into normalized finding dicts (fully offline). Entity declarations are
+        refused."""
+        if "<!entity" in text.lower():
+            raise OpError("burp issue export declares an XML entity; refused", "bad_report")
         try:
-            root = ET.fromstring(text)
+            root = ET.fromstring(text)  # noqa: S314
         except ET.ParseError as e:
             raise OpError(f"burp issue export is not valid XML: {e}", "bad_report")
         out = []
@@ -207,7 +210,7 @@ def parse_items_xml(data: bytes) -> tuple[list[dict], int]:
         raise OpError("burp items export contains a DTD; refused", "bad_report")
     items, total, saw_root = [], 0, False
     try:
-        for ev, el in ET.iterparse(io.BytesIO(data), events=("start", "end")):
+        for ev, el in ET.iterparse(io.BytesIO(data), events=("start", "end")):  # noqa: S314
             if ev == "start":
                 if not saw_root:
                     saw_root = True

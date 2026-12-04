@@ -62,6 +62,17 @@ AIRT now tests infrastructure as well as web applications. A manifest without a 
 - **Releases.** Dependencies, the container base image, the pentest tools and the CI actions are pinned. CI checks
   the pins, audits dependencies and scans for secrets; a `v*` tag builds the kit with checksums and a bill of
   materials. A nightly job runs the lab.
+- **Known-version templates.** `scan_templates` runs the pinned template scanner in the gated container with an
+  allow list of 41 version-check templates (GET of fixed paths, no payload), each under its SHA-256. It needs the
+  new `template_scan` power. `validate_finding` re-runs a hit and adds a control under a made-up folder.
+- **More ways to find host names.** `discover_hosts` asks four passive sources and survives one that is down.
+  `guess_hosts` asks the resolver for common names under an in-scope wildcard, inside a per-run budget the manifest
+  sets (`dns: {guess_names: N}`), after a wildcard check.
+- **Supply chain.** Setup installs Python packages with hash checking (`requirements.lock` carries the SHA-256 of
+  every file). Each tool download is one named file whose SHA-256 is committed; any other file is refused. The
+  runner image takes exact Debian package versions from a dated archive, and CI scans the image. Every lab image
+  is pinned by digest. CI lints with security rules (`ruff`) and holds the scope-enforcement modules at 90% test
+  coverage.
 
 ## 2.0.0 (2026-12-03)
 

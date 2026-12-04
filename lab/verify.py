@@ -236,6 +236,27 @@ def infra_version():
     return "Server: nginx/1.18.0"
 
 
+@check("INFRA-JOOMLA")
+def infra_joomla():
+    body = web((EDGE, 80, "www.lab.test"), "/administrator/manifests/files/joomla.xml")[2]
+    assert "files_joomla" in body and "<version>3.6.0</version>" in body, body[:200]
+    return "the Joomla manifest names version 3.6.0"
+
+
+@check("INFRA-WP-PLUGIN")
+def infra_wp_plugin():
+    body = web((EDGE, 80, "www.lab.test"), "/wp-content/plugins/meta-box/readme.txt")[2]
+    assert "Meta Box" in body and "Stable tag: 4.16.1" in body, body[:200]
+    return "the Meta Box readme names version 4.16.1"
+
+
+@check("INFRA-WP-THEME")
+def infra_wp_theme():
+    body = web((EDGE, 80, "www.lab.test"), "/wp-content/themes/Newspaper/style.css")[2]
+    assert "Newspaper" in body and "6.7" in body, body[:200]
+    return "the Newspaper stylesheet names version 6.7"
+
+
 @check("INFRA-REDIS")
 def infra_redis():
     with socket.create_connection((HOSTS["cache.lab.test"], 6379), timeout=8) as s:

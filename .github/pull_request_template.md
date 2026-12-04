@@ -4,7 +4,7 @@
 
 ## Checklist
 
-- [ ] Tests run offline; I ran the tests for the code I changed and `pyflakes`
+- [ ] Tests run offline; I ran the tests for the code I changed and `ruff check`
 - [ ] The four protected tests are unchanged (`test_authz`, `test_decisions`, `test_send_request`, `test_autonomy`)
 - [ ] Every new op has an exposure tag (`human_only` for analyst actions) and an offline test
 - [ ] Target traffic only goes through registered ops; no secrets in results, events, logs or evidence

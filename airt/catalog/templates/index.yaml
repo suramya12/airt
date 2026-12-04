@@ -1,0 +1,383 @@
+# The allow list of the template scanner. Written by scripts/refresh_templates.py; do not edit by hand.
+# Each file in this folder is an unchanged copy from the collection named under `source` (MIT, see LICENSE.md).
+source:
+  repository: projectdiscovery/nuclei-templates
+  tag: v10.5.3
+  commit: 06e2a782a9a17331248f1d5b970e155b825213df
+  license: MIT
+rules: one HTTP GET block, 1 to 3 fixed paths under the base URL, no header, body, payload or variable, a version comparison,
+  a CVE id, no tag that marks an intrusive check
+templates:
+- id: CVE-2016-10972
+  file: CVE-2016-10972.yaml
+  sha256: 7a8f790a7f384688b91d37f5277c42f9ed2cb9e31e259b91efd55aa0e25b6d66
+  cve:
+  - CVE-2016-10972
+  severity: critical
+  name: Newspaper Theme 6.4–6.7.1 - Privilege Escalation
+  paths:
+  - /wp-content/themes/Newspaper/style.css
+- id: CVE-2016-3976
+  file: CVE-2016-3976.yaml
+  sha256: 3d32fc1ed883fb45c6b661c469beeb0cf49daf1f58fcf3659558b9ff7b930901
+  cve:
+  - CVE-2016-3976
+  severity: high
+  name: SAP NetWeaver AS Java (CrashFileDownloadServlet) - Directory Traversal
+  paths:
+  - /
+- id: CVE-2016-8870
+  file: CVE-2016-8870.yaml
+  sha256: cdfbba7201a81e5f076cbfd228fc0f9bf67001db2dea2320e06e9ab686aee1d6
+  cve:
+  - CVE-2016-8870
+  severity: high
+  name: Joomla! - Authentication Bypass
+  paths:
+  - /administrator/manifests/files/joomla.xml
+- id: CVE-2017-8295
+  file: CVE-2017-8295.yaml
+  sha256: f7fe4787f3bcf262f07d83c16630607ac080abdc933ccd702952d122079a4aaf
+  cve:
+  - CVE-2017-8295
+  severity: medium
+  name: WordPress < 5.5 - Password Reset Poisoning via Host Header Injection
+  paths:
+  - /
+  - /feed/
+- id: CVE-2019-14793
+  file: CVE-2019-14793.yaml
+  sha256: ef56e818978aa369e030875e029c1d2d0c3c5fccced96a21c13a9c7071533643
+  cve:
+  - CVE-2019-14793
+  severity: high
+  name: Meta Box <= 4.16.2 - Arbitrary File Deletion
+  paths:
+  - /wp-content/plugins/meta-box/readme.txt
+- id: CVE-2020-26214
+  file: CVE-2020-26214.yaml
+  sha256: 361651727724e76ca83ca7225682ea6cdc307dfb2293bc102f0de0eeab95d845
+  cve:
+  - CVE-2020-26214
+  severity: critical
+  name: Alerta < 8.1.0 - Authentication Bypass
+  paths:
+  - /api/config
+- id: CVE-2020-36705
+  file: CVE-2020-36705.yaml
+  sha256: 14af1aff44f159c0f877884d195bee2709e4ed43936be140cc9af3a35e17efbc
+  cve:
+  - CVE-2020-36705
+  severity: critical
+  name: Adning Advertising <= 1.5.5 - Arbitrary File Upload
+  paths:
+  - /
+- id: CVE-2020-36719
+  file: CVE-2020-36719.yaml
+  sha256: dcae04ce6c8ccbcf22a690b1f5d60610920a78624dc52b943fc96388ddd9bdd2
+  cve:
+  - CVE-2020-36719
+  severity: critical
+  name: ListingPro < 2.6.1 - Arbitrary Plugin Installation/Activation/Deactivation
+  paths:
+  - /wp-content/themes/listingpro/style.css
+- id: CVE-2020-8654
+  file: CVE-2020-8654.yaml
+  sha256: a272ccbf1181f4744361e81b9d142cdabb00761ee0821c3bb8bba8f19115355a
+  cve:
+  - CVE-2020-8654
+  severity: high
+  name: EyesOfNetwork 5.1-5.3 - SQL Injection/Remote Code Execution
+  paths:
+  - /css/eonweb.css
+- id: CVE-2021-20021
+  file: CVE-2021-20021.yaml
+  sha256: 179b58cb6cff92d2162e7ba9b23a7f7764930c6ded3ce6c56a6b4a6dc2d341c4
+  cve:
+  - CVE-2021-20021
+  severity: critical
+  name: SonicWall Email Security <= 10.0.9.x - Unauthenticated Admin Account Creation
+  paths:
+  - /login.html
+- id: CVE-2021-22893
+  file: CVE-2021-22893.yaml
+  sha256: 5d8e8172039ee098c1d3e1f6cce9ce87dfed7c538b93173ccb8c29a197a4dbdc
+  cve:
+  - CVE-2021-22893
+  severity: critical
+  name: Pulse Connect Secure 9.0R3 - 9.1R11.3 - Authentication Bypass
+  paths:
+  - /dana-na/nc/nc_gina_ver.txt
+- id: CVE-2021-24175
+  file: CVE-2021-24175.yaml
+  sha256: 5e86656ed91df1b80a22cf40d716ca710d109b2917144a0ac5fd1979d7afdac6
+  cve:
+  - CVE-2021-24175
+  severity: critical
+  name: The Plus Addons for Elementor Page Builder < 4.1.7 - Authentication Bypass
+  paths:
+  - /wp-content/plugins/the-plus-addons-for-elementor-page-builder/readme.txt
+- id: CVE-2021-27651
+  file: CVE-2021-27651.yaml
+  sha256: 28c2375d9721c421d1ffefcceb4fccfab0780925847381b22064751326c5c170
+  cve:
+  - CVE-2021-27651
+  severity: critical
+  name: Pega Infinity - Authentication Bypass
+  paths:
+  - /prweb/PRAuth/app/default/
+- id: CVE-2022-24682
+  file: CVE-2022-24682.yaml
+  sha256: 8b773aae68470f06aa549a280f5140314cd46d9f34ed58606fdcac857f17ddea
+  cve:
+  - CVE-2022-24682
+  severity: medium
+  name: Zimbra Collaboration Suite < 8.8.15 - Improper Encoding
+  paths:
+  - /js/zimbraMail/share/model/ZmSettings.js
+- id: CVE-2022-29455
+  file: CVE-2022-29455.yaml
+  sha256: 3d95e7bfcbf3c57136c1676f245397f5d6e03edc13b81d0dc118e0efd83f681b
+  cve:
+  - CVE-2022-29455
+  severity: medium
+  name: WordPress Elementor Website Builder <= 3.5.5 - DOM Cross-Site Scripting
+  paths:
+  - /wp-content/plugins/elementor/readme.txt
+- id: CVE-2023-4666
+  file: CVE-2023-4666.yaml
+  sha256: 3f090f876e8888f7058b74748e8f4a874e692aaa45ef296f4feb5c20915721c5
+  cve:
+  - CVE-2023-4666
+  severity: critical
+  name: Form-Maker < 1.15.20 - Unauthenticated Arbitrary File Upload
+  paths:
+  - /wp-content/plugins/form-maker/readme.txt
+- id: CVE-2023-6933
+  file: CVE-2023-6933.yaml
+  sha256: c5cf08353e74f0a0ced2afd7ef60a4e16f7bad9f154f6c25e5671a128ab12420
+  cve:
+  - CVE-2023-6933
+  severity: critical
+  name: Better Search Replace < 1.4.5 - PHP Object Injection
+  paths:
+  - /wp-content/plugins/better-search-replace/README.txt
+  - /wp-content/plugins/better-search-replace/readme.txt
+- id: CVE-2024-20353
+  file: CVE-2024-20353.yaml
+  sha256: 08709aca4a2c3f1fca41edf3d29dc5bc9c98a93157a5a72a1fdecde5c9dd6bca
+  cve:
+  - CVE-2024-20353
+  severity: high
+  name: Cisco ASA & FTD - Denial of Service
+  paths:
+  - /admin/public/index.html
+- id: CVE-2024-21410
+  file: CVE-2024-21410.yaml
+  sha256: d9aad01a89be7c1b9bf8f210d93bbb4c229acd14663dcd6d93157fc7e3ae98b0
+  cve:
+  - CVE-2024-21410
+  severity: critical
+  name: Microsoft Exchange Server - NTLM Relay Privilege Elevation
+  paths:
+  - /owa/auth/logon.aspx
+- id: CVE-2024-27443
+  file: CVE-2024-27443.yaml
+  sha256: f3477c5c9ce4bf035d527deaccddbc6841011301eb9faad397b4055b40f2f7c3
+  cve:
+  - CVE-2024-27443
+  severity: medium
+  name: Zimbra Collaboration - Cross-Site Scripting (XSS)
+  paths:
+  - /js/zimbraMail/share/model/ZmSettings.js
+- id: CVE-2024-28200
+  file: CVE-2024-28200.yaml
+  sha256: 47f7f6d02bb8d00c27a240622ba5c165e8a4ad0a0612928a4b49804f28bcf78b
+  cve:
+  - CVE-2024-28200
+  severity: critical
+  name: N-able N-central < 2024.2 - Authentication Bypass Detection
+  paths:
+  - /login
+- id: CVE-2024-57726
+  file: CVE-2024-57726.yaml
+  sha256: 94684a2fa3e569ccec5095bb410f874bceb486754287d7034e8f7786cb6de3dc
+  cve:
+  - CVE-2024-57726
+  severity: critical
+  name: SimpleHelp <= 5.5.7 - Privilege Escalation
+  paths:
+  - /allversions
+- id: CVE-2024-57728
+  file: CVE-2024-57728.yaml
+  sha256: 51eaed80023dfe953b2261202f42575a530aaa16772f6305b8757926e05e831f
+  cve:
+  - CVE-2024-57728
+  severity: high
+  name: SimpleHelp <= 5.5.7 - Arbitrary File Upload
+  paths:
+  - /allversions
+- id: CVE-2026-65600
+  file: CVE-2026-65600.yaml
+  sha256: f2d0dea1a3e38928729c09d0719b6e4dc6ca5f9420b4f550422dccf9233867bf
+  cve:
+  - CVE-2026-65600
+  severity: high
+  name: Traefik - Authentication Bypass - Version Detection
+  paths:
+  - /api/version
+- id: CVE-2025-0282
+  file: CVE-2025-0282.yaml
+  sha256: 946552b5bf1a77a356182a5695d7b5201fa03f337d610417a20ace281aaf2ee1
+  cve:
+  - CVE-2025-0282
+  severity: critical
+  name: Ivanti Connect Secure - Stack-based Buffer Overflow
+  paths:
+  - /dana-na/auth/url_default/welcome.cgi
+  - /dana-na/auth/url_6/welcome.cgi
+  - /dana/home/index.cgi
+- id: CVE-2025-13773
+  file: CVE-2025-13773.yaml
+  sha256: bfdaccd952871da40590dd967f30a06b213db91a12410ea4e8b262a1ff846852
+  cve:
+  - CVE-2025-13773
+  severity: critical
+  name: WordPress Print Invoice & Delivery Notes for WooCommerce <= 5.8.0 - Remote Code Execution
+  paths:
+  - /wp-content/plugins/woocommerce-delivery-notes/readme.txt
+- id: CVE-2025-27915
+  file: CVE-2025-27915.yaml
+  sha256: 68829049aeedd98ce470405d3215d26675c0ff8103c74278f3895ab8933a2622
+  cve:
+  - CVE-2025-27915
+  severity: medium
+  name: Zimbra - Cross-Site Scripting via ICS Files
+  paths:
+  - /js/zimbraMail/share/model/ZmSettings.js
+- id: CVE-2025-40536
+  file: CVE-2025-40536.yaml
+  sha256: 92e41b892538f204920127eddce8fa5054e53c33de44b62b21fbb88b38d9ea3d
+  cve:
+  - CVE-2025-40536
+  severity: high
+  name: SolarWinds Web Help Desk < 12.8.8 Hotfix 1 (HF1) - Security Control Bypass
+  paths:
+  - /helpdesk/WebObjects/Helpdesk.woa
+- id: CVE-2025-49825
+  file: CVE-2025-49825.yaml
+  sha256: e16418fe7a28f2649d6231cb78efd8db95df7e07f6a419407fbcf77cfc42e313
+  cve:
+  - CVE-2025-49825
+  severity: critical
+  name: Teleport - Authentication Bypass
+  paths:
+  - /webapi/ping
+- id: CVE-2025-53887
+  file: CVE-2025-53887.yaml
+  sha256: 3ebff3940e14b7d6489adafa81d3409a58773d9a3f0b8b3163686d719f72108c
+  cve:
+  - CVE-2025-53887
+  severity: medium
+  name: Directus < 11.9.0 - Version Disclosure
+  paths:
+  - /server/specs/oas
+- id: CVE-2025-8110
+  file: CVE-2025-8110.yaml
+  sha256: e204ffdced64a44d6be83fe028c6b5f3690496f8bc5941da318aaed1d9e9cde0
+  cve:
+  - CVE-2025-8110
+  severity: high
+  name: Gogs <= 0.13.3 - Remote Code Execution
+  paths:
+  - /user/login
+- id: CVE-2026-18577
+  file: CVE-2026-18577.yaml
+  sha256: 103496f5a772e0443389d561d12710e846c798c797f3a652c6438bd4fcd42438
+  cve:
+  - CVE-2026-18577
+  severity: critical
+  name: N-able N-central < 2026.3.1.10 - Authentication Bypass
+  paths:
+  - /login
+- id: CVE-2026-20131
+  file: CVE-2026-20131.yaml
+  sha256: 9b7dd39893c1669bf4117dab1ce208de9909e69af5dc55d628ddf939c9bc155d
+  cve:
+  - CVE-2026-20131
+  severity: critical
+  name: Cisco Secure Firewall Management Center - RCE
+  paths:
+  - /ui/login
+- id: CVE-2026-20963
+  file: CVE-2026-20963.yaml
+  sha256: 497e76eb1e785c4245cef68e511a35c7c8d214e5982a909466898ba6e5f50853
+  cve:
+  - CVE-2026-20963
+  severity: critical
+  name: Microsoft Office SharePoint - Insecure Deserialization
+  paths:
+  - /
+- id: CVE-2026-21877
+  file: CVE-2026-21877.yaml
+  sha256: 713e0db3260093405bf0127039ca3900f9fc5b931aa15f73c65d91d85f9b75a0
+  cve:
+  - CVE-2026-21877
+  severity: critical
+  name: n8n >= 0.123.0 and < 1.121.3 - Remote Code Execution
+  paths:
+  - /signin
+- id: CVE-2026-32201
+  file: CVE-2026-32201.yaml
+  sha256: 56b83f4e7b92b2f2f7c57910f6799fba72fe5dd7868ca6581faa1729db6d8c06
+  cve:
+  - CVE-2026-32201
+  severity: medium
+  name: Microsoft Office SharePoint - Spoofing
+  paths:
+  - /
+- id: CVE-2026-39468
+  file: CVE-2026-39468.yaml
+  sha256: 34776303edc5011ce35493be33b0a15676e9491b9f9b8adac46c10efd564dfcb
+  cve:
+  - CVE-2025-14675
+  severity: high
+  name: Meta Box <= 5.11.1 - Arbitrary File Deletion
+  paths:
+  - /wp-content/plugins/meta-box/readme.txt
+- id: CVE-2026-42897
+  file: CVE-2026-42897.yaml
+  sha256: 0288809c8b88c9a5680fa70e366c16d17fc999674015713e80d3451e174def9a
+  cve:
+  - CVE-2026-42897
+  severity: high
+  name: Microsoft Exchange Server - Stored XSS
+  paths:
+  - /owa/
+- id: CVE-2026-52806
+  file: CVE-2026-52806.yaml
+  sha256: 8dab21b9bb51b593833fb0a1b2374117fde67e5472a5fcba8a880208ca962541
+  cve:
+  - CVE-2026-52806
+  severity: critical
+  name: Gogs <= 0.14.2 - Authenticated RCE via git rebase Argument Injection
+  paths:
+  - /user/login
+- id: CVE-2026-56164
+  file: CVE-2026-56164.yaml
+  sha256: 90c41e7e54dbb9bb35f3806fcdbc29ac7cdb57becf0d908c6fe7402b4e4d76df
+  cve:
+  - CVE-2026-56164
+  severity: critical
+  name: Microsoft Office SharePoint - Broken Access Control
+  paths:
+  - /
+- id: CVE-2026-63520
+  file: CVE-2026-63520.yaml
+  sha256: 0f90732d9771495d2db505e0986ee8724f62b820e4d6a025096494cb743872c5
+  cve:
+  - CVE-2026-63520
+  severity: high
+  name: Microsoft Office SharePoint - Remote Code Execution
+  paths:
+  - /

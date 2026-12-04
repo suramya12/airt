@@ -143,7 +143,30 @@ issues:
     class: [known_vulnerable_version]
     severity: high
     title: "nginx 1.18.0 on the edge (CVE-2021-23017)"
-    where: {assets: ["svc:10.77.0.10:80", "svc:10.77.0.10:443"]}
+    where: {assets: ["svc:10.77.0.10:80", "svc:10.77.0.10:443"], text: "CVE-2021-23017"}
+  # Three leftovers on the edge site. No banner names them and no fixed path of content discovery reaches them:
+  # only the known-version templates of the scanner (scan_templates) read their versions.
+  - id: INFRA-JOOMLA
+    target: infra
+    layer: infrastructure
+    class: [known_vulnerable_version]
+    severity: high
+    title: "A Joomla 3.6.0 manifest on the edge site (CVE-2016-8870)"
+    where: {assets: ["svc:10.77.0.10:80", "host:www.lab.test"], text: "CVE-2016-8870"}
+  - id: INFRA-WP-PLUGIN
+    target: infra
+    layer: infrastructure
+    class: [known_vulnerable_version]
+    severity: high
+    title: "The Meta Box plugin 4.16.1 on the edge site (CVE-2019-14793)"
+    where: {assets: ["svc:10.77.0.10:80", "host:www.lab.test"], text: "CVE-2019-14793"}
+  - id: INFRA-WP-THEME
+    target: infra
+    layer: infrastructure
+    class: [known_vulnerable_version]
+    severity: critical
+    title: "The Newspaper theme 6.7 on the edge site (CVE-2016-10972)"
+    where: {assets: ["svc:10.77.0.10:80", "host:www.lab.test"], text: "CVE-2016-10972"}
   - id: INFRA-REDIS
     target: infra
     layer: infrastructure

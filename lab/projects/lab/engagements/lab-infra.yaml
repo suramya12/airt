@@ -26,11 +26,12 @@ network:
   resolver: "10.77.0.2"
   recon:
     passive_discovery: false        # lab.test is in no public certificate log
-    dns: true
+    dns: {guess_names: 120}        # zone transfer, and common names asked for under *.lab.test
     port_scan: {profile: top1000, rate: 1000}
     tls_audit: true
     web_probe: true
     content_discovery: true
     default_credentials: true
     cloud_checks: false             # that check asks the real cloud providers
+    template_scan: true             # known-version templates of the allow list, GET only
   noise: {per_host_rate: 1000, per_host_requests: 20000}

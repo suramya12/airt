@@ -209,7 +209,7 @@ def main(argv=None):
     if pid == 0:
         try:
             drop_privileges(uid, gid)
-            os.execvp(command[0], command)
+            os.execvp(command[0], command)  # noqa: S606
         except BaseException as e:               # exec failed or privileges did not drop: never run as root
             print(f"netgate: cannot start {command[0]} ({type(e).__name__}: {e})", file=sys.stderr, flush=True)
             os._exit(FAIL)

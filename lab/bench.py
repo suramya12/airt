@@ -100,7 +100,7 @@ def display_env(platform: str = sys.platform, env=None) -> dict:
     env = os.environ if env is None else env
     if platform == "win32":
         return {"AIRT_LAB_DISPLAY_SOCKET": "/run/desktop/mnt/host/wslg/.X11-unix", "AIRT_LAB_DISPLAY": ":0"}
-    return {"AIRT_LAB_DISPLAY_SOCKET": "/tmp/.X11-unix", "AIRT_LAB_DISPLAY": env.get("DISPLAY") or ":0"}
+    return {"AIRT_LAB_DISPLAY_SOCKET": "/tmp/.X11-unix", "AIRT_LAB_DISPLAY": env.get("DISPLAY") or ":0"}  # noqa: S108
 
 
 def kit_settings() -> dict:
@@ -176,7 +176,7 @@ last = c.execute("SELECT max(ts_utc) FROM events WHERE run_id=?", (row[0],)).fet
 kinds = dict(c.execute("SELECT type, count(*) FROM events WHERE run_id=? GROUP BY type", (row[0],)))
 print(json.dumps({"run_id": row[0], "status": row[1], "started": row[2], "ended": last, "requests": row[3],
                   "events": kinds}))
-""" % MODEL_DATA
+""" % MODEL_DATA  # noqa: S608
 
 
 def _seconds(started: str, ended: str) -> int | None:

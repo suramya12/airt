@@ -42,7 +42,42 @@ def lock_names(rel: str = "requirements.lock") -> dict[str, str]:
         line = line.split("#")[0].strip()
         if "==" in line:
             name, rest = line.split("==", 1)
-            out[re.sub(r"[-_.]+", "-", name.strip().lower())] = rest.split(";")[0].strip()
+            out[re.sub(r"[-_.]+", "-", name.strip().lower())] = rest.split(";")[0].strip(" \\")
+    return out
+
+
+def supply_chain() -> list[str]:
+    """Everything a build pulls is named exactly: Python packages by hash, images by digest, system packages by
+    version from one dated archive. One line for each place that names something loosely."""
+    import yaml
+    out = []
+    # 1. every pin of the lock carries its hashes, and every install from the lock checks them
+    for pin in re.split(r"(?<!\\)\n", _read("requirements.lock")):
+        if "==" in pin.split("#")[0] and "--hash=sha256:" not in pin:
+            out.append(f"requirements.lock: {pin.split('==')[0].strip()} has no hash (run scripts/lock_hashes.py)")
+    users = [*sorted((ROOT / ".github" / "workflows").glob("*.yml")), ROOT / "setup.ps1", ROOT / "setup.sh",
+             ROOT / "lab" / "airt.Dockerfile"]
+    for path in users:
+        for n, line in enumerate(_read(path.relative_to(ROOT).as_posix()).splitlines(), 1):
+            if "pip install" in line and "requirements.lock" in line and "--require-hashes" not in line:
+                out.append(f"{path.relative_to(ROOT).as_posix()}:{n}: installs from requirements.lock without "
+                           "--require-hashes")
+    # 2. every image of the lab is pinned by digest (a later build stage is named by its alias)
+    for path in sorted([*(ROOT / "lab").rglob("Dockerfile"), *(ROOT / "lab").glob("*.Dockerfile"),
+                        ROOT / "lab" / "docker-compose.yml"]):
+        text = _read(path.relative_to(ROOT).as_posix())
+        stages = set(re.findall(r"(?im)^FROM\s+\S+\s+AS\s+(\S+)", text))
+        for image in re.findall(r"(?m)^FROM\s+(\S+)", text) + re.findall(r"(?m)^\s+image:\s*(\S+)", text):
+            if image not in stages and not re.search(r"@sha256:[0-9a-f]{64}$", image):
+                out.append(f"{path.relative_to(ROOT).as_posix()}: {image} is not pinned by digest")
+    # 3. the system packages of the runner image: exact versions from one dated archive
+    recon = yaml.safe_load(_read("airt/catalog/recon.yaml"))
+    if not re.fullmatch(r"\d{8}T\d{6}Z", str(recon.get("apt_snapshot") or "")):
+        out.append("airt/catalog/recon.yaml: apt_snapshot is not a snapshot.debian.org day (YYYYMMDDTHHMMSSZ)")
+    for name, tool in recon["tools"].items():
+        version = str(tool["apt"]["version"])
+        if not re.fullmatch(r"[0-9][0-9A-Za-z.+~:-]*", version):
+            out.append(f"airt/catalog/recon.yaml: {name} is pinned to {version!r}, which is not one exact version")
     return out
 
 
@@ -78,6 +113,14 @@ def unpinned_actions() -> list[str]:
     return out
 
 
+def template_allow_list() -> list[str]:
+    """The scanner's templates are exactly the committed index, and each is a plain version check."""
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from airt import templates
+    return ["airt/catalog/templates/" + line for line in templates.problems()]
+
+
 def problems(tag: str | None = None) -> list[str]:
     found = versions()
     out = [f"{where}: no version found" for where, v in found.items() if not v]
@@ -91,7 +134,7 @@ def problems(tag: str | None = None) -> list[str]:
         out.append(f"the tag is {tag}, the version is {version}: the tag must be v{version}")
     if not re.search(r"(?m)^ARG PYTHON_BASE=\S+@sha256:[0-9a-f]{64}$", _read("runner/Dockerfile")):
         out.append("runner/Dockerfile: the base image is not pinned by digest")
-    return out + unpinned_actions() + lock_gaps()
+    return out + unpinned_actions() + lock_gaps() + supply_chain() + template_allow_list()
 
 
 def notes() -> str:

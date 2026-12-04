@@ -287,7 +287,7 @@ signed in if needed (for example the account page after a login bypass, or an XS
 
 A **draft** (default) includes findings the model validated. `--final true` includes only the
 ones you confirmed with `review_finding`. Unvalidated leads and false positives go to the
-appendices. If any result came from recorded fixtures, the report opens with a warning box.
+appendices. If any result came from sample data (fixture mode), the report opens with a warning box.
 
 ## Retesting a fix
 

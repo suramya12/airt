@@ -85,6 +85,10 @@ issues share class and place, its words fit. `found` needs a finding that AIRT's
 finding without that is `found_unvalidated`. A finding that matches nothing planted and nothing on the
 `tolerated` list is a false positive.
 
+Three of the infrastructure issues (`INFRA-JOOMLA`, `INFRA-WP-PLUGIN`, `INFRA-WP-THEME`) are leftover files on the
+edge server whose versions no banner shows and no fixed path of content discovery reaches. Only the template
+scanner (`scan_templates`) finds them, and the scripted run asserts that no other operation names them.
+
 ## Adding a planted issue
 
 1. Plant it in the target.

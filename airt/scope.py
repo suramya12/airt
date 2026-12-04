@@ -5,6 +5,7 @@ import posixpath
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 from urllib.parse import unquote, urlsplit
 
 import yaml
@@ -97,7 +98,7 @@ class Scope:
                          # `required`: run_shell runs only in the sealed container runner (config runner.mode: docker)
                          "isolation": str(iso).lower()}
         full = self.autonomy["mode"] == "full"
-        self.model_requests = {"enabled": bool(mr.get("enabled", full)),
+        self.model_requests: dict[str, Any] = {"enabled": bool(mr.get("enabled", full)),
                                "max_requests": int(mr.get("max_requests", 200)), "methods": methods}
         self.budgets = data.get("budgets") or {}
         w = data.get("window") or {}

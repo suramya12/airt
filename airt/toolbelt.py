@@ -528,22 +528,51 @@ def import_tool_output(run_id, tool, path):
 
 # ----------------------------------------------------------------------------- installer (opt-in)
 PIP_PINS = {"sqlmap": "sqlmap==1.10.11", "arjun": "arjun==2.2.7", "wafw00f": "wafw00f==2.4.2"}
-# Every tool is fetched from one named release (never "latest"); scripts/gen_docs.py lists the tags in docs/TOOLS.md.
-GITHUB_API = "https://api.github.com/repos/{repo}/releases/tags/{tag}"
-ALLOWED_HOSTS = ("api.github.com", "github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com")
+# Every tool is one file of one named release (never "latest"), and the file's SHA-256 is committed here: a
+# download that is not that exact file is refused. scripts/gen_docs.py lists the tags in docs/TOOLS.md.
+DOWNLOAD = "https://github.com/{repo}/releases/download/{tag}/{name}"
+ALLOWED_HOSTS = ("github.com",)
 RELEASES = {
-    "ffuf": {"repo": "ffuf/ffuf", "tag": "v2.3.0", "checksums": r"^ffuf_.*_checksums\.txt$",
-             "assets": {"windows-amd64": r"_windows_amd64\.zip$", "linux-amd64": r"_linux_amd64\.tar\.gz$",
-                        "macos-arm64": r"_macOS_arm64\.tar\.gz$", "macos-amd64": r"_macOS_amd64\.tar\.gz$"}},
-    "nuclei": {"repo": "projectdiscovery/nuclei", "tag": "v3.11.1", "checksums": r"^nuclei_.*_checksums\.txt$",
-               "assets": {"windows-amd64": r"_windows_amd64\.zip$", "linux-amd64": r"_linux_amd64\.zip$",
-                          "macos-arm64": r"_macOS_arm64\.zip$", "macos-amd64": r"_macOS_amd64\.zip$"}},
-    "katana": {"repo": "projectdiscovery/katana", "tag": "v1.9.0", "checksums": r"^katana-.*-checksums\.txt$",
-               "assets": {"windows-amd64": r"_windows_amd64\.zip$", "linux-amd64": r"_linux_amd64\.zip$",
-                          "macos-arm64": r"_macOS_arm64\.zip$", "macos-amd64": r"_macOS_amd64\.zip$"}},
-    "dalfox": {"repo": "hahwul/dalfox", "tag": "v3.3.0", "checksums": r"^checksum\.txt$",
-               "assets": {"windows-amd64": r"-windows-x86_64\.zip$", "linux-amd64": r"-linux-x86_64\.tar\.gz$",
-                          "macos-arm64": r"-macos-aarch64\.tar\.gz$", "macos-amd64": r"-macos-x86_64\.tar\.gz$"}},
+    "ffuf": {"repo": "ffuf/ffuf", "tag": "v2.3.0", "assets": {
+        "windows-amd64": ("ffuf_2.3.0_windows_amd64.zip",
+                          "091c8a22d0c7fbe07d343b3ae2c213dbd37b38a8a2ed40631fcd3128ea1764fb"),
+        "linux-amd64": ("ffuf_2.3.0_linux_amd64.tar.gz",
+                        "b2a3c725fcb9da175159682f54d6e9149f2905b00d84d155e7efc5d599975ceb"),
+        "macos-arm64": ("ffuf_2.3.0_macOS_arm64.tar.gz",
+                        "891e6358f7c72c951ce6fcef82a3736e91b34034e95edbd305505c9d31cfff13"),
+        "macos-amd64": ("ffuf_2.3.0_macOS_amd64.tar.gz",
+                        "c1d1a0320b299d2c7f3a62163b336fe861954ea865bab13b9e80f128eb985997"),
+    }},
+    "nuclei": {"repo": "projectdiscovery/nuclei", "tag": "v3.11.1", "assets": {
+        "windows-amd64": ("nuclei_3.11.1_windows_amd64.zip",
+                          "bb6cb9ff8939b753f6fcab06fd30a15f5bc61d8382a597871334c007a85ff9d2"),
+        "linux-amd64": ("nuclei_3.11.1_linux_amd64.zip",
+                        "ea63d4ae232808cd7c6bc00d0142428e231fab59dae01042246097d195835ab6"),
+        "macos-arm64": ("nuclei_3.11.1_macOS_arm64.zip",
+                        "7d7e291addd1fc29a9bf8d089afe878a9799b20229cbea2fb1693fc40fd4c5f0"),
+        "macos-amd64": ("nuclei_3.11.1_macOS_amd64.zip",
+                        "75c47ce11e9dbd4288a1c895ed85e3c4df9f4acb8237d6d178da6dccd1628f2a"),
+    }},
+    "katana": {"repo": "projectdiscovery/katana", "tag": "v1.9.0", "assets": {
+        "windows-amd64": ("katana_1.9.0_windows_amd64.zip",
+                          "9e74ba15955c6dcff1548d027f0b2bbad9addffba2c6817cc2a237754d6e62bd"),
+        "linux-amd64": ("katana_1.9.0_linux_amd64.zip",
+                        "143281b738bfc745469447930529c085ac84122cf5c94ed25ed54542f1a8f59f"),
+        "macos-arm64": ("katana_1.9.0_macOS_arm64.zip",
+                        "6e5c8eeb91ae5db71a11f8fb1dac17b3ae08d6b6cbeb1bc90ae014d564f57d3a"),
+        "macos-amd64": ("katana_1.9.0_macOS_amd64.zip",
+                        "a493cdaceb10c4e86a86aec16d74f737ba9c7f8f4a1e67ad86708465c6a3a385"),
+    }},
+    "dalfox": {"repo": "hahwul/dalfox", "tag": "v3.3.0", "assets": {
+        "windows-amd64": ("dalfox-v3.3.0-windows-x86_64.zip",
+                          "b0f2b260c1f3f1a4bdfe6784c21e0029e073db7be1d9afc64642420603adbff4"),
+        "linux-amd64": ("dalfox-v3.3.0-linux-x86_64.tar.gz",
+                        "7b6deb400cda5a100b7a8978e46ef974133df61e9ad1df5ed014c37093037a1c"),
+        "macos-arm64": ("dalfox-v3.3.0-macos-aarch64.tar.gz",
+                        "081501f630d6df2bd83b8cdd98e9c2426f86025c0d14c4e8aff7193ec296818d"),
+        "macos-amd64": ("dalfox-v3.3.0-macos-x86_64.tar.gz",
+                        "9950048715a895c717545549fe9732c2e5dc059978c62238d506c03895ece9b8"),
+    }},
 }
 
 
@@ -558,27 +587,18 @@ def _fetch(url: str) -> bytes:
     p = urlsplit(url)
     if p.scheme != "https" or (p.hostname or "") not in ALLOWED_HOSTS:
         raise OpError(f"refusing to download from {url}: only https GitHub release hosts are allowed", "bad_input")
-    req = urllib.request.Request(url, headers={"User-Agent": "airt-toolbelt-installer", "Accept": "*/*"})
+    req = urllib.request.Request(url, headers={"User-Agent": "airt-toolbelt-installer", "Accept": "*/*"})  # noqa: S310
     with urllib.request.urlopen(req, timeout=120) as r:                     # noqa: S310 (host checked above)
         return r.read()
 
 
-def verify_checksum(data: bytes, checksums_text: str, filename: str) -> str:
-    """Return the sha256 of data when the published checksums list filename with the same digest; raise
-    ValueError on a mismatch or when the file is not listed (the installer then refuses)."""
+def check_digest(data: bytes, name: str, pinned: str) -> str:
+    """Return the sha256 of data when it is the pinned one; raise ValueError otherwise (the installer then
+    refuses, and nothing is written)."""
     got = hashlib.sha256(data).hexdigest()
-    for line in checksums_text.splitlines():
-        m = re.match(r"^\s*([0-9a-fA-F]{64})\s+\*?(.+?)\s*$", line)
-        if m and Path(m.group(2).replace("\\", "/")).name == filename:
-            if m.group(1).lower() != got:
-                raise ValueError(f"checksum mismatch for {filename}: published {m.group(1).lower()}, downloaded {got}")
-            return got
-    only = re.fullmatch(r"\s*([0-9a-fA-F]{64})\s*(\S*)\s*", checksums_text)      # a per-asset .sha256 file
-    if only and Path(only.group(2).replace("\\", "/")).name in ("", filename):
-        if only.group(1).lower() != got:
-            raise ValueError(f"checksum mismatch for {filename}: published {only.group(1).lower()}, downloaded {got}")
-        return got
-    raise ValueError(f"{filename} is not listed in the published checksums (or the digest does not match)")
+    if got != pinned:
+        raise ValueError(f"checksum mismatch for {name}: pinned {pinned}, downloaded {got}")
+    return got
 
 
 def _extract(data: bytes, name: str, binary: str, dest: Path) -> Path:
@@ -602,32 +622,19 @@ def _extract(data: bytes, name: str, binary: str, dest: Path) -> Path:
     raise ValueError(f"{name} does not contain {binary}")
 
 
-def install_release(tool: str, dest: Path, fetch=None, api: str = GITHUB_API, plat: str | None = None, log=print) -> Path:
-    """Download one Go tool from its official GitHub release and verify it against the release's published
-    checksums before anything is written. Raises ValueError on a checksum problem."""
+def install_release(tool: str, dest: Path, fetch=None, plat: str | None = None, log=print) -> Path:
+    """Download one Go tool from its official GitHub release and check it against the SHA-256 pinned in RELEASES
+    before anything is written. Raises ValueError when the file is not the pinned one."""
     fetch = fetch or _fetch
     spec = RELEASES[tool]
     plat = plat or platform_key()
-    url = api.format(repo=spec["repo"], tag=spec["tag"])
-    log(f"  fetch {url}")
-    rel = json.loads(fetch(url).decode("utf-8"))
-    if rel.get("tag_name") != spec["tag"]:
-        raise ValueError(f"{tool}: asked for release {spec['tag']}, the answer is {rel.get('tag_name')}")
-    assets = {a["name"]: a["browser_download_url"] for a in rel.get("assets", [])}
-    pat = spec["assets"].get(plat)
-    if not pat:
-        raise ValueError(f"{tool}: no release asset for {plat}")
-    name = next((n for n in assets if re.search(pat, n)), None)
-    # A per-asset "<asset>.sha256" (dalfox v3) wins over a release-wide list that may omit the binaries.
-    sums = (name + ".sha256") if name and (name + ".sha256") in assets else \
-        next((n for n in assets if re.search(spec["checksums"], n)), None)
-    if not name or not sums:
-        raise ValueError(f"{tool}: release {rel.get('tag_name')} has no asset for {plat} or no checksums file")
-    log(f"  download {assets[name]}")
-    blob = fetch(assets[name])
-    log(f"  download {assets[sums]}")
-    sums_text = fetch(assets[sums]).decode("utf-8", "replace")
-    digest = verify_checksum(blob, sums_text, name)
+    if plat not in spec["assets"]:
+        raise ValueError(f"{tool}: no pinned release file for {plat}")
+    name, pinned = spec["assets"][plat]
+    url = DOWNLOAD.format(repo=spec["repo"], tag=spec["tag"], name=name)
+    log(f"  download {url}")
+    blob = fetch(url)
+    digest = check_digest(blob, name, pinned)
     out = _extract(blob, name, tool, dest)
     log(f"  verified sha256 {digest[:16]}... -> {out}")
     return out

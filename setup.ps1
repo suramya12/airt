@@ -55,8 +55,8 @@ if (-not (Test-Path -LiteralPath $py)) {
     & $base[0] @baseArgs
     if ($LASTEXITCODE -ne 0) { Write-Error 'venv creation failed' }
 }
-Write-Output 'Installing pinned Python packages (requirements.lock)'
-& $py -m pip install --disable-pip-version-check -q -r (Join-Path $kit 'requirements.lock')
+Write-Output 'Installing pinned Python packages (requirements.lock, every file checked against its hash)'
+& $py -m pip install --disable-pip-version-check -q --require-hashes -r (Join-Path $kit 'requirements.lock')
 if ($LASTEXITCODE -ne 0) { Write-Error 'pip install failed' }
 if ($env:AIRT_NO_API -ne '1') {
     Write-Output 'Installing the Anthropic SDK for `airt chat` (set AIRT_NO_API=1 to skip)'

@@ -36,7 +36,7 @@ class _Server(socketserver.ThreadingMixIn, socketserver.TCPServer):
 class ScopeProxy:
     def __init__(self, scope, on_event=None, max_requests: int | None = None, upstream: str | None = None,
                  bind: str = "127.0.0.1"):
-        if bind in ("", "0.0.0.0", "::", "0:0:0:0:0:0:0:0"):
+        if bind in ("", "0.0.0.0", "::", "0:0:0:0:0:0:0:0"):  # noqa: S104
             raise OpError("the scope proxy never listens on all interfaces", "bad_input")
         self.scope, self.on_event = scope, on_event or (lambda kind, data: None)
         up = urlsplit(upstream) if upstream else None

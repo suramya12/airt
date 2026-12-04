@@ -25,7 +25,7 @@ def _xml(text: str, root_tag: str) -> ET.Element:
     end = text.rfind("</" + root_tag + ">")
     body = text[start:end + len(root_tag) + 3] if end > start else text[start:]
     try:
-        return ET.fromstring(body)
+        return ET.fromstring(body)  # noqa: S314
     except ET.ParseError as e:
         raise OpError(f"tool output is not well-formed XML ({e})", "bad_tool_output")
 
@@ -197,6 +197,35 @@ def mail_policy(records: list[dict], domain: str) -> dict:
 
 
 # ----------------------------------------------------------------------------- crt.sh JSON
+def _strings(value: Any) -> list[str]:
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [s for v in value.values() for s in _strings(v)]
+    if isinstance(value, list):
+        return [s for v in value for s in _strings(v)]
+    return []
+
+
+def names_in(text: str, domain: str) -> list[str]:
+    """Host names under `domain` anywhere in the answer of a passive source: the text values of a JSON answer, or
+    the lines of a plain one. Wildcard entries give their base name."""
+    domain = domain.lower().rstrip(".")
+    try:
+        text = "\n".join(_strings(json.loads(text)))
+    except ValueError:
+        pass
+    pattern = (r"(?<![a-z0-9_.\-])(?:\*\.)?((?:[a-z0-9_](?:[a-z0-9_\-]{0,61}[a-z0-9_])?\.)*" + re.escape(domain)
+               + r")(?!\.?[a-z0-9\-])")
+    names: set[str] = set()
+    for raw in re.findall(pattern, text.lower()):
+        try:
+            names.add(normalize_host(raw))
+        except ValueError:
+            continue
+    return sorted(names)
+
+
 def crtsh(text: str, domain: str) -> list[str]:
     """Host names under `domain` from a crt.sh JSON answer. Wildcard entries give their base name."""
     try:

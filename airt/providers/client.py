@@ -52,7 +52,7 @@ class Provider:
             else:
                 headers["Authorization"] = "Bearer " + self.key
         data = json.dumps(payload, allow_nan=False).encode() if payload is not None else None
-        req = urllib.request.Request(self.config["base_url"] + path, data=data, headers=headers)
+        req = urllib.request.Request(self.config["base_url"] + path, data=data, headers=headers)  # noqa: S310
         for attempt in range(3):
             try:
                 return self.opener.open(req, timeout=60)

@@ -67,7 +67,7 @@ def owned_cells(run_id: str, owned, limit: int = 12) -> str:
     marks = ",".join("?" * len(owned))
     with closing(Store(data_root())) as store:
         rows = store.conn.execute(
-            f"SELECT c.surface_id, c.param, c.vuln_class, s.method, s.path_template FROM coverage c JOIN surface s "
+            f"SELECT c.surface_id, c.param, c.vuln_class, s.method, s.path_template FROM coverage c JOIN surface s "  # noqa: S608
             f"ON s.run_id=c.run_id AND s.id=c.surface_id WHERE c.run_id=? AND c.status='open' AND "
             f"c.vuln_class IN ({marks}) ORDER BY s.first_seen, c.surface_id, c.param LIMIT ?",
             [run_id, *owned, limit]).fetchall()
@@ -107,7 +107,7 @@ def worker_stop(run_id: str, owned, worker) -> str:
         if why:
             return f"hard stop: {why}"
         marks = ",".join("?" * len(owned))
-        n = store.conn.execute(f"SELECT COUNT(*) FROM coverage WHERE run_id=? AND status='open' AND "
+        n = store.conn.execute(f"SELECT COUNT(*) FROM coverage WHERE run_id=? AND status='open' AND "  # noqa: S608
                                f"vuln_class IN ({marks})", [run_id, *owned]).fetchone()[0]
     return "" if n else "no open cells left"
 

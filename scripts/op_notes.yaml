@@ -42,9 +42,19 @@ groups:
 - ops:
   - discover_hosts
   - check_cloud_exposure
-  what: Starts lookups at third parties (certificate logs, cloud storage endpoints) for in-scope names; nothing goes to the target; needs the passive_discovery or cloud_checks power
-  traffic: Only crt.sh and the storage endpoints of Amazon, Azure and Google (a list fixed in the code); https only, redirects not followed
+  what: Starts lookups at third parties (certificate logs, passive DNS records, cloud storage endpoints) for in-scope names; nothing goes to the target; needs the passive_discovery or cloud_checks power
+  traffic: Only crt.sh, Cert Spotter, HackerTarget, AlienVault OTX and the storage endpoints of Amazon, Azure and Google (a list fixed in the code); https only, redirects not followed
   tested: Unit tests (fixtures)
+- ops:
+  - scan_templates
+  what: Runs the pinned template scanner (nuclei) in the gated container against one in-scope web service with the known-version templates of AIRT's allow list; needs the template_scan power
+  traffic: GET requests for the fixed paths of the allow list only (41 templates, at most 45 requests); the firewall allows one address and port; templates are checked against their SHA-256 before each run
+  tested: Unit tests (allow-list rules, a stand-in gate, the control); the Docker lab runs the real scanner
+- ops:
+  - guess_hosts
+  what: Asks the resolver for common host names under an in-scope wildcard domain, from a fixed list, after a wildcard check; needs the dns power and a budget in the manifest (guess_names)
+  traffic: DNS queries to the manifest's resolver only, from the gated container; a per-run budget of names
+  tested: Unit tests (a stand-in resolver); the Docker lab asks the lab's name server
 - ops:
   - match_known_vulns
   - inventory

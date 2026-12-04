@@ -1,8 +1,10 @@
 # Fixed inputs of the recon operations. The model picks an operation and a target; every list a tool is given
 # comes from this file, so the command line never carries text the model wrote.
 
-# Network tools of the gated container (runner/Dockerfile installs them; `apt` is the Debian package and the
-# version it must match, a build fails when the base image ships another one).
+# Network tools of the gated container (runner/Dockerfile installs them; `apt` is the Debian package and its exact
+# version, `apt_snapshot` the day of the Debian archive (snapshot.debian.org) the build takes them from. To move
+# to newer packages, change the day and the versions together and rebuild the image).
+apt_snapshot: "20261203T000000Z"
 # AIRT's own programs in the runner image (runner/Dockerfile copies them in). They ship with the kit, so there is
 # no package to pin. httpprobe is the HTTP client of probe_web, discover_content and check_default_credentials.
 scripts:
@@ -11,29 +13,41 @@ scripts:
     args: [/opt/airt/httpprobe.py]
     version_args: ["--version"]
     source: "runner/httpprobe.py"
+# The template scanner of the toolbelt. airt/toolbelt.py pins its release file by SHA-256, and the runner image holds
+# it when built with the toolbelt (setup -Runner -Toolbelt). scan_templates gives it the templates of
+# airt/catalog/templates/ and no others.
+toolbelt:
+  nuclei:
+    path: /opt/airt/tools/nuclei
+    version_args: ["-version"]
+    version_match: "Engine Version: v?([0-9][0-9A-Za-z.-]*)"
+    # The scanner keeps a settings folder under HOME. The run's work folder may not be writable for the tool's
+    # user, so HOME is the container's own temporary file system, which is gone when the container is.
+    env: {HOME: /tmp}
+    source: "https://github.com/projectdiscovery/nuclei (the option list printed by nuclei -h of the pinned release)"
 tools:
   nmap:
-    apt: {package: nmap, version: "7.9*"}
+    apt: {package: nmap, version: "7.95+dfsg-3"}
     path: /usr/bin/nmap
     version_args: ["--version"]
     source: "https://nmap.org/book/man.html"
   sslscan:
-    apt: {package: sslscan, version: "2.*"}
+    apt: {package: sslscan, version: "2.1.5-1"}
     path: /usr/bin/sslscan
     version_args: ["--version"]
     source: "https://github.com/rbsec/sslscan (README.md option list)"
   dig:
-    apt: {package: bind9-dnsutils, version: "1:9.*"}
+    apt: {package: bind9-dnsutils, version: "1:9.20.30-1~deb13u1"}
     path: /usr/bin/dig
     version_args: ["-v"]
     source: "https://bind9.readthedocs.io/en/latest/manpages.html#dig-dns-lookup-utility"
   iptables:
-    apt: {package: iptables, version: "1.8.*"}
+    apt: {package: iptables, version: "1.8.11-2"}
     path: /usr/sbin/iptables
     version_args: ["--version"]
     source: "https://netfilter.org/projects/iptables/"
   ip:
-    apt: {package: iproute2, version: "6.*"}
+    apt: {package: iproute2, version: "6.15.0-1"}
     path: /usr/sbin/ip
     version_args: ["-V"]
     source: "https://wiki.linuxfoundation.org/networking/iproute2"
@@ -68,10 +82,51 @@ dns_types: [A, AAAA, CNAME, MX, NS, TXT, SOA, CAA]
 default_resolver: "1.1.1.1"
 
 # Passive sources of discover_hosts. {domain} is the in-scope domain; nothing is sent to the target.
+# Each is one GET by AIRT itself to a host on the fixed list in airt/recon.py (LOOKUP_HOSTS). `kind` is how a name
+# from that source is labelled in the inventory; `parse` is crtsh (crt.sh's JSON) or names (any host name under the
+# domain in the answer). A source that does not answer is skipped and named in the record.
 passive_sources:
   crtsh:
+    service: "crt.sh"
     url: "https://crt.sh/?q=%25.{domain}&output=json"
     what: "certificate transparency logs (crt.sh)"
+    kind: certificate_transparency
+    parse: crtsh
+  certspotter:
+    service: "Cert Spotter"
+    url: "https://api.certspotter.com/v1/issuances?domain={domain}&include_subdomains=true&expand=dns_names"
+    what: "certificate transparency logs (Cert Spotter)"
+    kind: certificate_transparency
+    parse: names
+  hackertarget:
+    service: "HackerTarget"
+    url: "https://api.hackertarget.com/hostsearch/?q={domain}"
+    what: "passive DNS records (HackerTarget host search)"
+    kind: passive_dns
+    parse: names
+  otx:
+    service: "AlienVault OTX"
+    url: "https://otx.alienvault.com/api/v1/indicators/domain/{domain}/passive_dns"
+    what: "passive DNS records (AlienVault OTX)"
+    kind: passive_dns
+    parse: names
+
+# guess_hosts: common host names asked for under an in-scope wildcard domain, in this order. The manifest sets how
+# many names one run may ask for (network.recon.dns.guess_names, at most netscope.GUESS_CAP).
+dns_guess:
+  batch: 50
+  names: [
+    www, mail, webmail, smtp, imap, pop, mx, mx1, mx2, ns, ns1, ns2, ns3, dns, dns1, dns2, ftp, sftp, ssh, vpn,
+    remote, gateway, gw, proxy, cdn, edge, static, assets, img, images, media, files, download, downloads,
+    upload, uploads, docs, doc, help, support, kb, wiki, blog, news, shop, store, pay, payments, billing,
+    portal, intranet, extranet, internal, corp, office, hr, crm, erp, admin, administrator, manage, management,
+    panel, console, dashboard, monitor, monitoring, status, health, metrics, grafana, kibana, logs, log, api,
+    api1, api2, rest, graphql, ws, app, apps, web, web1, web2, mobile, m, secure, login, sso, auth, id,
+    identity, accounts, account, my, dev, devel, develop, development, test, testing, qa, uat, stage, staging,
+    preprod, pre, prod, production, demo, sandbox, beta, alpha, old, new, legacy, backup, backups, bak, archive,
+    db, database, sql, mysql, postgres, redis, cache, search, elastic, git, gitlab, svn, repo, ci, jenkins,
+    build, deploy, registry, docker, k8s, cloud, storage, s3, exchange, owa, autodiscover, calendar, chat, meet,
+    video, voip, sip, pbx, partners, partner, client, clients, customer, customers, vendor]
 
 # discover_content: paths asked for under an in-scope URL, each with the text that proves the hit is real
 # (a site that answers 200 to everything does not count). `class` is the infrastructure class the hit belongs to.

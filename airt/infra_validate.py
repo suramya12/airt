@@ -32,7 +32,8 @@ from .common import OpError, data_root
 from .store import Store
 
 RECHECKABLE = ("scan_ports", "identify_service", "audit_tls", "resolve_dns", "probe_web", "discover_content",
-               "match_known_vulns", "check_cloud_exposure", "check_default_credentials", "discover_hosts")
+               "match_known_vulns", "check_cloud_exposure", "check_default_credentials", "discover_hosts",
+               "scan_templates")
 
 
 # ----------------------------------------------------------------------------- fact lines
@@ -75,6 +76,10 @@ def facts(observation: dict) -> list[str]:
     elif op_ == "discover_content":
         for h in observation.get("hits") or []:
             out.append(f"content hit {h['path']} {h['class']} status {h['status']} signature {h['signature']}")
+    elif op_ == "scan_templates":
+        for h in observation.get("hits") or []:
+            out.append(f"template hit {h['template']} {' '.join(h['cve'])} at {h['url']} version "
+                       f"{h['version'] or 'unread'} severity {h['severity']}")
     elif op_ == "match_known_vulns":
         for lead in observation.get("leads") or []:
             out.append(f"known_vuln {lead['cve']} {lead['product']} {lead['version']} at "
@@ -139,8 +144,8 @@ def _narrow(observation: dict, target: str | None) -> tuple[str, dict, dict | No
         if ports:
             args["ports"] = ",".join(str(p) for p in ports)
         return op_, args, None
-    if op_ == "discover_content":
-        args = {"url": observation["base"]}
+    if op_ in ("discover_content", "scan_templates"):
+        args = {"url": observation["base"] if op_ == "discover_content" else observation["base"] + "/"}
         if observation.get("virtual_host"):                # a name without a DNS record: ask the same server again
             args["address"] = observation["address"]
         return op_, args, None

@@ -72,7 +72,7 @@ SCHEMA_DOC = {
     "coverage": "Checklist rows by outcome; the parts add up to total.",
     "row_counts": "Row counts by state (the same numbers status and export_csv give).",
     "coverage_matrix": "Test cells (surface x parameter x vulnerability class) by status and class, frontier, gaps.",
-    "fixture_warning": "true when any finding or scanner result came from recorded sample data.",
+    "fixture_warning": "true when any finding or scanner result came from sample data (fixture mode).",
 }
 _PATH_RE = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]:[\\/][^\s\"'<>|]*")
 
@@ -175,7 +175,7 @@ def coverage(rows: list[dict], annotations: dict) -> dict:
 def _events(store: Store, run_id: str, types) -> list[dict]:
     marks = ",".join("?" for _ in types)
     return [{"type": r["type"], "ts_utc": r["ts_utc"], **json.loads(r["payload_json"])} for r in store.conn.execute(
-        f"SELECT type,ts_utc,payload_json FROM events WHERE run_id=? AND type IN ({marks}) ORDER BY id",
+        f"SELECT type,ts_utc,payload_json FROM events WHERE run_id=? AND type IN ({marks}) ORDER BY id",  # noqa: S608
         (run_id, *types))]
 
 
@@ -262,9 +262,9 @@ def collect(store: Store, run_id: str, out_dir: Path | None = None) -> dict:
     scanner = _events(store, run_id, SCANNER_EVENTS)
     fixture_why = []
     if any(e["live_or_fixture"] == "fixture" for e in entries):
-        fixture_why.append("findings recorded from recorded sample data (fixture mode)")
+        fixture_why.append("findings taken from sample data (fixture mode)")
     if any(s.get("mode") == "fixture" for s in scanner):
-        fixture_why.append("scanner operations answered from recorded sample data")
+        fixture_why.append("scanner operations answered from sample data (fixture mode)")
     ended = run["status"] in ("finished", "stopped")
     verify = auditlog.verify(store.conn)
     probes = _events(store, run_id, ("probe.sent",))
@@ -585,7 +585,7 @@ def render_md(d: dict, ctx: dict) -> str:
 
 # ------------------------------------------------------------------ SARIF
 def _rule_id(e: dict) -> str:
-    return f"CWE-{e['cwe']}" if e["cwe"] else "AIRT-" + hashlib.sha1(e["title"].lower().encode("utf-8")).hexdigest()[:8]
+    return f"CWE-{e['cwe']}" if e["cwe"] else "AIRT-" + hashlib.sha1(e["title"].lower().encode("utf-8"), usedforsecurity=False).hexdigest()[:8]
 
 
 def render_sarif(d: dict) -> dict:

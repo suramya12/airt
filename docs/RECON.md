@@ -12,24 +12,27 @@ Recon needs a `network` block in the manifest and the powers the analyst ticked 
 
 | Operation | What it does | Tool | Power |
 |---|---|---|---|
-| `discover_hosts` | Host names under an in-scope domain, from certificate logs | crt.sh | `passive_discovery` |
+| `discover_hosts` | Host names under an in-scope domain, from certificate logs and passive DNS records | crt.sh, Cert Spotter, HackerTarget, AlienVault OTX | `passive_discovery` |
+| `guess_hosts` | Asks the resolver for common host names under an in-scope wildcard domain, up to the manifest's budget | dig | `dns` with `guess_names` |
 | `resolve_dns` | Records of a name, a zone-transfer check, mail-spoofing gaps, dangling names | dig | `dns` |
 | `scan_ports` | TCP connect scan of a host, address or range (at most 256 addresses per call) | nmap | `port_scan` |
 | `identify_service` | Service, product and version on the open ports | nmap | `port_scan` |
 | `audit_tls` | Protocol versions, ciphers, certificate and known TLS flaws of one port | sslscan | `tls_audit` |
 | `probe_web` | Which ports speak HTTP, with status, title, server and hardening headers; other host names on the same address (`vhosts`) | HTTP client in the gated container | `web_probe` |
 | `discover_content` | A fixed list of files and pages that should not be served | HTTP client in the gated container | `content_discovery` |
+| `scan_templates` | Reads the versions of web software from fixed pages and compares each with the range of a CVE | nuclei with AIRT's allow list of templates | `template_scan` |
 | `match_known_vulns` | Compares the versions in the inventory with a list of known vulnerable versions. Sends nothing | none | none |
 | `check_cloud_exposure` | Public cloud storage named after the in-scope hosts | Lookup at the cloud provider (fixed list) | `cloud_checks` |
 | `check_default_credentials` | At most five default sign-ins on one HTTP Basic page | HTTP client in the gated container | `default_credentials` |
 | `inventory` | The assets found so far, with scope state and what recon still owes. Reads only | none | none |
 
 Every packet to a target leaves from the gated container, whose firewall passes only the address and port pairs
-the operation checked. That holds for nmap, sslscan and dig, and for the HTTP requests of `probe_web`,
-`discover_content` and `check_default_credentials` (a small client, `runner/httpprobe.py`, in the same image).
-AIRT's own process sends nothing to a target. The two lookups that go elsewhere (`discover_hosts` to crt.sh,
-`check_cloud_exposure` to Amazon S3, Azure Blob and Google Cloud Storage) run in AIRT's process and may reach
-only those four services: the list is fixed in the code, a redirect is recorded and not followed.
+the operation checked. That holds for nmap, sslscan, dig and the template scanner, and for the HTTP requests of
+`probe_web`, `discover_content` and `check_default_credentials` (a small client, `runner/httpprobe.py`, in the same
+image). AIRT's own process sends nothing to a target. The two lookups that go elsewhere (`discover_hosts` to its
+four passive sources, `check_cloud_exposure` to Amazon S3, Azure Blob and Google Cloud Storage) run in AIRT's
+process and may reach only those seven services: the list is fixed in the code, a redirect is recorded and not
+followed.
 
 Every evidence record names the raw output it was read from by hash: the tool's output, or the requests and the
 heads of the answers. A request's credentials and a response's cookies are named and not shown, and a response
@@ -44,7 +47,7 @@ flowchart LR
     A[discover_hosts<br/>resolve_dns] --> B[scan_ports]
     B --> C[identify_service]
     C --> D[audit_tls<br/>probe_web]
-    D --> E[discover_content<br/>check_default_credentials<br/>match_known_vulns]
+    D --> E[discover_content<br/>scan_templates<br/>check_default_credentials<br/>match_known_vulns]
     E --> F[inventory:<br/>recon complete]
     F --> G[test, prove, report]
 ```
@@ -104,10 +107,62 @@ as tested: see [INFRASTRUCTURE.md](INFRASTRUCTURE.md#working-a-cell).
 that no DNS record lists, is a forgotten host. To look at it, ask for its origin with `request_scope_amendment`;
 after the analyst approves, run `discover_content` on its URL with `address` set to the server that answered.
 
+## Finding host names
+
+`discover_hosts` asks four public services about an in-scope domain: two read certificate logs (crt.sh, Cert
+Spotter) and two keep passive DNS records (HackerTarget, AlienVault OTX). The approval popup names them, because
+the domain name goes to each. A service that does not answer is skipped and named in the record; the operation
+fails only when none answers. Each name keeps the kind of source that listed it first.
+
+`guess_hosts` is off until the manifest sets a budget: `dns: {guess_names: 200}` allows 200 names for the whole
+run (the most a manifest may set is 1000). It works only under an in-scope wildcard (`*.example.com`). It first
+asks for two made-up names; if they resolve, the zone answers every name and AIRT guesses nothing. Then it asks the
+resolver for names from a fixed list of 161 common ones (`dns_guess` in `airt/catalog/recon.yaml`), in order. A
+second call goes on where the first stopped, and the run answers `budget_exhausted` at the limit. Only DNS queries
+to the manifest's resolver leave the machine. A name it finds is a host to map, not a finding.
+
+## Known-version templates
+
+`scan_templates` runs the template scanner of the toolbelt (nuclei, pinned by SHA-256) in the gated container
+against one in-scope web service. It needs the runner image built with the toolbelt (`setup -Runner -Toolbelt`).
+
+The scanner gets the templates in `airt/catalog/templates/` and no others. That folder is the allow list: 41
+templates copied unchanged from the public collection (`projectdiscovery/nuclei-templates`, MIT; the tag and
+commit are in `index.yaml`, the licence in `LICENSE.md`), each listed with its SHA-256. A template is on the list
+only when it is a plain version check:
+
+- one GET block with one to three fixed paths under the base URL;
+- no header, body, payload, variable, second request or second protocol, and no callback to another server;
+- a version comparison and a CVE id; no tag that marks an intrusive check.
+
+Such a template fetches a page anyone may fetch (a readme, a manifest, a stylesheet), reads a version and compares
+it with the range of a CVE. `python scripts/refresh_templates.py --check` applies the rules to the committed folder
+in CI. Before each run AIRT checks the folder again and copies the files into the run's work folder; a file that
+is not in the index, whose hash differs or that breaks a rule stops the run with `bad_config`, and nothing is sent.
+The scanner runs with redirects, retries, its update check and its callback service off, and refuses a template
+whose upstream signature does not verify.
+
+A hit names the template, the CVE, the URL and the version read. It is a lead. `validate_finding` runs the scan
+again and then runs the matched templates under a made-up folder of the same service; a server that answers every
+path with the same page fails that control.
+
+To move to a newer release of the collection:
+
+```
+git clone --depth 1 --branch <tag> https://github.com/projectdiscovery/nuclei-templates <folder>
+python scripts/refresh_templates.py <folder> --tag <tag>
+```
+
 ## Limits
 
 - Scans are TCP connect scans. No UDP, no SYN scans, no operating-system detection.
-- `match_known_vulns` matches versions against a short list. It runs no exploit and is no vulnerability scanner.
+- `scan_templates` reads versions from pages. It runs no exploit: software whose version no page shows, and a
+  flaw that only an exploit shows, stay unseen. The allow list holds 41 templates, mostly for WordPress plugins and
+  themes; it is no full vulnerability scan.
+- `match_known_vulns` matches the versions in service banners against a short list (14 rows), as a second
+  opinion beside the templates.
+- `guess_hosts` asks for A records of a fixed list. A host with another name, or with an AAAA record only, is
+  not found.
 - `check_default_credentials` knows HTTP Basic only.
 - `check_cloud_exposure` asks the real cloud providers; it cannot be pointed at a local stand-in.
 - Network tools run only in the gated container. Without Docker they do not run at all.

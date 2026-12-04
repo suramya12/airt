@@ -1,6 +1,6 @@
-"""The recon operations (airt/recon.py). For each: a scope refusal, the parse of recorded tool output, and what
+"""The recon operations (airt/recon.py). For each: a scope refusal, the parse of sample tool output, and what
 lands in the inventory and the evidence record. The gated container and the HTTP client that runs in it are
-stand-ins here; the lab tests run the real tools."""
+stand-ins here, and the samples are written by hand in each tool's format; the lab tests run the real tools."""
 import base64
 import hashlib
 import importlib.util
@@ -112,7 +112,7 @@ def test_discover_hosts_sorts_names_by_scope_state(workspace, monkeypatch):
     fetched = []
     monkeypatch.setattr(recon, "FETCH", lambda url, *a: (fetched.append(url), (200, netlab.fixture("crtsh.json")))[1])
     out = ops.call("discover_hosts", {"run_id": run_id, "domain": "example.test"})
-    assert [urlsplit(u).hostname for u in fetched] == ["crt.sh"] and g.calls == [] and web.calls == []
+    assert urlsplit(fetched[0]).hostname == "crt.sh" and len(fetched) == 4 and g.calls == [] and web.calls == []
     assert {"example.test", "dev.corp.example.test"} <= set(out["in_scope"])
     assert {"www.example.test", "staging.example.test"} <= set(out["discovered_unapproved"])
     assert out["out_of_scope"] == ["payroll.corp.example.test"]
@@ -586,7 +586,7 @@ def test_every_lookup_url_in_the_catalog_is_on_the_fixed_list_and_a_redirect_is_
     cat = assets.recon_catalog()
     urls = [s["url"].format(domain="example.test") for s in cat["passive_sources"].values()]
     urls += [s["url"].format(name="example-backup") for s in cat["cloud"]["providers"].values()]
-    assert len(urls) == 4 and all(recon.lookup_allowed(u) for u in urls)
+    assert len(urls) == 7 and all(recon.lookup_allowed(u) for u in urls)
     assert recon._NoRedirect().redirect_request(None, None, 302, "Found", {}, "https://evil.test/") is None
 
 

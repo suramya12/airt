@@ -26,6 +26,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 from . import evidence
 from .common import OpError, data_root, kit_root, load_config
@@ -120,7 +121,7 @@ def tools_context() -> Path:
 # ----------------------------------------------------------------------------- the one argv builder
 def _limits(cfg: dict, memory: str | None = None, pids: int | None = None, cpus: str | None = None) -> list[str]:
     mem = memory or cfg["memory"]
-    return ["--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only", "--tmpfs", "/tmp",
+    return ["--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only", "--tmpfs", "/tmp",  # noqa: S108
             "--user", "1000:1000", "--pids-limit", str(pids or cfg["pids"]), "--memory", mem, "--memory-swap", mem,
             "--cpus", cpus or str(cfg["cpus"])]
 
@@ -353,7 +354,7 @@ class Sealed:
 # ----------------------------------------------------------------------------- clean-up
 def cleanup(run_id: str, cfg: dict | None = None) -> dict:
     """Remove the run's relay and command containers and its network. Idempotent; never raises."""
-    out = {"run_id": run_id, "containers_removed": [], "network_removed": False, "notes": []}
+    out: dict[str, Any] = {"run_id": run_id, "containers_removed": [], "network_removed": False, "notes": []}
     try:
         cfg = cfg or config()
         binary = find_docker(cfg)
@@ -558,11 +559,19 @@ def doctor_entries(store: Store | None = None) -> list[dict]:
 
 
 # ----------------------------------------------------------------------------- build (setup.ps1 -Runner, setup.sh --runner)
-def recon_pins() -> str:
-    """`package=version-pattern` for each recon tool of the gated container (airt/catalog/recon.yaml)."""
+def _recon_catalog() -> dict:
     import yaml
-    tools = yaml.safe_load((Path(__file__).resolve().parent / "catalog" / "recon.yaml").read_text(encoding="utf-8"))["tools"]
-    return " ".join(f"{t['apt']['package']}={t['apt']['version']}" for t in tools.values())
+    return yaml.safe_load((Path(__file__).resolve().parent / "catalog" / "recon.yaml").read_text(encoding="utf-8"))
+
+
+def recon_pins() -> str:
+    """`package=exact-version` for each recon tool of the gated container (airt/catalog/recon.yaml)."""
+    return " ".join(f"{t['apt']['package']}={t['apt']['version']}" for t in _recon_catalog()["tools"].values())
+
+
+def apt_snapshot() -> str:
+    """The day of the Debian archive the recon packages are installed from (snapshot.debian.org)."""
+    return str(_recon_catalog()["apt_snapshot"])
 
 
 def build(with_tools: bool = False, log=print) -> int:
@@ -574,11 +583,11 @@ def build(with_tools: bool = False, log=print) -> int:
         return 1
     ctx = tools_context()
     args = {"WITH_TOOLS": "1" if with_tools else "0", "PIP_PINS": " ".join(toolbelt.PIP_PINS.values()),
-            "RECON_PINS": recon_pins()}
+            "RECON_PINS": recon_pins(), "APT_SNAPSHOT": apt_snapshot()}
     cmd = argv("build", cfg, dockerfile=ctx / "Dockerfile", context=ctx, build_args=args)
     log("docker " + subprocess.list2cmdline(cmd))
     log("(this build pulls the base image python:3.12-slim by the digest in runner/Dockerfile and the Debian packages "
-        "of the recon tools; docs/TOOLS.md lists every pinned version)")
+        f"of the recon tools from the archive of {apt_snapshot()[:8]}; docs/TOOLS.md lists every pinned version)")
     return subprocess.run([binary, *cmd]).returncode
 
 

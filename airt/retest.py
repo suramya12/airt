@@ -310,7 +310,7 @@ def list_retests(finding_id=None, run_id=None):
             store.get_run(run_id)
             where.append("(original_run_id=? OR retest_run_id=?)")
             args += [run_id, run_id]
-        rows = store.conn.execute("SELECT * FROM retests" + (" WHERE " + " AND ".join(where) if where else "")
+        rows = store.conn.execute("SELECT * FROM retests" + (" WHERE " + " AND ".join(where) if where else "")  # noqa: S608
                                   + " ORDER BY created, rowid", args).fetchall()
         return {"count": len(rows), "retests": [_view(r) for r in rows]}
     finally:

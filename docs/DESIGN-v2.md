@@ -131,7 +131,7 @@ Run control stays: run_worker, pause, resume, stop, verify_log, doctor.
 1. Exposure tags + run-level active authorization + worker enforcement. Local-testable on
    the demo app.
 2. Adapter base + registry + findings model + findings map. Local-testable.
-3. ZAP, Burp, Postman adapters with recorded fixtures, doctor probes, row mapping.
+3. ZAP, Burp, Postman adapters with sample fixtures, doctor probes, row mapping.
    Fixture-testable; live scanning is the analyst's to verify.
 4. Richer browser crawl/interact. Local-testable on the demo app.
 5. Intake + create_manifest + open-target. Local-testable.

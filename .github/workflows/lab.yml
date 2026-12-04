@@ -40,7 +40,9 @@ jobs:
           cache-dependency-path: |
             requirements.lock
             requirements-dev.txt
-      - run: python -m pip install -r requirements.lock -r requirements-dev.txt
+      - run: |
+          python -m pip install --require-hashes -r requirements.lock
+          python -m pip install -r requirements-dev.txt
       - name: Build the runner image (pinned base, pinned tools)
         run: python -m airt.runner build --with-tools
       - name: A packet to an out-of-scope address never leaves the gated container

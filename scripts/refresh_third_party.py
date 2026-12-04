@@ -174,7 +174,7 @@ def _tls() -> ssl.SSLContext:
 
 
 def fetch(url: str) -> str:
-    req = urllib.request.Request(url, headers={"User-Agent": "airt-refresh-third-party", "Accept": "*/*"})
+    req = urllib.request.Request(url, headers={"User-Agent": "airt-refresh-third-party", "Accept": "*/*"})  # noqa: S310
     with urllib.request.urlopen(req, timeout=TIMEOUT, context=_tls()) as resp:      # noqa: S310 (fixed https URLs)
         return resp.read(80_000_000).decode("utf-8", "replace")
 

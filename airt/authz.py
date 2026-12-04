@@ -17,6 +17,8 @@ import os
 import secrets
 from datetime import datetime, timedelta, timezone
 
+from typing import Any
+
 from .common import OpError, sha256_bytes
 from .decisions import iso, parse_ts
 from .store import Store
@@ -29,7 +31,7 @@ PAYLOAD_KEYS = ("auth_id", "run_id", "exposure_class", "scope_digest", "origins"
 def canonical_payload(auth) -> bytes:
     d = dict(auth)
     aid = d.get("auth_id") or d["id"]
-    body = {"v": 1}
+    body: dict[str, Any] = {"v": 1}
     for k in PAYLOAD_KEYS:
         body[k] = aid if k == "auth_id" else d.get(k)
     return json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
@@ -122,11 +124,17 @@ def power_options(scope) -> list[dict]:
     d, out = net.describe(), []
     for power in net.requested_powers():
         if power == "passive_discovery":
+            services = [str(s.get("service") or sid) for sid, s in (cat.get("passive_sources") or {}).items()]
             label = ("Passive host discovery: look up host names of the in-scope domains in public certificate "
-                     "logs (crt.sh). The domain names go to that service; nothing is sent to the target")
+                     f"logs and passive DNS records ({', '.join(services)}). The domain names go to those "
+                     "services; nothing is sent to the target")
         elif power == "dns":
             label = (f"DNS: ask resolver {net.resolver or cat.get('default_resolver')} for the records of in-scope "
                      "names, and try a zone transfer against in-scope name servers")
+            setting = net.recon["dns"]
+            if isinstance(setting, dict) and setting.get("guess_names"):
+                label += (f". Name guessing: ask that resolver for up to {setting['guess_names']} common host names "
+                          "under the in-scope wildcard domains, from AIRT's fixed list")
         elif power == "port_scan":
             ps = net.recon["port_scan"]
             label = (f"Port scanning: TCP connect scan, profile {ps['profile']} "
@@ -148,6 +156,13 @@ def power_options(scope) -> list[dict]:
             n = (cat.get("default_credentials") or {}).get("max_attempts", 5)
             label = (f"Default sign-ins: try at most {n} vendor default user and password pairs on each HTTP Basic "
                      "sign-in page; stops at a lockout signal")
+        elif power == "template_scan":
+            from . import templates
+            rows = templates.index().get("templates") or []
+            label = (f"Template scan: run the pinned scanner (nuclei) from the gated container with {len(rows)} "
+                     f"known-version templates of AIRT's allow list and no others: at most "
+                     f"{sum(len(r['paths']) for r in rows)} GET requests for fixed paths on each in-scope web "
+                     "service asked for. Each reads a version and compares it; no payload is sent")
         else:
             n = (cat.get("cloud") or {}).get("max_candidates", 30)
             label = (f"Cloud storage: ask AWS, Azure and Google whether up to {n} storage names built from the "

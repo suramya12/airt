@@ -1,5 +1,6 @@
 """Shared helpers for the network-scope and recon tests: a manifest with a `network` block, a popup stand-in with
-tick boxes, a resolver table and a stand-in for the gated container that answers from recorded tool output."""
+tick boxes, a resolver table and a stand-in for the gated container. Its answers are samples written by hand in each
+tool's own output format, not recordings; the lab tests (tests/test_lab_live.py) run the real tools."""
 import json
 from pathlib import Path
 
@@ -14,7 +15,7 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures" / "recon"
 HOST, ADDRESS = "app.example.test", "203.0.113.10"
 CDN_ADDRESS = str(next(n for n in _providers()[0]["nets"] if n.version == 4)[1])       # an address in a CDN's range
 ALL_POWERS = ["passive_discovery", "dns", "port_scan", "tls_audit", "web_probe", "content_discovery",
-              "default_credentials", "cloud_checks"]
+              "default_credentials", "cloud_checks", "template_scan"]
 
 NETWORK = """
 network:
@@ -33,6 +34,7 @@ network:
     content_discovery: true
     default_credentials: true
     cloud_checks: true
+    template_scan: true
   noise: {{per_host_rate: 30, per_host_requests: 5000}}
 """
 

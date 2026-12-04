@@ -120,7 +120,7 @@ def _command(run_id: str, amendment_id: str) -> str:
 def _events(store: Store, run_id: str, types: tuple) -> list[tuple[str, dict]]:
     marks = ",".join("?" for _ in types)
     return [(r["type"], json.loads(r["payload_json"])) for r in store.conn.execute(
-        f"SELECT type, payload_json FROM events WHERE run_id=? AND type IN ({marks}) ORDER BY id", (run_id, *types))]
+        f"SELECT type, payload_json FROM events WHERE run_id=? AND type IN ({marks}) ORDER BY id", (run_id, *types))]  # noqa: S608
 
 
 def open_scope_amendments(store: Store, run_id: str) -> list[dict]:
@@ -132,7 +132,7 @@ def open_scope_amendments(store: Store, run_id: str) -> list[dict]:
                                                                "authorization_ref", "command", "requested_at")},
                                    **{k: data.get(k) or [] for k in NET_KEYS}}
         else:
-            pending.pop(data.get("id") or data.get("amendment_id"), None)
+            pending.pop(str(data.get("id") or data.get("amendment_id") or ""), None)
     return list(pending.values())
 
 

@@ -3,3 +3,5 @@
 *.png binary
 *.xlsx binary
 *.cmd text eol=crlf
+airt/catalog/templates/*.yaml -text
+airt/catalog/templates/CVE-*.yaml linguist-vendored

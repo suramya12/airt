@@ -10,7 +10,7 @@ sh ./setup.sh            # Windows: powershell -ExecutionPolicy Bypass -File .\s
 .venv/bin/python -m pip install -r requirements-dev.txt      # Windows: .venv\Scripts\python.exe
 .venv/bin/python -m pytest -q -m unit
 .venv/bin/python -m pytest -q -m live
-.venv/bin/python -m pyflakes airt runner scripts tests
+.venv/bin/python -m ruff check
 .venv/bin/python -m mypy
 ```
 
@@ -42,8 +42,15 @@ Docker tests of the sealed runner are opt-in (`AIRT_LIVE_DOCKER=1`).
   table in `docs/OPERATIONS.md` and the pinned-versions table in `docs/TOOLS.md`; tests fail when either is stale.
   Add the op's "Traffic" and "Tested" text to `scripts/op_notes.yaml`.
 - **Pin what you add.** A Python package goes into `requirements.lock` with an exact version, together with
-  everything it needs. A tool release gets a tag in `airt/toolbelt.py` and `runner/fetch_tools.py`. A workflow
-  action is named by commit. `python scripts/check_release.py` checks all three.
+  everything it needs; then `python scripts/lock_hashes.py` writes the SHA-256 of its files, and every install
+  from the lock uses `--require-hashes`. A tool release gets a tag, a file name and that file's SHA-256 in
+  `airt/toolbelt.py` and `runner/fetch_tools.py`. A container image is named by digest, a Debian package of the
+  runner image by exact version (`airt/catalog/recon.yaml`, with the day of the archive it comes from). A workflow
+  action is named by commit. `python scripts/check_release.py` checks all of it. A scanner template enters
+  `airt/catalog/templates/` only through `python scripts/refresh_templates.py`, which keeps plain version checks
+  and writes each file's SHA-256 to `index.yaml` (`docs/RECON.md`).
+- **Lint with the security rules.** `ruff check` runs pyflakes' rules and the security rules (`[tool.ruff.lint]`
+  in `pyproject.toml`). Fix a finding, or mark the line `# noqa: <rule>` once you have read it and it is safe.
 
 ## Versions and releases
 

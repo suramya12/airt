@@ -358,10 +358,12 @@ RECON_GATED = {
 }
 _MAPPING = "it is part of the recon the gate waits for; its own power, the noise limit and the budget hold it"
 RECON_EXEMPT = {
-    "resolve_dns": _MAPPING, "scan_ports": _MAPPING, "identify_service": _MAPPING, "audit_tls": _MAPPING,
+    "resolve_dns": _MAPPING, "guess_hosts": _MAPPING, "scan_ports": _MAPPING, "identify_service": _MAPPING, "audit_tls": _MAPPING,
     "probe_web": _MAPPING,
     "discover_content": "it maps a web service with fixed paths from the catalog; the content_discovery power, the "
                         "noise limit and the budget hold it",
+    "scan_templates": "it reads versions with the fixed GET templates of the allow list; the template_scan "
+                      "power, the noise limit and the budget hold it",
     "check_default_credentials": "it tries a fixed list of vendor defaults on a sign-in page recon found; the "
                                  "default_credentials power and the lockout stop hold it",
     "check_cloud_exposure": "its requests go to the cloud providers, never to a target",

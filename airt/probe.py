@@ -25,6 +25,8 @@ import urllib.parse
 import urllib.request
 from datetime import datetime
 
+from typing import Any
+
 from . import authz, evidence, redact, sessions
 from .adapters.burp import chain_active, chain_declared
 from .common import OpError, data_root, now_iso
@@ -127,7 +129,7 @@ def _target_health(store: Store, run_id: str) -> dict:
     if errors >= HEALTH_ERROR_THRESHOLD:
         exponent = min(errors - HEALTH_ERROR_THRESHOLD, HEALTH_MAX_SECONDS.bit_length())
         backoff = min(HEALTH_MAX_SECONDS, HEALTH_INITIAL_SECONDS * 2 ** exponent)
-        elapsed = (datetime.fromisoformat(now_iso()) - datetime.fromisoformat(last_error)).total_seconds()
+        elapsed = (datetime.fromisoformat(now_iso()) - datetime.fromisoformat(str(last_error))).total_seconds()
         retry_after = max(0, math.ceil(backoff - max(0, elapsed)))
     return {"run_id": run_id, "consecutive_network_errors": errors,
             "last_network_error_at": last_error, "backoff_seconds": backoff, "retry_after_seconds": retry_after,
@@ -147,7 +149,7 @@ def _canary_urls(store: Store, run_id: str, scope) -> dict:
     primary origin's /favicon.ico and /."""
     def pick(static: bool) -> str:
         for r in store.conn.execute(
-                "SELECT example_url FROM surface WHERE run_id=? AND method='GET' AND example_url IS NOT NULL "
+                "SELECT example_url FROM surface WHERE run_id=? AND method='GET' AND example_url IS NOT NULL "  # noqa: S608
                 "AND path_template " + ("" if static else "NOT ") + "LIKE '%{static}' ORDER BY first_seen, id", (run_id,)):
             sp = urllib.parse.urlsplit(r["example_url"])
             url = urllib.parse.urlunsplit((sp.scheme, sp.netloc, sp.path or "/", "", ""))
@@ -215,7 +217,8 @@ def _pattern(match):
 
 def _hits(rx, text: str) -> tuple[list[dict], bool]:
     """Up to MAX_HITS matches from the full body, each with CONTEXT characters either side."""
-    hits, more = [], False
+    hits: list[dict] = []
+    more = False
     for m in rx.finditer(text):
         if len(hits) >= MAX_HITS:
             more = True
@@ -227,7 +230,7 @@ def _hits(rx, text: str) -> tuple[list[dict], bool]:
 
 
 def _fetch(opener, method, url, hdrs, data):
-    req = urllib.request.Request(url, data=data, method=method, headers={"User-Agent": "AIRT/send_request", **hdrs})
+    req = urllib.request.Request(url, data=data, method=method, headers={"User-Agent": "AIRT/send_request", **hdrs})  # noqa: S310
     t0 = time.monotonic()
     try:
         resp = opener.open(req, timeout=TIMEOUT)   # noqa: S310 (scheme checked by scope)
@@ -389,14 +392,16 @@ def perform(store: Store, run_id, method, url, headers=None, body=None, row_id=N
     cookies_before = len(list(sess.jar)) if sess else 0
 
     burp = chain_active()          # Burp chaining: after every check above, never instead of them
-    handlers = [_NoRedirect, urllib.request.HTTPSHandler(context=_ssl_context(scope, burp))]
+    handlers: list[Any] = [_NoRedirect, urllib.request.HTTPSHandler(context=_ssl_context(scope, burp))]
     if sess:
         handlers.append(urllib.request.HTTPCookieProcessor(sess.jar))
     if burp:
         handlers.append(_ForceProxy(burp["proxy"]))
     opener = urllib.request.build_opener(*handlers)
     via = bool(burp)
-    sent, chain, stop = [], [], None            # sent: one entry per request actually sent
+    sent: list[dict] = []                       # one entry per request actually sent
+    chain: list[dict] = []
+    stop = None
     cur_url, cur_method, cur_data = url, method, data
     while True:
         try:
@@ -461,12 +466,13 @@ def perform(store: Store, run_id, method, url, headers=None, body=None, row_id=N
     if follow:
         response.update({"final_url": cur_url, "redirect_chain": chain})
     request = {"method": method, "url": url, "headers": hdrs, "body": body or ""}
-    if sess or tok:
-        request["session"] = (sess or tok).name
+    holder = sess or tok                         # the jar or the token the request went out with, if any
+    if holder:
+        request["session"] = holder.name
     observation = {"request": request, "purpose": purpose or "", "response": response, "via_burp": via}
     rec = evidence.store_json(store.data_root, observation, adapter="send_request", run_id=run_id,
                               row_id=row_id or "", environment=scope.environment, build=run["build"],
-                              account_alias=(sess or tok).name if (sess or tok) else "anonymous",
+                              account_alias=holder.name if holder else "anonymous",
                               extra={"author": "model"})
     with store.tx():
         store.insert("evidence", {k: rec[k] for k in ("id", "sha256", "path", "kind", "adapter",
@@ -475,8 +481,8 @@ def perform(store: Store, run_id, method, url, headers=None, body=None, row_id=N
                            (len(sent), run_id))     # atomic: batches run in parallel
         for i, h in enumerate(sent):
             payload = {**h, "via_burp": via}
-            if sess or tok:
-                payload["session"] = (sess or tok).name
+            if holder:
+                payload["session"] = holder.name
             if follow:
                 payload["hop"] = i
             if i == len(sent) - 1:

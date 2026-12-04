@@ -37,8 +37,8 @@ if [ ! -x "$py" ]; then
   echo "Creating virtual environment in $kit/.venv"
   "$base" -m venv "$kit/.venv"
 fi
-echo "Installing pinned Python packages (requirements.lock)"
-"$py" -m pip install --disable-pip-version-check -q -r "$kit/requirements.lock"
+echo "Installing pinned Python packages (requirements.lock, every file checked against its hash)"
+"$py" -m pip install --disable-pip-version-check -q --require-hashes -r "$kit/requirements.lock"
 if [ "${AIRT_NO_API:-0}" != "1" ]; then
   echo "Installing the Anthropic SDK for airt chat (set AIRT_NO_API=1 to skip)"
   "$py" -m pip install --disable-pip-version-check -q -r "$kit/requirements-api.txt" || echo "Anthropic SDK install failed; only airt chat is affected" >&2
