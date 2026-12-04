@@ -98,7 +98,8 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 | **Attack-surface section of the report** | unit; **live against the lab** (both layers, untested assets) | tests/test_report_attack_surface.py, tests/test_lab_live.py |
 | **Lab**: 8 containers, 24 planted issues, presence checks, scorer, `python lab/bench.py` | **live**: 24 of 24 present; scripted run 13 of 13 infrastructure issues, no false positive, three runs | lab/, tests/test_lab.py, docs/BENCHMARK.md |
 | **Model benchmark** (strong and small model, three runs each) and a public suite | **awaiting** | docs/BENCHMARK.md |
-| **CI, release and lab workflows** | **awaiting**: never run on GitHub | .github/workflows/ |
+| **CI workflow** | **live** on GitHub (Ubuntu and Windows; Python 3.11 to 3.13) | .github/workflows/ci.yml |
+| **Release and nightly lab workflows** | **awaiting**: never run on GitHub | .github/workflows/ |
 
 ## Honest limitations
 

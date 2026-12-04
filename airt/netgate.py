@@ -89,6 +89,38 @@ def system_resolver(host: str) -> tuple[list[str], list[str]]:
     return list(dict.fromkeys(str(i[4][0]) for i in infos)), names
 
 
+def manifest_resolver(store: Store, run_id: str, scope, host: str) -> tuple[list[str], list[str]]:
+    """(addresses, other names) from the DNS server the manifest names (network.resolver), asked through the gated
+    container. It is the second resort, for a name this workstation's own resolver does not know: an internal zone,
+    a lab. It sends DNS queries, so it needs the dns power; without the power, a named resolver or the sealed
+    container it answers nothing and the name stays unresolved."""
+    server = scope.net.resolver
+    if not server or not scope.net.recon.get("dns"):
+        return [], []
+    from . import assets, authz, recon_parse
+    run = store.get_run(run_id)
+    if not authz.is_authorized(store, run, "active")[0] or "dns" not in authz.granted_powers(store, run, scope):
+        return [], []
+    try:
+        rt = runtime()
+    except OpError:
+        return [], []
+    egress = Egress(rate=rate_for(scope))
+    egress.allow(server, 53, protocol="udp")
+    egress.allow(server, 53, protocol="tcp")
+    charge(store, run_id, scope, host, 2)
+    dig = ((assets.recon_catalog().get("tools") or {}).get("dig") or {}).get("path") or "dig"
+    result = run_gated(store, run_id, egress, [dig, f"@{server}", "+noall", "+answer", "+time=3", "+tries=2",
+                                               host, "A", host, "AAAA"], 60, rt=rt)
+    records = recon_parse.dig(result["stdout"])
+    addresses = [str(parse_address(r["data"])) for r in records
+                 if r["type"] in ("A", "AAAA") and parse_address(r["data"]) is not None]
+    names = [r["data"] for r in records if r["type"] == "CNAME" and r["data"] != host]
+    store.emit(run_id, "dns.asked", {"host": host, "resolver": server, "addresses": addresses, "names": names,
+                                     "firewall": result["firewall"]})
+    return list(dict.fromkeys(addresses)), list(dict.fromkeys(names))
+
+
 def pin(store: Store, run_id: str, host: str, resolver: Resolver | None = None) -> dict:
     """The addresses of a hostname for this run: resolved once, then read from the store."""
     row = store.conn.execute("SELECT addresses, names, resolved_at FROM dns_pins WHERE run_id=? AND host=?",
@@ -148,6 +180,8 @@ def targets(store: Store, run_id: str, scope, kind: str, target: Any, port: Any 
         raise refuse(store, run_id, why, kind=kind, host=text)
     host = text.lower().rstrip(".")
     p = pin(store, run_id, host, resolver)
+    if not p["addresses"] and resolver is None:      # this workstation does not know the name: ask the manifest's resolver
+        p = pin(store, run_id, host, lambda h: manifest_resolver(store, run_id, scope, h))
     if not p["addresses"]:
         raise OpError(f"{host} does not resolve to an address", "unresolved")
     out, last = [], ""

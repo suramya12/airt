@@ -162,3 +162,66 @@ def test_a_declined_amendment_changes_nothing(workspace, monkeypatch):
     assert out["status"] == "declined" and "(4 addresses)" in popup.seen[0]["action"]
     netlab.gate(monkeypatch)
     assert code(lambda: ops.call("scan_ports", {"run_id": run_id, "target": "198.51.100.1"})) == "out_of_scope"
+
+
+# ----------------------------------------------------------------------------- names the workstation cannot resolve
+ANSWER = ("lab.corp.example.test.\t300\tIN\tCNAME\tinner.corp.example.test.\n"
+          "inner.corp.example.test.\t300\tIN\tA\t203.0.113.12\n")
+
+
+def _asks(monkeypatch):
+    """The gated container, stood in for: every command it is given, answered with ANSWER."""
+    calls = []
+
+    def run_gated(store, run_id, egress, command, timeout, rt=None):
+        calls.append({"command": command, "rules": list(egress.rules)})
+        return {"stdout": ANSWER, "firewall": {"dropped": 0}}
+    monkeypatch.setattr(netgate, "runtime", lambda: object())
+    monkeypatch.setattr(netgate, "run_gated", run_gated)
+    return calls
+
+
+def test_a_name_the_workstation_cannot_resolve_is_asked_from_the_manifests_resolver(workspace, monkeypatch):
+    ws, run_id, _ = netlab.start(workspace, monkeypatch)
+    calls = _asks(monkeypatch)
+    scope, store = load_manifest(ws.manifest), Store()
+    try:
+        found = netgate.targets(store, run_id, scope, "scan", "lab.corp.example.test")
+        assert [(t.host, t.address, t.names) for t in found] == [
+            ("lab.corp.example.test", "203.0.113.12", ["inner.corp.example.test"])]
+        assert len(calls) == 1 and "@203.0.113.2" in calls[0]["command"]
+        assert calls[0]["rules"] == [("203.0.113.2", "udp", 53, 53), ("203.0.113.2", "tcp", 53, 53)]   # nothing else
+        netgate.targets(store, run_id, scope, "scan", "lab.corp.example.test")
+        assert len(calls) == 1                                                  # pinned: asked once per run
+        netgate.targets(store, run_id, scope, "scan", "dev.corp.example.test")
+        assert len(calls) == 1                                                  # the workstation knows this one
+    finally:
+        store.close()
+    asked = netlab.events(run_id, "dns.asked")
+    assert [(a["host"], a["resolver"], a["addresses"]) for a in asked] == [
+        ("lab.corp.example.test", "203.0.113.2", ["203.0.113.12"])]
+
+
+def test_the_manifests_resolver_is_not_asked_without_the_dns_power(workspace, monkeypatch):
+    ws, run_id, _ = netlab.start(workspace, monkeypatch, untick=("dns",))
+    calls = _asks(monkeypatch)
+    scope, store = load_manifest(ws.manifest), Store()
+    try:
+        assert code(lambda: netgate.targets(store, run_id, scope, "scan", "lab.corp.example.test")) == "unresolved"
+        assert calls == []
+    finally:
+        store.close()
+
+
+def test_without_the_sealed_container_an_unknown_name_stays_unresolved(workspace, monkeypatch):
+    ws, run_id, _ = netlab.start(workspace, monkeypatch)
+
+    def no_container():
+        raise OpError("network tools run only in the sealed container", "isolation_unavailable")
+    monkeypatch.setattr(netgate, "runtime", no_container)
+    monkeypatch.setattr(netgate, "run_gated", lambda *a, **k: pytest.fail("nothing may be run"))
+    scope, store = load_manifest(ws.manifest), Store()
+    try:
+        assert code(lambda: netgate.targets(store, run_id, scope, "scan", "lab.corp.example.test")) == "unresolved"
+    finally:
+        store.close()

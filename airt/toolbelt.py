@@ -271,9 +271,10 @@ def screen(argv: list[str], scope, work: Path, container: bool = False) -> Plan 
             if not bad and spec.get("abbrev") and tok.startswith("--") and len(key) >= 3 and val is None:
                 bad = any(f.startswith(key) and f != key for f in longs)
             if bad:
-                raise OpError(f"{tool}: flag {tok.split('=')[0]} is forbidden in the toolbelt "
-                              f"({'AIRT sets the proxy itself' if 'proxy' in key else 'it is destructive, exfiltrates, '
-                              'calls third-party servers, or bypasses the scope proxy'})", "tool_flag_forbidden")
+                why = ("AIRT sets the proxy itself" if "proxy" in key else
+                       "it is destructive, exfiltrates, calls third-party servers, or bypasses the scope proxy")
+                raise OpError(f"{tool}: flag {tok.split('=')[0]} is forbidden in the toolbelt ({why})",
+                              "tool_flag_forbidden")
             takes = key in url_flags or key in file_flags or key in rate_keys or key in maxes
             if val is None and takes and i + 1 < len(args):
                 val, vi = args[i + 1], i + 1

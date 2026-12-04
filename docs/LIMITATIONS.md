@@ -66,7 +66,7 @@ What AIRT does not do, and what is not verified yet. [Back to the README](../REA
   check has never run against a lab target.
 - The lab result is a scripted run, with no model: it shows what the operations can see, not what a model finds.
   No model has been benchmarked, and no public benchmark suite has been run. See [BENCHMARK.md](BENCHMARK.md).
-- The CI, release and lab workflows have not run on GitHub yet. The steps of the CI workflow were run by hand
-  in a Linux container on Docker Desktop; the Ubuntu and macOS runners and Python 3.11 are unproven.
+- The CI workflow runs on GitHub (Ubuntu and Windows; Python 3.11, 3.12 and 3.13). The release workflow and
+  the nightly lab workflow have not run there yet, and nothing has run on macOS.
 - The guard hook has been tested as a process. A refusal has not been watched inside a running Claude Code
   session, and nothing was run inside Codex.

@@ -56,7 +56,9 @@ untested.
 - An address that belongs to a CDN or shared hosting provider is not port-scanned unless it is in
   `shared_addresses`. Web requests to the approved host name stay allowed. The providers are listed in
   `airt/catalog/third-party.yaml`; `python scripts/refresh_third_party.py` refreshes the published ranges.
-- A host name is resolved once and pinned. Later DNS changes do not move the target.
+- A host name is resolved once and pinned. Later DNS changes do not move the target. A name this workstation's
+  own DNS does not know (an internal zone, a lab) is asked from `network.resolver`, through the gated container;
+  that needs the `dns` power.
 - A refusal is final. The operation answers `out_of_scope` and logs `scope.blocked`.
 
 ## Recon powers
