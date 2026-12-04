@@ -3,6 +3,14 @@
 What changed for the analyst in each release, newest first. AIRT only tests targets you are authorized to test; every
 release keeps the same limits: scope from the manifest, a run-level approval for active work, secrets never in results or logs.
 
+## Unreleased (after 2.1.0)
+
+- **Payload library.** The new passive operation `lookup_payloads` returns a page of known payloads for a
+  vulnerability class (and optionally a family and a context) from a bundled library of about 700 entries, so the
+  model can adapt them instead of writing every payload from scratch. It needs model-written requests enabled for
+  the run, sends no traffic and logs counts only. The entries are imported by `scripts/import_payloads.py` from two
+  MIT-licensed public repositories at pinned commits, with destructive and external-host entries removed.
+
 ## 2.1.0 (2026-12-04)
 
 AIRT now tests infrastructure as well as web applications. A manifest without a `network` block works as before.

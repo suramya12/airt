@@ -31,7 +31,7 @@ ALLOW = [
     "examples/*",
     "docs/*.md",
     "tests/*.py", "tests/fixtures/*.json", "tests/fixtures/recon/*",
-    "scripts/*.py", "scripts/op_notes.yaml",
+    "scripts/*.py", "scripts/op_notes.yaml", "scripts/payload_sources.yaml",
     "lab/**/*",
     "runner/Dockerfile", "runner/*.py",
 ]

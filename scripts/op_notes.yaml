@@ -204,6 +204,11 @@ groups:
   traffic: None
   tested: Unit tests
 - ops:
+  - lookup_payloads
+  what: Returns a page of known payloads for one vulnerability class from the bundled library, to adapt and send with send_request; needs model-written requests enabled
+  traffic: None
+  tested: Unit tests
+- ops:
   - burp_scan
   what: Starts a Burp Pro scan through its REST API
   traffic: Burp to target directly

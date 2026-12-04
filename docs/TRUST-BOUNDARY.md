@@ -45,6 +45,18 @@ Requests go out without a session unless the model names one. `session_from_acco
 with AIRT's own browser journey and keeps the cookies in a host-side jar; the model sees cookie
 names and flags, never values, and still cannot set Cookie or Authorization headers.
 
+**Payload library.** When model-written requests are on, the model can call `lookup_payloads` with a
+vulnerability class (and optionally a family and a context) to get a page of known payloads. The library is
+data bundled with AIRT (`airt/catalog/payloads/`), taken from two MIT-licensed public repositories by
+`scripts/import_payloads.py`; `NOTICE.md` in that folder names them and their commits. The importer keeps one-line
+entries only and drops anything that changes or removes data, runs operating-system commands, writes files,
+opens a reverse shell, downloads and runs code, exhausts resources or waits longer than 10 seconds. Entries that
+name an outside host are dropped; a known placeholder host is replaced by the token `{CALLBACK_HOST}`. The
+operation sends no traffic and is refused when model-written requests are off. The log records the class,
+family, context and counts, never the payloads. Entries that need a callback listener are returned only when
+`callback_host` names a host that is in the run's scope; AIRT never points a payload at a public callback service. Whatever the model then sends still goes through `send_request`
+and all its limits, so the library adds no reach the model did not already have.
+
 **Autonomous mode (opt-in, `autonomy: full`).** One manifest toggle, offered at intake and off
 by default. The run-level popup then says the model may also run shell commands and pentest
 tools on this computer, and that it won't ask again this run. It is required even under

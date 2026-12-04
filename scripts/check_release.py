@@ -138,8 +138,8 @@ def problems(tag: str | None = None) -> list[str]:
 
 
 def notes() -> str:
-    """The newest changelog entry, without its heading."""
-    parts = re.split(r"(?m)^## ", _read("CHANGELOG.md"))
+    """The newest released changelog entry (an "Unreleased" section is skipped), without its heading."""
+    parts = [p for p in re.split(r"(?m)^## ", _read("CHANGELOG.md")) if not p.startswith("Unreleased")]
     return parts[1].split("\n", 1)[1].strip() + "\n" if len(parts) > 1 else ""
 
 

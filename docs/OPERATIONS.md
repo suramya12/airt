@@ -44,6 +44,7 @@ Every operation AIRT registers, generated from the code by `scripts/gen_docs.py`
 | `compare_runs` | Compares the endpoints and tested classes of two runs of one client; read-only | passive | None | Live (demo app) |
 | `verify_evidence`, `get_evidence` | Rehashes evidence files and refuses (or flags in the report) any that changed | passive | None | Live (demo app) |
 | `lookup_reference` | Looks up a CWE, OWASP WSTG test, or MITRE ATT&CK technique offline | passive | None | Unit tests |
+| `lookup_payloads` | Returns a page of known payloads for one vulnerability class from the bundled library, to adapt and send with send_request; needs model-written requests enabled | passive | None | Unit tests |
 | `burp_scan` | Starts a Burp Pro scan through its REST API | active | Burp to target directly | Fake Burp server |
 | `newman_run` | Starts newman on a Postman collection you supply | active | newman through AIRT's scope proxy | Fixtures |
 | `request_handoff`, `submit_handoff` | Hands a GUI step to the orchestrator's computer control, then ingests the screenshots and exports | passive | Whatever the GUI tool sends | Unit tests |
