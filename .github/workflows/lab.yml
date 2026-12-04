@@ -1,11 +1,22 @@
 name: Lab
 
-# Nightly: start the lab (lab/docker-compose.yml), prove every planted weakness is present, run AIRT's
+# Nightly, and on every push to main that touches the lab, the runner or the recon code: start the lab (lab/docker-compose.yml), prove every planted weakness is present, run AIRT's
 # operations against the infrastructure targets and score the run against lab/ground-truth.yaml. No model takes
 # part, so this needs no key. A miss or a false positive fails the job.
 on:
   schedule:
     - cron: "17 2 * * *"
+  push:
+    branches: [main]
+    paths:
+      - "lab/**"
+      - "runner/**"
+      - "airt/recon*.py"
+      - "airt/netgate.py"
+      - "airt/netscope.py"
+      - "airt/catalog/**"
+      - "tests/test_lab_live.py"
+      - ".github/workflows/lab.yml"
   workflow_dispatch:
 
 permissions:

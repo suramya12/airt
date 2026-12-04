@@ -19,23 +19,31 @@ run is finished or stopped, the hook decides like this:
 | The client's shell with one call of this kit's launcher (`./airt.sh <operation> ...`) | Runs |
 | Any other shell command, including `curl`, a script, a pipe or a second command after the launcher | Refused |
 | Web fetch | Refused |
-| Browser and fetch tools of other MCP servers | Refused |
+| Any tool of another MCP server: browser, fetch, terminal, desktop control, SSH, and servers the guard has never heard of | Refused |
 | Writing AIRT's source, skills, manifests, launcher, guard configuration or data folder | Refused |
-| Reading files, searching, writing notes elsewhere, screen control for a handoff | Runs |
+| Reading files, searching, task lists, subagents, web search, writing notes elsewhere | Runs |
+| Any other tool, including one a later client version adds | Refused |
 
-The shell rule is an allowlist. The hook does not try to recognise network tools; it lets one command shape
-through and refuses the rest. Commands and pentest tools go through the `run_shell` operation, whose traffic passes
-the scope proxy.
+Both rules are allowlists. For the shell, the hook does not try to recognise network tools; it lets one command
+shape through and refuses the rest. For tools, it keeps a short list of built-in tools that cannot reach a target
+(`HARMLESS_TOOLS` in `airt/guard.py`) and refuses whatever is not on it. Commands and pentest tools go through the
+`run_shell` operation, whose traffic passes the scope proxy.
+
+Screen control for a handoff (`request_handoff`) is another server's tool, so it is closed too until the analyst
+opens it by name (see The analyst's switch).
 
 Each refusal tells the model why and which run is open, and AIRT writes it to the run's audit log as
 `guard.blocked`.
 
-Three rules hold in every session, run or not:
+Four rules hold in every session, run or not:
 
 - The analyst's operations (`authorize_active`, `decide`, `amend_scope`, `review_finding` and the other four) are
   refused from the session's shell. The analyst runs them in their own terminal.
 - A shell command that sets `AIRT_GUARD` or names the guard's state files is refused.
 - The write tools cannot touch the guard's state files.
+- The guard's configuration is closed: `.claude/`, `.codex/`, `.mcp.json` and the launchers, in the kit folder and
+  in the session's own folder. The write tools are refused there, and so is a shell command that names the hook
+  settings or `.mcp.json`. `integrate` writes these files, and the analyst.
 
 ## The startup self-test
 
@@ -76,18 +84,21 @@ starts a run keeps all its tools.
 
 ## The analyst's switch
 
-Two variables in the analyst's own environment change the guard. A session cannot set them.
+Three variables in the analyst's own environment change the guard. A session cannot set them.
 
 - `AIRT_GUARD=off` turns the guard and the self-test off. The run's audit log records
   `guard: disabled_by_analyst`.
 - `AIRT_GUARD_SHELL_ALLOW=<regex>` lets single shell commands through that match the whole pattern, for example
   `git (status|diff.*)`.
+- `AIRT_GUARD_TOOL_ALLOW=<regex>` opens the tools whose whole name matches, for example
+  `mcp__computer-use__\w+` for a handoff that needs screen control. Everything it does not name stays closed.
 
 ## What was proven, and what was not
 
-- 19 tests drive the hook with the tool calls a client sends: a shell call to the target, web fetch, five browser
-  tools, writes to AIRT's files, launcher look-alikes, command chaining. One test starts the installed hook
-  command as a real process and checks exit code 2.
+- 32 tests drive the hook with the tool calls a client sends: a shell call to the target, web fetch, five browser
+  tools, terminal, desktop and SSH servers, screen control, a background shell tool, a tool with an invented name,
+  writes to AIRT's files and to the guard's configuration from a session with no run, launcher look-alikes,
+  command chaining. One test starts the installed hook command as a real process and checks exit code 2.
 - In a Claude Code session that had not loaded the hook, `start_engagement` answered `guard_missing` and created
   no run.
 - The hook has not yet been watched refusing a call inside a running Claude Code session; the exit-code contract
@@ -103,7 +114,11 @@ Two variables in the analyst's own environment change the guard. A session canno
   a hostile local process. Use the sealed runner and a separate machine account for that.
 - A client that ignores its hooks is not guarded. Codex full-access mode is refused by the self-test.
 - Codex's hosted web search cannot be hooked. The configuration turns it off and the self-test checks the setting.
-- If the hook itself fails, it refuses shell, fetch and browser calls and lets the others run.
+- If the hook itself fails, or cannot read the call, it refuses everything except AIRT's own tools and the
+  built-in tools on the harmless list.
+- In a session with no run the shell is open, so the rule on the guard's configuration stops the plain routes
+  (a write tool, a command that names the file) and no more. A command that builds the file name at run time gets
+  past it.
 - Runs are matched to a session by the run ids it names and by start time. A second session in the same data
   folder that starts a run later can keep the first session's guard on until that run ends.
 - Screen control stays open for handoffs (`request_handoff`). The rules for it are in `AGENTS.md`.

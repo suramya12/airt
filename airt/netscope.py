@@ -42,6 +42,12 @@ DEFAULT_RATE = 50
 CATALOG = Path(__file__).resolve().parent / "catalog" / "third-party.yaml"
 _LABEL = re.compile(r"(?!-)[a-z0-9_-]{1,63}(?<!-)")
 _METADATA = ipaddress.ip_address("169.254.169.254")
+# Ranges that are somebody's own network, never a public target: the private blocks, carrier NAT, unique local IPv6.
+_PRIVATE = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10",
+                                              "fc00::/7")]
+# Set aside by the standards: "this network", protocol assignments, benchmarking, class E, old site-local IPv6.
+_RESERVED = [ipaddress.ip_network(n) for n in ("0.0.0.0/8", "192.0.0.0/24", "198.18.0.0/15", "240.0.0.0/4",
+                                               "fec0::/10")]
 
 Address = Union[ipaddress.IPv4Address, ipaddress.IPv6Address]
 Network = Union[ipaddress.IPv4Network, ipaddress.IPv6Network]
@@ -52,12 +58,17 @@ def _bad(message: str) -> OpError:
 
 
 def parse_address(value: Any) -> Address | None:
-    """An IP address, or None when the text is not one (brackets around IPv6 are accepted)."""
+    """An IP address, or None when the text is not one (brackets around IPv6 are accepted). An IPv4 address
+    written as IPv6 (::ffff:203.0.113.5) comes back as that IPv4 address: it reaches the same machine, so every
+    rule (exclusions, listed ranges, special addresses, shared providers) must see it as one."""
     text = str(value).strip().strip("[]")
     try:
-        return ipaddress.ip_address(text)
+        addr = ipaddress.ip_address(text)
     except ValueError:
         return None
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+        return addr.ipv4_mapped
+    return addr
 
 
 def normalize_host(value: Any) -> str:
@@ -302,7 +313,14 @@ class NetScope:
             if name is None and not listed:
                 return False, f"address {addr} is not listed in the scope; it needs the analyst's approval first"
             owner = third_party(addr, names)
+            if owner and owner["kind"] == "cloud" and listed:
+                owner = None                     # a public cloud address the manifest lists is the client's own
             if owner and addr not in self.shared:
+                if kind == "scan" and owner["kind"] == "cloud":
+                    return False, (f"address {addr} is in the address space of {owner['provider']} (matched by "
+                                   f"{owner['via']}), where an address can be a shared front end. Only a hostname "
+                                   "led here, so port scans are refused. Web requests to the approved hostname stay "
+                                   "allowed; to scan this address the manifest must list it in network.addresses")
                 if kind == "scan":
                     return False, (f"address {addr} belongs to {owner['provider']} ({owner['kind']}, matched by "
                                    f"{owner['via']}): it is shared with other customers, so port scans are refused. "
@@ -334,13 +352,20 @@ class NetScope:
 
 
 def special_address(addr: Address) -> str | None:
-    """Loopback, link-local, cloud metadata, multicast and unspecified addresses: never a target by accident."""
+    """Loopback, link-local, cloud metadata, multicast, unspecified, private and reserved addresses: never a target
+    by accident. A name that points at one is refused unless the manifest lists the address, so a target's DNS
+    cannot aim the tester at the tester's own network."""
     if addr == _METADATA:
         return "cloud metadata"
     for flag, label in (("is_loopback", "loopback"), ("is_link_local", "link-local"), ("is_multicast", "multicast"),
                         ("is_unspecified", "unspecified")):
         if getattr(addr, flag):
             return label
+    for nets, label in ((_PRIVATE, "private"), (_RESERVED, "reserved")):
+        if any(addr.version == n.version and addr in n for n in nets):
+            return label
+    if addr.version == 6 and addr.is_reserved:
+        return "reserved"
     return None
 
 

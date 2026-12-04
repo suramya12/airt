@@ -28,9 +28,17 @@ AIRT now tests infrastructure as well as web applications. A manifest without a 
   class such a finding by its cell, not by the application meaning of its CWE.
 - **The report** gained an attack-surface section: the inventory, what was not scanned and why, what was found
   and never approved, both layers in one findings table, and every open cell with its reason.
-- **A guard for Claude Code and Codex.** While a run is open, a hook refuses the client's own shell, web fetch,
-  browser tools and edits to AIRT's files, and `start_engagement` answers `guard_missing` without it. See
-  `docs/GUARD.md`.
+- **A guard for Claude Code and Codex.** While a run is open, the client may use AIRT's tools and a short list
+  of built-in tools that cannot reach a target. Its own shell, web fetch, every tool of another MCP server and
+  every tool the guard does not know are refused, and a guard that fails refuses the same. The guard's
+  configuration (`.claude/`, `.codex/`, `.mcp.json`, the launchers) is closed to every session, and
+  `start_engagement` answers `guard_missing` without the hook. Screen control for a handoff needs
+  `AIRT_GUARD_TOOL_ALLOW` in your own environment. See `docs/GUARD.md`.
+- **Scope: private addresses and shared providers.** A host name that resolves to a private or reserved address is
+  refused unless the manifest lists that address: to test an internal host, add it to `network.addresses`. An IPv4
+  address written as IPv6 no longer slips past an exclusion. The list of CDN, load balancer and cloud addresses
+  grew from 4 providers' ranges to about 4,900 ranges and is refreshed from the providers' own lists. A gated
+  container with no IPv6 target runs with IPv6 off. See `docs/SCOPE.md`.
 - **A lab and a score.** `lab/` holds three vulnerable web applications and five infrastructure targets with 24
   planted issues, their ground truth and a scorer. `python lab/bench.py` reproduces the published result: the
   scripted run finds 13 of 13 planted infrastructure issues with no false positive. Model runs are not measured

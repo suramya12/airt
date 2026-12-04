@@ -19,9 +19,11 @@ evidence shows.
 - Do not read files in the AIRT data directory directly. Use `get_row`, `get_evidence`,
   `status`, `waiting`.
 - In Claude Code and Codex a guard hook enforces this while a run is open: your client's shell (except one launcher
-  call), web fetch, browser tools and edits to AIRT's files are refused, and `start_engagement` answers
-  `guard_missing` when the hook is not installed. A refusal is final: use the AIRT operation it names. `guard_status`
-  shows what is missing; installing the guard is the analyst's step (`integrate`, see `docs/GUARD.md`).
+  call), web fetch, every tool of another MCP server and edits to AIRT's files are refused, and
+  `start_engagement` answers `guard_missing` when the hook is not installed. A refusal is final: use the AIRT
+  operation it names. `guard_status` shows what is missing; installing the guard is the analyst's step
+  (`integrate`, see `docs/GUARD.md`). The guard's own files (`.claude/`, `.codex/`, `.mcp.json`, the launchers)
+  are closed to you in every session.
 
 ## Authority
 
@@ -146,6 +148,8 @@ evidence shows.
 
 If your client can see and drive the screen, AIRT can hand you GUI-only steps (Burp Repeater or
 Intruder, ZAP report export, a page that needs human-like interaction). AIRT does not drive the screen.
+In Claude Code and Codex the guard closes screen-control tools during a run; if one is refused, tell the analyst
+that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.md`), and continue with other work.
 
 - Call `request_handoff` (tool, task, expected, optional in-scope target_url). It returns the
   instructions and a drop folder. Do the step, save screenshots and exports in that folder, then call

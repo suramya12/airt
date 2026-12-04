@@ -30,8 +30,20 @@ HOSTS = {"claude": "Claude Code", "codex": "Codex"}
 SHELL_TOOLS = {"bash", "powershell", "shell", "local_shell", "exec_command", "shell_command", "unified_exec"}
 WRITE_TOOLS = {"write", "edit", "multiedit", "notebookedit", "apply_patch"}
 FETCH_TOOLS = {"webfetch", "web_fetch", "fetch", "fetch_url", "open_url"}
+# The client's own tools that cannot reach a target: reading, searching, planning, asking, starting a subagent
+# (its calls pass this guard too). Writing is checked separately. While a run is open every tool that is not
+# here, not a write and not an AIRT operation is refused, known or not.
+HARMLESS_TOOLS = {"read", "glob", "grep", "ls", "notebookread", "read_file", "list_dir", "grep_files", "view_image",
+                  "todowrite", "todoread", "taskcreate", "taskupdate", "tasklist", "taskget", "update_plan",
+                  "task", "agent", "askuserquestion", "enterplanmode", "exitplanmode", "skill", "toolsearch",
+                  "websearch", "web_search", "killshell"}
+# Names of MCP servers that are a second route to a target. Used only to report them in a Codex configuration.
 BROWSER = re.compile(r"(?i)browser|chrome|playwright|puppeteer|selenium|webdriver|fetch|curl|http")
 LAUNCHERS = ("airt.sh", "airt.ps1", "airt.cmd")
+# The guard's own configuration: where the hook and the MCP server are declared. No session writes these, with or
+# without a run; `airt integrate` does, and the analyst.
+CONFIG_DIRS = (".claude", ".codex")
+CONFIG_FILES = (*LAUNCHERS, ".mcp.json")
 PROTECTED_DIRS = ("airt", "runner", ".claude", ".codex", ".agents", "projects")
 PROTECTED_FILES = (*LAUNCHERS, "config.yaml", ".mcp.json", "AGENTS.md", "CLAUDE.md")
 # Operations only the analyst runs, in their own terminal (the approval popup, a visible browser, a file attach).
@@ -44,6 +56,9 @@ ROUTE = ("During an AIRT run the only route to the target is an AIRT operation. 
 # A shell command that sets a guard switch or names the guard's state file. Refused in every session, run or not.
 SWITCH = re.compile(r"(?i)AIRT_GUARD\w*['\"\]\s]*=|env:AIRT_GUARD|\b(?:setx?|export|declare|unset)\s+(?:-\w+\s+)*"
                     r"['\"]?AIRT_GUARD|guard[\\/]+heartbeat\.json|guard[\\/]+session-")
+
+# A shell command that names the guard's configuration. Refused in every session, like the write tools.
+CONFIG_SHELL = re.compile(r"(?i)\.claude[\\/]+settings(?:\.local)?\.json|\.codex[\\/]+(?:hooks\.json|config\.toml)|\.mcp\.json")
 
 CLIENT: str | None = None          # set by the MCP server from the client's name at initialize
 
@@ -230,6 +245,26 @@ def protected(path_text: str, cwd: str) -> str | None:
     return None
 
 
+def guard_config(path_text: str, cwd: str) -> bool:
+    """True when the path is part of the guard's configuration, in the kit or in the session's project folder."""
+    p = _resolve(path_text, cwd)
+    if p is None:
+        return False
+    for base in {kit_root().resolve(), Path(cwd).resolve() if cwd else kit_root().resolve()}:
+        parts = _parts_under(p, base)
+        if parts and (parts[0].lower() in CONFIG_DIRS or (len(parts) == 1 and parts[0].lower() in CONFIG_FILES)):
+            return True
+    return False
+
+
+def _allowed_by_analyst(tool: str, env) -> bool:
+    extra = str(env.get("AIRT_GUARD_TOOL_ALLOW") or "")
+    try:
+        return bool(extra and re.fullmatch(extra, tool))
+    except re.error:
+        return False
+
+
 # ----------------------------------------------------------------------------- the decision
 def decide(event: dict, host: str, env=None) -> tuple[bool, str]:
     """(allow, reason). Also keeps the session's state and the heartbeat."""
@@ -254,12 +289,20 @@ def decide(event: dict, host: str, env=None) -> tuple[bool, str]:
         if SWITCH.search(command):
             return False, ("The guard's switches (AIRT_GUARD, AIRT_GUARD_SHELL_ALLOW) and its state files belong "
                            "to the analyst: they are set in the analyst's own environment, never from a session.")
+        if CONFIG_SHELL.search(command) and str(env.get("AIRT_GUARD") or "").lower() != "off":
+            return False, ("This command names the guard's configuration (the hook settings or the MCP server file). "
+                           "A session does not touch it from its shell, with or without a run: read it with the "
+                           "file tools; `airt integrate` writes it, and the analyst.")
 
     if low in WRITE_TOOLS:                                  # the guard's own state is never a session's to write
         for target in written_paths(low, tool_input):
             p = _resolve(target, cwd)
             if p is not None and _parts_under(p, _dir().resolve()) is not None:
                 return False, f"{target} is the guard's own state; only AIRT writes it."
+            if guard_config(target, cwd) and str(env.get("AIRT_GUARD") or "").lower() != "off":
+                return False, (f"{target} is the guard's configuration (the hook, the MCP server, the launcher). "
+                               "A session does not change it, with or without a run: `airt integrate` writes it, "
+                               "and the analyst.")
     path = _session_file(session_id)
     session = _read(path)
     if airt_call:
@@ -296,14 +339,21 @@ def decide(event: dict, host: str, env=None) -> tuple[bool, str]:
         return no("The client's own shell is closed while an AIRT run is open.")
     if low in FETCH_TOOLS:
         return no("Web fetch is closed while an AIRT run is open.")
-    if low.startswith("mcp__") and BROWSER.search(tool):
-        return no("Browser and fetch tools of other servers are closed while an AIRT run is open.")
     if low in WRITE_TOOLS:
         for target in written_paths(low, tool_input):
             why = protected(target, cwd)
             if why:
                 return no(f"{target} cannot be changed during a run: {why}.")
-    return True, "not a route to the target"
+        return True, "a write outside AIRT's own files"
+    if low in HARMLESS_TOOLS:
+        return True, "not a route to the target"
+    if _allowed_by_analyst(tool, env):
+        return True, "allowed by the analyst (AIRT_GUARD_TOOL_ALLOW)"
+    if low.startswith("mcp__"):
+        return no("Tools of other MCP servers (browser, fetch, shell, desktop control and the rest) are closed "
+                  "while an AIRT run is open.")
+    return no(f"{tool} is not on the guard's list of tools that cannot reach a target, so it is closed while an "
+              "AIRT run is open.")
 
 
 def _log(run_id: str, tool: str, why: str, detail: str, host: str) -> None:
@@ -322,8 +372,8 @@ def _log(run_id: str, tool: str, why: str, detail: str, host: str) -> None:
 
 
 def hook_main(argv: list[str], stdin=None, stderr=None) -> int:
-    """`airt hook-guard --host claude|codex`. 0 lets the call run, 2 refuses it. A broken guard refuses the calls
-    that could reach the target and lets the rest run."""
+    """`airt hook-guard --host claude|codex`. 0 lets the call run, 2 refuses it. A broken guard has the same
+    default as a working one: it lets AIRT's operations and the harmless tools run and refuses everything else."""
     stdin, stderr = stdin or sys.stdin, stderr or sys.stderr
     host = argv[argv.index("--host") + 1] if "--host" in argv[:-1] else "claude"
     event: dict = {}
@@ -334,9 +384,8 @@ def hook_main(argv: list[str], stdin=None, stderr=None) -> int:
         allow, reason = decide(event, host)
     except Exception as e:                                 # noqa: BLE001
         low = str(event.get("tool_name") or "").lower()
-        risky = low in SHELL_TOOLS or low in FETCH_TOOLS or (low.startswith("mcp__") and not low.startswith("mcp__airt__")
-                                                              and bool(BROWSER.search(low)))
-        allow, reason = (not risky), f"the AIRT guard failed ({type(e).__name__}), so this call is refused. {ROUTE}"
+        safe = low.startswith("mcp__airt__") or low in HARMLESS_TOOLS
+        allow, reason = safe, f"the AIRT guard failed ({type(e).__name__}), so this call is refused. {ROUTE}"
     if allow:
         return 0
     stderr.write("AIRT guard: " + reason + "\n")

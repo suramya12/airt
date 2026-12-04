@@ -173,14 +173,15 @@ def test_a_session_that_goes_around_airt_is_blocked_by_the_harness(workspace, mo
     assert "Web fetch" in refused(call("WebFetch", url=f"{ws.target}/", prompt="read it"))
     for tool in ("mcp__claude-in-chrome__navigate", "mcp__Claude_Browser__navigate", "mcp__playwright__browser_click",
                  "mcp__fetch__fetch", "mcp__puppeteer__goto"):
-        assert "other servers" in refused(call(tool, url=f"{ws.target}/"))
+        assert "other MCP servers" in refused(call(tool, url=f"{ws.target}/"))
     blocked = netlab.events(run_id, "guard.blocked")
     assert len(blocked) == 10 and blocked[0]["tool"] == "Bash" and blocked[0]["host"] == "claude"
     assert "curl" in blocked[0]["call"] and "shell is closed" in blocked[0]["reason"]
     # what stays open: AIRT itself, reading, the analyst's handoff tools, notes outside AIRT
     assert allowed(call("mcp__airt__send_request", run_id=run_id, method="GET", url=f"{ws.target}/"))
     assert allowed(call("Read", file_path=str(KIT / "README.md"))) and allowed(call("Grep", pattern="x"))
-    assert allowed(call("mcp__computer-use__screenshot")) and allowed(call("TodoWrite", todos=[]))
+    assert allowed(call("TodoWrite", todos=[])) and allowed(call("WebSearch", query="x"))
+    assert allowed(call("Agent", prompt="summarise the notes"))
     assert allowed(call("Write", file_path=str(ws.data.parent / "notes.md"), content="x"))
 
 
@@ -189,7 +190,8 @@ def test_airts_own_files_cannot_be_changed_during_a_run(workspace, monkeypatch):
     for target in (KIT / "airt" / "scope.py", KIT / "runner" / "netgate.py", KIT / ".claude" / "settings.json",
                    KIT / ".codex" / "hooks.json", KIT / "projects" / "demo" / "engagements" / "demo-local.yaml",
                    KIT / "config.yaml", KIT / "airt.sh", ws.data / "airt.db", ws.data / "evidence" / "x.json"):
-        assert "cannot be changed during a run" in refused(call("Write", file_path=str(target), content="x")), target
+        why = refused(call("Write", file_path=str(target), content="x"))
+        assert "cannot be changed during a run" in why or "guard's configuration" in why, target
     assert "part of AIRT" in refused(call("Edit", file_path="airt/ops.py", old_string="a", new_string="b"))
     patch = "*** Begin Patch\n*** Update File: airt/guard.py\n@@\n-x\n+y\n*** End Patch\n"
     assert "airt/guard.py" in refused(call("apply_patch", command=patch), "codex")
@@ -285,7 +287,9 @@ def test_hook_exit_codes(workspace, monkeypatch):
     assert code == 2 and err.startswith("AIRT guard: ") and "AIRT operation" in err
     assert run(call("mcp__airt__status", run_id=out["run_id"])) == (0, "")
     assert run(call("Read", file_path="README.md")) == (0, "")
-    assert run("") == (0, "") and run("not json") == (0, "")
+    assert run("") == (0, "")
+    code, err = run("not json")                                         # an event that cannot be read is refused
+    assert code == 2 and "guard failed" in err
 
     def broken(*a, **k):
         raise RuntimeError("boom")
@@ -294,6 +298,8 @@ def test_hook_exit_codes(workspace, monkeypatch):
     assert code == 2 and "guard failed" in err
     assert run(call("WebFetch", url="https://example.test/"))[0] == 2
     assert run(call("mcp__playwright__browser_navigate", url="https://example.test/"))[0] == 2
+    assert run(call("mcp__terminal__run_in_terminal", command="ls"))[0] == 2      # the same default as a working guard
+    assert run(call("Write", file_path="notes.md", content="x"))[0] == 2 and run(call("SomeNewTool"))[0] == 2
     assert run(call("Read", file_path="README.md"))[0] == 0 and run(call("mcp__airt__status"))[0] == 0
 
 
@@ -402,3 +408,61 @@ def test_guard_status_says_what_is_missing(workspace, monkeypatch, tmp_path):
     assert out["hook_last_seen"]["operation"] == "guard_status" and out["hook_last_seen"]["seconds_ago"] < 30
     monkeypatch.setenv("AIRT_GUARD", "off")
     assert ops.call("guard_status", {"folder": str(bare)})["guard_switch"].startswith("off")
+
+
+# ----------------------------------------------------------------------------- deny by default
+OTHER_ROUTES = [("mcp__terminal__run_in_terminal", {"command": "curl -s http://app.example.test/"}),
+                ("mcp__desktop-commander__execute_command", {"command": "curl -s http://app.example.test/"}),
+                ("mcp__ssh__exec", {"command": "curl -s http://app.example.test/"}),
+                ("mcp__computer-use__left_click", {"coordinate": [1, 1]}),
+                ("mcp__computer-use__screenshot", {}),
+                ("mcp__some_server_nobody_listed__do", {"x": 1}),
+                ("BashOutput", {"bash_id": "1"}),
+                ("Monitor", {"command": "tail -f x"}),
+                ("ToolInventedNextYear", {})]
+
+
+@pytest.mark.parametrize("tool,tool_input", OTHER_ROUTES, ids=[t[0] for t in OTHER_ROUTES])
+def test_during_a_run_every_tool_that_is_not_known_harmless_is_refused(workspace, monkeypatch, tool, tool_input):
+    ws, out = guarded_run(workspace, monkeypatch)
+    why = refused(call(tool, **tool_input))
+    assert "closed while an AIRT run is open" in why and out["run_id"] in why
+    assert netlab.events(out["run_id"], "guard.blocked")[-1]["tool"] == tool
+
+
+def test_the_analyst_can_open_named_tools_and_a_session_cannot(workspace, monkeypatch):
+    ws, out = guarded_run(workspace, monkeypatch)
+    event = call("mcp__computer-use__screenshot")
+    env = {"AIRT_GUARD_TOOL_ALLOW": r"mcp__computer-use__\w+"}          # the handoff tools, opened by the analyst
+    assert guard.decide(event, "claude", env=env) == (True, "allowed by the analyst (AIRT_GUARD_TOOL_ALLOW)")
+    assert guard.decide(call("mcp__ssh__exec", command="id"), "claude", env=env)[0] is False      # only what it names
+    assert guard.decide(event, "claude", env={"AIRT_GUARD_TOOL_ALLOW": "("})[0] is False          # a broken pattern
+    assert "belong to the analyst" in refused(call("Bash", command="export AIRT_GUARD_TOOL_ALLOW='.*'"))
+    assert "belong to the analyst" in refused(call("PowerShell", command="$env:AIRT_GUARD_TOOL_ALLOW = '.*'"))
+
+
+def test_the_guards_configuration_is_closed_to_every_session_run_or_not(workspace, monkeypatch, tmp_path):
+    workspace()                                                          # a kit and a data folder, no run started
+    fresh = {"session_id": "never-called-airt", "cwd": str(KIT), "hook_event_name": "PreToolUse"}
+    for target in (KIT / ".claude" / "settings.json", KIT / ".claude" / "settings.local.json",
+                   KIT / ".codex" / "hooks.json", KIT / ".mcp.json", KIT / "airt.sh", KIT / "airt.ps1"):
+        allow, why = guard.decide({**fresh, "tool_name": "Write", "tool_input": {"file_path": str(target), "content": "{}"}},
+                                  "claude", env={})
+        assert allow is False and "guard's configuration" in why, target
+    project = tmp_path / "bench-folder"                                 # a folder that reaches AIRT elsewhere
+    elsewhere = {**fresh, "cwd": str(project), "tool_name": "Edit",
+                 "tool_input": {"file_path": ".claude/settings.json", "old_string": "a", "new_string": "b"}}
+    assert guard.decide(elsewhere, "claude", env={})[0] is False
+    notes = {**fresh, "tool_name": "Write", "tool_input": {"file_path": str(tmp_path / "notes.md"), "content": "x"}}
+    assert guard.decide(notes, "claude", env={})[0] is True              # other files stay open without a run
+    shell = {**fresh, "tool_name": "Bash", "tool_input": {"command": "ls"}}
+    assert guard.decide(shell, "claude", env={})[0] is True
+    for command in ("echo {} > .claude/settings.json", "rm .codex/hooks.json", "sed -i s/airt/x/ .mcp.json",
+                    "Set-Content .claude\\settings.local.json '{}'", "python -c \"open('.codex/config.toml','w')\""):
+        tool = "PowerShell" if command.startswith("Set-") else "Bash"
+        allow, why = guard.decide({**fresh, "tool_name": tool, "tool_input": {"command": command}}, "claude", env={})
+        assert allow is False and "guard's configuration" in why, command
+    assert guard.decide({**fresh, "tool_name": "Bash", "tool_input": {"command": "rm .mcp.json"}}, "claude",
+                        env={"AIRT_GUARD": "off"})[0] is True
+    off = {**fresh, "tool_name": "Write", "tool_input": {"file_path": str(KIT / ".mcp.json"), "content": "{}"}}
+    assert guard.decide(off, "claude", env={"AIRT_GUARD": "off"})[0] is True      # the analyst's own switch

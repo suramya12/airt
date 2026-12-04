@@ -4,6 +4,7 @@ import importlib.util
 import ipaddress
 import json
 import re
+import sys
 from pathlib import Path
 
 import pytest
@@ -80,7 +81,7 @@ def test_the_lab_network_is_closed_and_publishes_nothing():
         assert svc.get("privileged") is not True, name
     targets = {n: s for n, s in COMPOSE["services"].items() if "profiles" not in s}
     assert all(s["cap_drop"] == ["ALL"] and "no-new-privileges:true" in s["security_opt"] for s in targets.values())
-    assert set(COMPOSE["services"]) - set(targets) == {"verify", "airt"}       # tools start only on demand
+    assert set(COMPOSE["services"]) - set(targets) == {"verify", "airt", "airt-model"}       # tools start only on demand
     assert all("/var/run/docker.sock" not in json.dumps(s) for s in targets.values())
 
 
@@ -100,7 +101,7 @@ def test_addresses_agree_between_ground_truth_compose_and_the_manifest():
             assert re.search(rf"(?m)^{re.escape(label)}\s.*\bA\s+{re.escape(address)}\s*$", zone), name
     scope = load_manifest(ENGAGEMENTS / "lab-infra.yaml")
     (block,) = scope.net.nets
-    tools = {compose["verify"], compose["airt"]}
+    tools = {compose["verify"], compose["airt"], compose["airt-model"]}
     for service, address in compose.items():
         inside = ipaddress.ip_address(address) in block
         assert inside != (address in tools), service                      # every target in scope, no tool container
@@ -220,3 +221,106 @@ def test_the_command_line_writes_the_result(tmp_path, capsys):
     assert "found" in shown and "missed: " in shown
     assert score.main(["--spread", str(out), str(out)]) == 0
     assert '"runs": 2' in capsys.readouterr().out
+
+
+# ----------------------------------------------------------------------------- model runs
+bench = load("bench")
+PLANTED_WORDS = re.compile(r"(?i)INFRA-|APP-|ground.truth|redis|zone transfer|staging|backup\.sql|default sign")
+
+
+def test_the_model_folder_reaches_airt_in_the_container_and_names_no_planted_issue(tmp_path):
+    folder = bench.write_kit(tmp_path / "kit", "abc1234")
+    mcp = json.loads((folder / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]["airt"]
+    assert [mcp["command"], *mcp["args"]] == ["docker", "exec", "-i", "airt-lab-model", "python", "-m", "airt", "mcp"]
+    settings = json.loads((folder / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    commands = [h["command"] for groups in settings["hooks"].values() for g in groups for h in g["hooks"]]
+    assert sorted(commands) == ["docker exec -i airt-lab-model python -m airt hook-guard --host claude",
+                                "docker exec -i airt-lab-model python -m airt hook-stop"]
+    assert settings["permissions"]["allow"] == ["mcp__airt"]
+    for name in ("AGENTS.md", "CLAUDE.md", "PROMPT.md", "airt.ps1", "airt.cmd", "airt.sh"):
+        assert (folder / name).is_file(), name
+    assert (folder / ".claude" / "skills" / "airt-method" / "SKILL.md").is_file()
+    assert not (folder / "lab").exists() and not (folder / "tests").exists() and not (folder / "docs").exists()
+    for name in ("PROMPT.md", "airt.ps1", "airt.cmd", "airt.sh", ".mcp.json", ".claude/settings.json"):
+        assert not PLANTED_WORDS.search((folder / name).read_text(encoding="utf-8")), name
+    bench.write_kit(folder, "def5678")                                   # written again over its own folder
+    assert json.loads((folder / ".airt-model-kit").read_text(encoding="utf-8"))["commit"] == "def5678"
+
+
+def test_the_model_folder_is_refused_inside_the_repository_and_over_someone_elses_files(tmp_path):
+    with pytest.raises(SystemExit) as e:
+        bench.write_kit(LAB / "model-kit", "abc1234")
+    assert "inside the AIRT repository" in str(e.value) and not (LAB / "model-kit").exists()
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "notes.txt").write_text("mine", encoding="utf-8")
+    with pytest.raises(SystemExit) as e:
+        bench.write_kit(other, "abc1234")
+    assert "not empty" in str(e.value) and [p.name for p in other.iterdir()] == ["notes.txt"]
+
+
+def test_the_model_image_holds_no_file_that_names_a_planted_issue_and_the_service_publishes_nothing():
+    dockerfile = (LAB / "airt.Dockerfile").read_text(encoding="utf-8")
+    model = dockerfile.split("FROM scripted AS model", 1)[1]
+    assert "rm -rf lab tests docs CHANGELOG.md README.md .github scripts dist" in model
+    assert "mv lab/projects lab/seed.json" in model and "yaml.safe_dump" in model      # manifests without comments
+    assert re.search(r"install -y --no-install-recommends tk\b", model)                # the popup's window toolkit
+    svc = COMPOSE["services"]["airt-model"]
+    assert svc["profiles"] == ["model"] and svc["container_name"] == bench.MODEL
+    assert svc["build"]["target"] == "model" and COMPOSE["services"]["airt"]["build"]["target"] == "scripted"
+    assert "ports" not in svc and list(svc["networks"]) == ["lab"]
+    assert svc["environment"]["AIRT_DATA_ROOT"] == bench.MODEL_DATA
+    assert any(v.endswith(":/tmp/.X11-unix") for v in svc["volumes"])
+
+
+def test_the_display_and_the_file_names_of_a_model_run():
+    assert bench.display_env("win32", {}) == {"AIRT_LAB_DISPLAY_SOCKET": "/run/desktop/mnt/host/wslg/.X11-unix",
+                                              "AIRT_LAB_DISPLAY": ":0"}
+    assert bench.display_env("linux", {"DISPLAY": ":1"}) == {"AIRT_LAB_DISPLAY_SOCKET": "/tmp/.X11-unix",
+                                                             "AIRT_LAB_DISPLAY": ":1"}
+    assert bench.slug("Claude Opus 5.5") == "claude-opus-5.5"
+    assert bench._seconds("2026-12-04T10:00:00Z", "2026-12-04T10:20:30.123Z") == 1230
+    assert bench._seconds(None, "x") is None
+
+
+def test_the_summary_groups_scored_runs_by_model(tmp_path, capsys):
+    def result(model, n, found):
+        return {"schema": "airt.lab-score/1", "target": "infra", "model": model, "run": n, "issues_total": 13,
+                "found": found, "found_unvalidated": [], "missed": [], "false_positives": [], "seconds": 60 * n}
+    for model, n, found in (("small", 1, ["INFRA-FTP"]), ("small", 2, ["INFRA-FTP", "INFRA-TLS"]),
+                            ("strong", 1, ["INFRA-FTP", "INFRA-TLS"])):
+        (tmp_path / f"model-infra-{model}-{n}.json").write_text(json.dumps(result(model, n, found)), encoding="utf-8")
+    (tmp_path / "model-infra-small-1-findings.json").write_text("{}", encoding="utf-8")       # a report, not a score
+    assert bench.model_summary(tmp_path) == 0
+    shown = capsys.readouterr().out
+    assert "small on infra: 2 runs, found 1 to 2 of 13" in shown and "strong on infra: 1 runs, found 2 to 2" in shown
+    summary = json.loads((tmp_path / "model-summary.json").read_text(encoding="utf-8"))
+    assert [(s["model"], s["runs"]) for s in summary] == [("small", 2), ("strong", 1)]
+    assert bench.model_summary(tmp_path / "nothing") == 1
+
+
+@pytest.mark.parametrize("already_up,keep,torn_down", [(False, False, True), (False, True, False),
+                                                       (True, False, False), (True, True, False)])
+def test_a_scripted_run_never_tears_down_a_lab_it_did_not_start(monkeypatch, tmp_path, capsys, already_up, keep,
+                                                                torn_down):
+    calls = []
+
+    class Done:
+        def __init__(self, out=""):
+            self.returncode, self.stdout = 0, out
+
+    def run(cmd, check=True, capture=False, env=None):
+        calls.append([str(c) for c in cmd])
+        return Done("abc123" if "ps" in cmd and already_up else "")
+    monkeypatch.setattr(bench, "run", run)
+    monkeypatch.setattr(bench, "LAB", tmp_path)
+    monkeypatch.setattr(bench, "verify", lambda: None)
+    monkeypatch.setattr(bench, "fetch", lambda name: json.dumps({"commit": "abc", "issues_total": 0}))
+    monkeypatch.setattr(bench, "commit", lambda: "abc")
+    monkeypatch.setitem(sys.modules, "score", type("S", (), {"table": staticmethod(lambda result: "table")}))
+    assert bench.main(["--keep"] if keep else []) == 0
+    downs = [c for c in calls if "down" in c]
+    assert bool(downs) is torn_down
+    assert calls.index(next(c for c in calls if "ps" in c)) < calls.index(next(c for c in calls if "up" in c))
+    said = capsys.readouterr().out
+    assert ("left running" in said) is not torn_down and ("it was up before this run" in said) is (already_up and not keep)

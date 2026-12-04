@@ -20,6 +20,8 @@ import os
 import re
 import socket
 import subprocess
+import threading
+import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -27,7 +29,7 @@ from typing import Any, Callable, Iterable
 
 from . import runner
 from .common import OpError, now_iso
-from .netscope import IN_SCOPE, parse_address
+from .netscope import IN_SCOPE, parse_address, special_address
 from .store import Store
 
 MAX_RANGE_TARGET = 256
@@ -86,7 +88,31 @@ def system_resolver(host: str) -> tuple[list[str], list[str]]:
         infos = socket.getaddrinfo(host, None, proto=socket.IPPROTO_TCP)
     except OSError:
         return [], names
-    return list(dict.fromkeys(str(i[4][0]) for i in infos)), names
+    addresses = list(dict.fromkeys(str(i[4][0]) for i in infos))
+    known = {n.lower().rstrip(".") for n in names} | {host}
+    return addresses, names + [n for n in reverse_names(addresses) if n.lower().rstrip(".") not in known]
+
+
+def reverse_names(addresses: list[str], wait: float = 3.0, most: int = 4) -> list[str]:
+    """The reverse (PTR) names of the first few addresses, for the third-party guard: a provider that publishes no
+    address list is recognised by the name its addresses carry. The lookups share one short wait; a resolver that
+    does not answer in time gives no names, and the address rules still hold. Loopback, private and other special
+    addresses are not asked: their names say nothing about a provider and may name this workstation."""
+    found: dict[str, str] = {}
+    public = [a for a in addresses if (p := parse_address(a)) is not None and special_address(p) is None]
+
+    def ask(address: str) -> None:
+        try:
+            found[address] = socket.gethostbyaddr(address)[0]
+        except OSError:
+            pass
+    workers = [threading.Thread(target=ask, args=(a,), daemon=True) for a in public[:most]]
+    for w in workers:
+        w.start()
+    deadline = time.monotonic() + wait
+    for w in workers:
+        w.join(max(0.0, deadline - time.monotonic()))
+    return [n for n in dict.fromkeys(found.values()) if n and parse_address(n) is None]
 
 
 def manifest_resolver(store: Store, run_id: str, scope, host: str) -> tuple[list[str], list[str]]:
@@ -297,6 +323,8 @@ def docker_args(cfg: dict, run_id: str, name: str, work: Path, egress: Egress, c
            "--user", "0:0", "--pids-limit", str(cfg["pids"]), "--memory", cfg["memory"], "--memory-swap",
            cfg["memory"], "--cpus", str(cfg["cpus"]), "-v", f"{work}:{runner.WORK_MOUNT}", "-w", runner.WORK_MOUNT,
            "-e", f"HOME={runner.WORK_MOUNT}", "-e", "PYTHONIOENCODING=utf-8"]
+    if not any(":" in rule[0] for rule in egress.rules):     # no IPv6 target: the container gets no IPv6 at all
+        out += ["--sysctl", "net.ipv6.conf.all.disable_ipv6=1"]
     for host, address in sorted(egress.hosts.items()):
         out += ["--add-host", f"{host}:{address}"]
     return out + [cfg["image"], "python", GATE_SCRIPT, "--uid", "1000", "--gid", "1000", *egress.gate_args(),

@@ -148,6 +148,8 @@ gate (`runner/netgate.py`):
 What holds, by construction:
 - The firewall is default-deny for IPv4 and IPv6. It has one accept rule per approved address and port set, with
   the rate limit in the rule, and a final counted drop.
+- A run with no IPv6 target starts the container with IPv6 switched off. If the IPv6 firewall cannot be installed
+  and the container still has an IPv6 address or route, the gate refuses to start the tool.
 - The default route leads nowhere; only the approved addresses have a route.
 - Host names are resolved once by AIRT and pinned. The container has no resolver of its own; `resolve_dns` asks
   only the DNS server the manifest names.

@@ -30,10 +30,10 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 | Claude Code wiring: CLAUDE.md imports AGENTS.md, skills mirrored, `.mcp.json` written by `integrate` | file checks | tests/test_bridge_mcp_chat.py |
 | **Pilot mode** (built-in chat): intake form, engine, detectors, pilot panel, mode switch | scripted fake provider against the demo app (finds and validates its SQL injection and reflected XSS) | tests/test_pilot_engine.py, test_pilot_detectors.py, test_intake_ui.py |
 | Pilot mode with a live free or local model | **awaiting** | first OpenRouter free-tier run pending |
-| Field-test fixes 1.2.0: ZAP bare-origin context, run_shell redaction, grouped scanner findings, WSTG mapping, attach rules and `split_instance`, `control_session`, `save_body`, budget presets, severity override, authz expiry agreement | unit and local test server | tests/test_p12a_*.py, test_control_session_and_save_body.py, test_zap_live.py |
-| Batch finding ops, target back-off, analyst `attach_artifact` | unit, fake popup provider | tests/test_p12b_*.py |
-| **P13 agentic hints**: hint catalog and observations, hint delivery on 7 ops, `ack_hint`, gate G10, reflection lenses gating `complete_run`, work packets (`next_task`), `Read:` guidance on 286 playbook families, `airt-method` skill | unit and demo app; benchmark against top-tier models **awaiting** | tests/test_p13_*.py |
-| Token jars and jar priming, `import_openapi`, coverage realism, target canaries, scope amendment, state-changing proof, `send_requests`, agent-mode `chat.toolset` | unit, local test server, fake popup provider | tests/test_p12d_*.py |
+| Field-test fixes 1.2.0: ZAP bare-origin context, run_shell redaction, grouped scanner findings, WSTG mapping, attach rules and `split_instance`, `control_session`, `save_body`, budget presets, severity override, authz expiry agreement | unit and local test server | tests/test_approval_popup_context.py, tests/test_evidence_redaction.py, tests/test_finding_grouping.py, test_control_session_and_save_body.py, test_zap_live.py |
+| Batch finding ops, target back-off, analyst `attach_artifact` | unit, fake popup provider | tests/test_attach_artifact.py, tests/test_finding_batches_and_backoff.py |
+| **P13 agentic hints**: hint catalog and observations, hint delivery on 7 ops, `ack_hint`, gate G10, reflection lenses gating `complete_run`, work packets (`next_task`), `Read:` guidance on 286 playbook families, `airt-method` skill | unit and demo app; benchmark against top-tier models **awaiting** | tests/test_hint_catalog.py, tests/test_hints.py, tests/test_lenses.py, tests/test_observations.py, tests/test_work_packets.py, tests/test_pilot_hints.py, tests/test_bridge_schema.py, tests/test_skill_mirrors.py |
+| Token jars and jar priming, `import_openapi`, coverage realism, target canaries, scope amendment, state-changing proof, `send_requests`, agent-mode `chat.toolset` | unit, local test server, fake popup provider | tests/test_token_jars.py, tests/test_import_openapi.py, tests/test_coverage_applicability.py, tests/test_scope_amendment.py, tests/test_state_change_approval.py, tests/test_send_requests_batch.py, tests/test_chat_toolset.py |
 | Claude Code / Codex actually connecting to `airt mcp` | **awaiting** | no `claude` CLI on the build machine; Codex MCP registration is printed, not run |
 | Live Anthropic API session through `airt chat` | **awaiting** | needs an API key; not run to avoid spend |
 | CSV/JSON/XLSX import, 109-row PT checklist, duplicates kept with distinct IDs | live (CSV private file) / fixture | tests/test_importer.py |
@@ -97,9 +97,9 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 | **Guard hook** for Claude Code and Codex | live as a process; **awaiting** a refusal watched inside Claude Code; nothing run inside Codex | tests/test_harness_guard.py |
 | **Attack-surface section of the report** | unit; **live against the lab** (both layers, untested assets) | tests/test_report_attack_surface.py, tests/test_lab_live.py |
 | **Lab**: 8 containers, 24 planted issues, presence checks, scorer, `python lab/bench.py` | **live**: 24 of 24 present; scripted run 13 of 13 infrastructure issues, no false positive, three runs | lab/, tests/test_lab.py, docs/BENCHMARK.md |
-| **Model benchmark** (strong and small model, three runs each) and a public suite | **awaiting** | docs/BENCHMARK.md |
+| **Model benchmark** (Claude Opus 5.5 and Haiku 5.5, three runs each) and a public suite | **awaiting**: the run path is built (`lab/bench.py --model-up`), no model run made yet | docs/BENCHMARK.md |
 | **CI workflow** | **live** on GitHub (Ubuntu and Windows; Python 3.11 to 3.13) | .github/workflows/ci.yml |
-| **Release and nightly lab workflows** | **awaiting**: never run on GitHub | .github/workflows/ |
+| **Release and lab workflows** | **awaiting**: never run on GitHub. The release workflow refuses a tag whose commit CI did not pass; the lab workflow runs nightly and on pushes that touch the lab or recon code | .github/workflows/ |
 
 ## Honest limitations
 

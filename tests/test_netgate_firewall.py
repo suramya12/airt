@@ -97,6 +97,41 @@ def test_gate_refuses_to_start_a_tool_without_a_firewall(capsys):
     assert "the tool was not started" in capsys.readouterr().err
 
 
+def test_without_an_ipv6_firewall_the_gate_starts_only_when_the_container_has_no_ipv6(monkeypatch):
+    class Done:
+        def __init__(self, code=0, out=""):
+            self.returncode, self.stdout, self.stderr = code, out, "ip6tables: not found"
+    state = {"routes": "", "addresses": "", "ip6tables": 1}
+
+    def run(cmd):
+        if cmd[0] == "ip6tables":
+            return Done(state["ip6tables"])
+        if cmd[:3] == ["iptables", "-S", "OUTPUT"]:
+            return Done(0, "-P OUTPUT DROP")
+        if cmd[:4] == ["ip", "-6", "route", "show"]:
+            return Done(0, state["routes"])
+        if cmd[:3] == ["ip", "-6", "-o"]:
+            return Done(0, state["addresses"])
+        if cmd[:5] == ["ip", "-4", "route", "show", "default"]:
+            return Done(0, "default dev lo scope link")
+        return Done(0)
+    monkeypatch.setattr(gate_script, "_run", run)
+    monkeypatch.setattr(gate_script, "route_commands", lambda allows, routes: [])
+    v4 = [gate_script.parse_allow("203.0.113.10/tcp/443")]
+    assert gate_script.lock_down(v4, 0) is None                          # IPv6 is off: nothing to filter
+    state["routes"] = "fe80::/64 dev eth0 proto kernel metric 256 pref medium"
+    assert "the container has IPv6" in gate_script.lock_down(v4, 0)      # a route out: refuse to start the tool
+    state.update(routes="", addresses="2: eth0    inet6 fd00::2/64 scope global")
+    assert "the container has IPv6" in gate_script.lock_down(v4, 0)
+    state.update(addresses="1: lo    inet6 ::1/128 scope host", routes="::1 dev lo proto kernel metric 256")
+    assert gate_script.lock_down(v4, 0) is None                          # loopback only
+    v6 = [gate_script.parse_allow("[2001:db8::10]/tcp/443")]
+    assert "cannot install the firewall" in gate_script.lock_down(v6, 0)  # an IPv6 target needs the IPv6 firewall
+    state["ip6tables"] = 0
+    assert gate_script.lock_down(v6, 0) is None
+    assert gate_script.ipv6_open("", "") is False and gate_script.ipv6_open("default via fe80::1 dev eth0", "")
+
+
 def test_docker_arguments_pin_names_and_drop_privileges(tmp_path):
     eg = netgate.plan([netgate.Target("app.example.test", "203.0.113.10")], [443], rate=5)
     cfg = {**runner.DEFAULTS, "image": "airt-runner:1"}
@@ -111,6 +146,9 @@ def test_docker_arguments_pin_names_and_drop_privileges(tmp_path):
     assert tail[1:7] == ["python", netgate.GATE_SCRIPT, "--uid", "1000", "--gid", "1000"]
     assert tail[-4:] == ["--", "nmap", "-sT", "203.0.113.10"]
     assert "--allow" in tail and "203.0.113.10/tcp/443" in tail
+    assert "--sysctl net.ipv6.conf.all.disable_ipv6=1" in text         # no IPv6 target: no IPv6 in the container
+    six = netgate.plan([netgate.Target(None, "2001:db8::10")], [443])
+    assert "disable_ipv6" not in " ".join(netgate.docker_args(cfg, "RUN-1", "airt-gated-y", tmp_path, six, ["nmap"]))
 
 
 def test_names_are_resolved_once_and_pinned(workspace, monkeypatch):
@@ -154,7 +192,8 @@ def test_network_tools_never_run_on_the_host(workspace, monkeypatch):
 
 
 @pytest.mark.lab
-@pytest.mark.skipif(os.environ.get("AIRT_LIVE_DOCKER") != "1", reason="needs Docker and the runner image")
+@pytest.mark.skipif(os.environ.get("AIRT_LIVE_DOCKER") != "1", reason="set AIRT_LIVE_DOCKER=1 to run it; it needs Docker and the runner image "
+                           "(python -m airt.runner build). CI runs it on every push")
 def test_a_packet_to_an_out_of_scope_address_never_leaves(workspace, monkeypatch):
     """Inside the gated container, with one address and port allowed, a connection to any other address fails and
     the firewall counts the dropped packet. The tool cannot lift the rules: it runs without NET_ADMIN."""

@@ -51,11 +51,21 @@ untested.
 
 - An exclusion wins over an inclusion.
 - A range holds at most 65,536 addresses per entry, and a scan takes at most 256 addresses per call.
-- Loopback, link-local, multicast and cloud metadata addresses are refused unless the manifest lists the
-  address. A host name that resolves to one is refused the same way.
-- An address that belongs to a CDN or shared hosting provider is not port-scanned unless it is in
-  `shared_addresses`. Web requests to the approved host name stay allowed. The providers are listed in
-  `airt/catalog/third-party.yaml`; `python scripts/refresh_third_party.py` refreshes the published ranges.
+- Loopback, link-local, multicast, cloud metadata, private (10/8, 172.16/12, 192.168/16, carrier NAT, unique
+  local IPv6) and reserved addresses are refused unless the manifest lists the address or its range. A host name
+  that resolves to one is refused the same way, so a target's DNS cannot point AIRT at your own network. To test
+  an internal host, list its address in `network.addresses`.
+- An IPv4 address written as IPv6 (`::ffff:203.0.113.5`) is treated as that IPv4 address in every rule.
+- An address that belongs to a CDN, a cloud load balancer or shared hosting is not port-scanned unless it is in
+  `shared_addresses`. Web requests to the approved host name stay allowed.
+- An address in a public cloud (AWS, Google) can be the client's own machine or a shared front end. When only a
+  host name led there, it is not port-scanned; list the address in `network.addresses` and it is.
+- The providers are in `airt/catalog/third-party.yaml`: about 4,900 ranges from the lists that Cloudflare, Fastly,
+  Amazon, Google, Azure Front Door and Imperva publish, curated ranges for providers that publish none (Akamai,
+  Sucuri, Vercel, Shopify), and the names every provider's hosts carry. AIRT also looks up the reverse name of
+  each public address a host name resolves to and matches it against those names.
+  `python scripts/refresh_third_party.py` refetches the lists and asks the address registries who each curated
+  range is registered to. CI fails when the catalog's `snapshot` date is more than 30 days old.
 - A host name is resolved once and pinned. Later DNS changes do not move the target. A name this workstation's
   own DNS does not know (an internal zone, a lab) is asked from `network.resolver`, through the gated container;
   that needs the `dns` power.

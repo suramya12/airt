@@ -38,7 +38,6 @@ ALLOW = [
 DENY = [
     "config.yaml", "*.db", "*.db-*", "*.log", "*.pem", "*.key", "*.crt", ".venv/*", "*/__pycache__/*",
     "demo/.cert/*", "*/profiles/*", "*/evidence/*", "*trust-key*", "*authorization-record*", ".pytest_tmp/*",
-    "lab/results/*",
 ]
 # Paths that must never appear inside shipped text (developer machine specifics).
 LEAK_PATTERNS = [re.compile(r"[A-Za-z]:\\Users\\(?!<)", re.I), re.compile(r"Z:\\work", re.I),

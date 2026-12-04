@@ -1,16 +1,33 @@
-"""Reproduce the lab numbers in docs/BENCHMARK.md with one command (needs Docker):
+"""Reproduce the lab numbers in docs/BENCHMARK.md (needs Docker).
+
+The scripted run, one command:
 
     python lab/bench.py            build and start the lab, prove every planted weakness is present, run AIRT
                                    against the infrastructure targets, score the run, write lab/results/
+    python lab/bench.py --keep     the same, and leave the lab running afterwards
     python lab/bench.py --down     stop the lab and remove its containers and network
+
+A lab that was already running when the script started is left running, with or without --keep.
 
 The run is the scripted one (tests/test_lab_live.py): AIRT's operations in the order a model would call them, with
 no model, so the result is the same on every machine except for the time. It happens in a container inside the
 lab network, because the lab publishes no port.
+
+A model run, with a person at the desk for the approval popup:
+
+    python lab/bench.py --model-up DIR                    start the lab and AIRT for a model, write the folder DIR
+    (open DIR in Claude Code with the model to measure, and give it PROMPT.md; approve the popup when asked)
+    python lab/bench.py --model-score NAME --n 1          score the last run as run 1 of model NAME
+    python lab/bench.py --model-summary                   the spread over the scored runs of each model
+
+AIRT runs in a container inside the lab network here too. Claude Code reaches it with `docker exec`, and the
+approval popup is AIRT's own window, shown on this desktop. DIR holds no file that names a planted issue.
 """
 import argparse
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import time
@@ -21,6 +38,13 @@ KIT = LAB.parent
 COMPOSE = ["docker", "compose", "-f", str(LAB / "docker-compose.yml")]
 SHARED = "/var/airt-lab"                      # a folder on the Docker host, see docker-compose.yml
 RESULTS = ("scripted-infra.json", "scripted-infra-findings.json")
+MODEL = "airt-lab-model"                      # container_name of the airt-model service
+MODEL_DATA = f"{SHARED}/model-data"           # its AIRT_DATA_ROOT
+MARKER = ".airt-model-kit"
+AIRT = f"docker exec -i {MODEL} python -m airt"
+LAUNCHERS = {"airt.ps1": f"{AIRT} @args\nexit $LASTEXITCODE\n",
+             "airt.cmd": f"@{AIRT} %*\n",
+             "airt.sh": f'#!/bin/sh\nexec {AIRT} "$@"\n'}
 
 
 def run(cmd, check=True, capture=False, env=None):
@@ -39,6 +63,12 @@ def commit() -> str:
         return "unknown"
     dirty = subprocess.run(["git", "status", "--porcelain"], cwd=KIT, text=True, capture_output=True).stdout.strip()
     return head.stdout.strip() + ("-dirty" if dirty else "")
+
+
+def lab_running() -> bool:
+    """True when lab containers are up already. A lab somebody else started is never torn down by a run."""
+    done = run(COMPOSE + ["--profile", "tools", "--profile", "model", "ps", "-q"], check=False, capture=True)
+    return done.returncode == 0 and bool((done.stdout or "").strip())
 
 
 def runner_image():
@@ -62,15 +92,176 @@ def fetch(name: str) -> str:
     return out.stdout
 
 
+# ----------------------------------------------------------------------------- model runs
+def display_env(platform: str = sys.platform, env=None) -> dict:
+    """Where the model container finds this desktop, for the approval popup. Docker Desktop on Windows shows a
+    Linux window through WSLg; on Linux it is the X socket of the desktop session (the session may need
+    `xhost +local:`). Nothing here was tried on macOS."""
+    env = os.environ if env is None else env
+    if platform == "win32":
+        return {"AIRT_LAB_DISPLAY_SOCKET": "/run/desktop/mnt/host/wslg/.X11-unix", "AIRT_LAB_DISPLAY": ":0"}
+    return {"AIRT_LAB_DISPLAY_SOCKET": "/tmp/.X11-unix", "AIRT_LAB_DISPLAY": env.get("DISPLAY") or ":0"}
+
+
+def kit_settings() -> dict:
+    """The kit's Claude Code settings, with the two hooks pointed at AIRT in the model container."""
+    settings = json.loads((KIT / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    for groups in (settings.get("hooks") or {}).values():
+        for group in groups:
+            for hook in group.get("hooks") or []:
+                m = re.search(r"\b(hook-stop|hook-guard)\b(.*)$", str(hook.get("command") or ""))
+                if m:
+                    hook["command"] = f"{AIRT} {m.group(1)}{m.group(2)}"
+    return settings
+
+
+def write_kit(folder: Path, stamp: str) -> Path:
+    """The folder the analyst opens in Claude Code for a model run: AIRT's rules and skills, the MCP server, the
+    guard hook and the launchers, each reaching AIRT in the model container. Nothing in it names a planted issue,
+    and it must not sit inside this repository, where the lab's sources and the ground truth are."""
+    folder = folder.resolve()
+    if folder == KIT or KIT in folder.parents:
+        raise SystemExit(f"{folder} is inside the AIRT repository, next to the ground truth; choose a folder "
+                         "outside it")
+    if folder.exists() and any(folder.iterdir()) and not (folder / MARKER).is_file():
+        raise SystemExit(f"{folder} is not empty and was not written by this command; choose another folder")
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / MARKER).write_text(json.dumps({"commit": stamp, "container": MODEL}) + "\n", encoding="utf-8")
+    for name in ("AGENTS.md", "CLAUDE.md"):
+        shutil.copyfile(KIT / name, folder / name)
+    shutil.copyfile(LAB / "model-prompt.md", folder / "PROMPT.md")
+    for name, text in LAUNCHERS.items():
+        (folder / name).write_text(text, encoding="utf-8", newline="\n")
+    (folder / ".mcp.json").write_text(json.dumps({"mcpServers": {"airt": {
+        "type": "stdio", "command": "docker", "args": AIRT.split()[1:] + ["mcp"]}}}, indent=2) + "\n", encoding="utf-8")
+    claude = folder / ".claude"
+    if (claude / "skills").exists():
+        shutil.rmtree(claude / "skills")
+    shutil.copytree(KIT / ".claude" / "skills", claude / "skills")
+    (claude / "settings.json").write_text(json.dumps(kit_settings(), indent=2) + "\n", encoding="utf-8")
+    return folder
+
+
+def model_up(folder: Path) -> int:
+    stamp = commit()
+    env = {**os.environ, "AIRT_LAB_COMMIT": stamp, **display_env()}
+    runner_image()
+    run(COMPOSE + ["up", "-d", "--build"], env=env)
+    verify()
+    run(COMPOSE + ["--profile", "model", "up", "-d", "--build", "airt-model"], env=env)
+    popup = run(["docker", "exec", "-i", MODEL, "python", "-c",
+                 "from airt.trust.provider import get_platform_provider as g; print(g().name)"],
+                check=False, capture=True).stdout.strip()
+    folder = write_kit(folder, stamp)
+    print(f"\ncommit {stamp}. The lab and AIRT for the model are up; the folder for Claude Code is {folder}")
+    if popup != "popup":
+        print("AIRT in the container cannot open a window on this desktop, so nothing can be approved. On Linux, "
+              "allow local windows (xhost +local:) and run this again.")
+        return 1
+    print("Open that folder in Claude Code with the model to measure and give it PROMPT.md.\n"
+          "When it asks for approval, run the command it names in that folder; the popup opens on this desktop.\n"
+          "Afterwards: python lab/bench.py --model-score <model name> --n <1, 2, 3>")
+    return 0
+
+
+QUERY = """
+import json, sqlite3, sys
+c = sqlite3.connect("file:%s/airt.db?mode=ro", uri=True)
+run = sys.argv[1] if len(sys.argv) > 1 else None
+row = c.execute("SELECT run_id, status, created_at, requests_used FROM runs " +
+                ("WHERE run_id=?" if run else "ORDER BY created_at DESC LIMIT 1"), (run,) if run else ()).fetchone()
+if not row:
+    sys.exit("no such run")
+last = c.execute("SELECT max(ts_utc) FROM events WHERE run_id=?", (row[0],)).fetchone()[0]
+kinds = dict(c.execute("SELECT type, count(*) FROM events WHERE run_id=? GROUP BY type", (row[0],)))
+print(json.dumps({"run_id": row[0], "status": row[1], "started": row[2], "ended": last, "requests": row[3],
+                  "events": kinds}))
+""" % MODEL_DATA
+
+
+def _seconds(started: str, ended: str) -> int | None:
+    try:
+        a, b = (time.mktime(time.strptime(t[:19], "%Y-%m-%dT%H:%M:%S")) for t in (started, ended))
+        return int(b - a)
+    except (TypeError, ValueError):
+        return None
+
+
+def slug(model: str) -> str:
+    return re.sub(r"[^a-z0-9.]+", "-", model.lower()).strip("-")
+
+
+def model_score(model: str, n: int, run_id: str | None, target: str = "infra") -> int:
+    """Score one model run: AIRT builds the report of the run, lab/score.py compares it with the ground truth."""
+    inside = ["docker", "exec", "-i", MODEL]
+    info = json.loads(run(inside + ["python", "-c", QUERY] + ([run_id] if run_id else []), capture=True).stdout)
+    built = json.loads(run(inside + ["python", "-m", "airt", "build_report", "--run-id", info["run_id"],
+                                     "--formats", "json"], capture=True).stdout)
+    report = json.loads(run(inside + ["cat", built["files"]["json"]], capture=True).stdout)
+    sys.path.insert(0, str(LAB))
+    import score
+    events = info["events"]
+    result = score.score(report, score.load_truth(), target, model=model, commit=commit(),
+                         seconds=_seconds(info["started"], info["ended"]))
+    result.update({"run": n, "run_id": info["run_id"], "run_status": info["status"], "requests": info["requests"],
+                   "refused_by_scope": events.get("scope.blocked", 0), "refused_by_guard": events.get("guard.blocked", 0)})
+    out = LAB / "results"
+    out.mkdir(exist_ok=True)
+    name = f"model-{target}-{slug(model)}-{n}"
+    (out / f"{name}.json").write_text(json.dumps(result, indent=1) + "\n", encoding="utf-8", newline="\n")
+    (out / f"{name}-findings.json").write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8", newline="\n")
+    print("\n" + score.table(result))
+    print(f"\nrun {info['run_id']} ({info['status']}); result in {out / (name + '.json')}")
+    return 0
+
+
+def model_summary(folder: Path = LAB / "results") -> int:
+    """The spread over the scored runs of each model and target."""
+    sys.path.insert(0, str(LAB))
+    import score
+    groups: dict[tuple[str, str], list[dict]] = {}
+    for p in sorted(folder.glob("model-*-[0-9]*.json")):
+        if p.name.endswith("-findings.json"):
+            continue
+        r = json.loads(p.read_text(encoding="utf-8"))
+        groups.setdefault((r["target"], r.get("model") or ""), []).append(r)
+    if not groups:
+        print("no scored model run in " + str(folder))
+        return 1
+    summary = []
+    for (target, model), results in sorted(groups.items()):
+        s = score.spread(results)
+        summary.append(s)
+        print(f"{model} on {target}: {s['runs']} runs, found {s['found']['min']} to {s['found']['max']} of "
+              f"{s['issues_total']} (median {s['found']['median']}), false positives "
+              f"{s['false_positives']['min']} to {s['false_positives']['max']}; every run: "
+              f"{len(s['found_every_run'])}, some runs: {len(s['found_some_runs'])}, never: {len(s['found_never'])}")
+    (folder / "model-summary.json").write_text(json.dumps(summary, indent=1) + "\n", encoding="utf-8", newline="\n")
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Run AIRT against the lab and score it.")
     ap.add_argument("--down", action="store_true", help="stop the lab and remove its containers and network")
     ap.add_argument("--keep", action="store_true", help="leave the lab running afterwards")
+    ap.add_argument("--model-up", metavar="DIR", help="start the lab and AIRT for a model run; write the folder to "
+                                                      "open in Claude Code")
+    ap.add_argument("--model-score", metavar="NAME", help="score a model run under this model name")
+    ap.add_argument("--n", type=int, default=1, help="with --model-score: the number of this run (1, 2, 3)")
+    ap.add_argument("--run-id", help="with --model-score: the run to score (default: the last one)")
+    ap.add_argument("--model-summary", action="store_true", help="the spread over the scored model runs")
     a = ap.parse_args(argv)
     if a.down:
-        run(COMPOSE + ["--profile", "tools", "down", "-v", "--remove-orphans"])
+        run(COMPOSE + ["--profile", "tools", "--profile", "model", "down", "-v", "--remove-orphans"])
         return 0
+    if a.model_up:
+        return model_up(Path(a.model_up))
+    if a.model_score:
+        return model_score(a.model_score, a.n, a.run_id)
+    if a.model_summary:
+        return model_summary()
     env = {**os.environ, "AIRT_LAB_COMMIT": commit()}
+    was_running = lab_running()
     runner_image()
     run(COMPOSE + ["up", "-d", "--build"], env=env)
     verify()
@@ -85,8 +276,11 @@ def main(argv=None) -> int:
     import score
     print("\n" + score.table(result))
     print(f"\ncommit {result.get('commit')}; results in {out}")
-    if not a.keep:
-        run(COMPOSE + ["--profile", "tools", "down", "-v", "--remove-orphans"])
+    if a.keep or was_running:
+        print("the lab is left running" + ("" if a.keep else " (it was up before this run)")
+              + "; stop it with: python lab/bench.py --down")
+    else:
+        run(COMPOSE + ["--profile", "tools", "--profile", "model", "down", "-v", "--remove-orphans"])
     return status
 
 

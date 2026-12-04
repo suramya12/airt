@@ -167,6 +167,36 @@ def test_the_release_workflow_builds_from_a_tag_with_one_command_and_attaches_th
     assert "python scripts/build_release.py --out release" in text
     assert "anchore/sbom-action@" in text and "cyclonedx-json" in text and "airt.runner build --with-tools" in text
     assert "gh release create" in text and "release/*" in text and "check_release.py --notes" in text
+    gate, build_step = text.index("check_release.py --ci check-runs.json"), text.index("build_release.py")
+    assert gate < build_step and "commits/$GITHUB_SHA/check-runs" in text       # no build from a commit CI did not pass
+    assert wf["permissions"] == {"contents": "write", "checks": "read"}
+
+
+def test_a_release_is_refused_unless_the_ci_gate_passed_on_the_commit(tmp_path, capsys):
+    def run(name="All checks", status="completed", conclusion="success", started="2031-01-01T10:00:00Z"):
+        return {"name": name, "status": status, "conclusion": conclusion, "started_at": started}
+    assert ck.ci_problems({"check_runs": [run(), run(name="Unit (ubuntu-latest, Python 3.11)")]}) == []
+    assert "has no 'All checks' run" in ck.ci_problems({"check_runs": [run(name="Lint")]})[0]
+    assert "has no 'All checks' run" in ck.ci_problems({})[0]
+    assert "still in_progress" in ck.ci_problems({"check_runs": [run(status="in_progress", conclusion=None)]})[0]
+    assert "ended with failure" in ck.ci_problems({"check_runs": [run(conclusion="failure")]})[0]
+    rerun = [run(conclusion="failure"), run(started="2031-01-01T11:00:00Z")]
+    assert ck.ci_problems({"check_runs": rerun}) == []                        # the newest run is the one that counts
+    assert ck.ci_problems({"check_runs": [run(), run(conclusion="failure", started="2031-01-02T00:00:00Z")]})
+    f = tmp_path / "check-runs.json"
+    f.write_text(json.dumps({"check_runs": [run(conclusion="cancelled")]}), encoding="utf-8")
+    assert ck.main(["--ci", str(f)]) == 1 and "ended with cancelled" in capsys.readouterr().out
+    f.write_text(json.dumps({"check_runs": [run()]}), encoding="utf-8")
+    assert ck.main(["--ci", str(f)]) == 0
+
+
+def test_the_lab_workflow_runs_nightly_by_hand_and_when_the_lab_or_recon_code_changes():
+    wf = workflow("lab.yml")
+    trigger = wf.get("on") or wf.get(True)
+    assert "schedule" in trigger and "workflow_dispatch" in trigger
+    assert trigger["push"]["branches"] == ["main"] and "lab/**" in trigger["push"]["paths"]
+    ci = steps_text(workflow("ci.yml"))
+    assert "airt.runner build" in ci and "-m lab -rs tests/test_netgate_firewall.py" in ci   # the firewall, every push
 
 
 def test_release_notes_are_the_newest_changelog_entry():
@@ -174,3 +204,31 @@ def test_release_notes_are_the_newest_changelog_entry():
     assert notes.strip() and not notes.startswith("## ") and "\n## " not in notes
     first = (KIT / "CHANGELOG.md").read_text(encoding="utf-8").split("\n## ")[1]
     assert first.startswith(__version__) and notes.strip() in first
+
+
+def test_the_documents_name_only_what_the_repository_holds(tmp_path, monkeypatch):
+    docs = load("check_docs")
+    assert docs.path_problems() == [] and docs.benchmark_problems() == []
+    assert "scripts/check_docs.py" in steps_text(workflow("ci.yml"))
+    text = ("Covered by tests/test_release.py, `scripts/gen_docs.py --check` and tests/test_p12a_*.py; see "
+            "lab/results/model-infra-x-1.json, tests/test_<name>.py and https://example.test/docs/x.md.")
+    assert docs.named_paths(text) == ["tests/test_release.py", "scripts/gen_docs.py", "tests/test_p12a_*.py",
+                                      "lab/results/model-infra-x-1.json"]
+    kit = tmp_path / "kit"
+    (kit / "docs").mkdir(parents=True)
+    (kit / "lab" / "results").mkdir(parents=True)
+    (kit / "tests").mkdir()
+    (kit / "tests" / "test_real.py").write_text("", encoding="utf-8")
+    (kit / "README.md").write_text("See tests/test_real.py, tests/test_gone.py and tests/test_p9_*.py.", encoding="utf-8")
+    result = {"commit": "abc1234-dirty", "issues_total": 13, "found": [1] * 12, "missed": [1], "false_positives": []}
+    (kit / "lab" / "results" / "scripted-infra.json").write_text(json.dumps(result), encoding="utf-8")
+    (kit / "docs" / "BENCHMARK.md").write_text(
+        "| Infrastructure (5 targets) | 13 | 13 | 0 | 0 |\nRan on commit `0000000`.\n", encoding="utf-8")
+    monkeypatch.setattr(docs, "KIT", kit)
+    found = docs.path_problems()
+    assert len(found) == 2 and "tests/test_gone.py" in found[0] and "tests/test_p9_*.py" in found[1]
+    found = docs.benchmark_problems()
+    assert any("does not name lab/results/scripted-infra.json" in line for line in found)
+    assert any("['13', '12', '1', '0']" in line for line in found)             # the doc claims 13 found, the file 12
+    subprocess_free = docs.commit_problems()                                   # tmp_path is no git repository
+    assert subprocess_free == [] or all("cites" in line for line in subprocess_free)

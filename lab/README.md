@@ -15,7 +15,8 @@ python lab/bench.py
 
 It needs Docker. It builds and starts the lab, proves every planted weakness is present, runs AIRT against the
 infrastructure targets, scores the run, writes `lab/results/` and removes the lab again (`--keep` leaves it up,
-`--down` removes it). The published numbers are in [docs/BENCHMARK.md](../docs/BENCHMARK.md).
+`--down` removes it). A lab that was already running when the script started is left running. The result files
+in `lab/results/` are committed: they are what the published numbers point at. The published numbers are in [docs/BENCHMARK.md](../docs/BENCHMARK.md).
 
 ## What is in it
 
@@ -40,7 +41,8 @@ Network `10.77.0.0/24`. The targets sit in `10.77.0.0/27`; the tool containers a
 | `ground-truth.yaml` | Every planted issue: target, class, severity, place. The matching rules are at the top |
 | `verify.py`, `verify-probes.yaml` | One presence check per planted issue. The lab is not used for a score until all pass |
 | `score.py` | Compares a run's `findings.json` with the ground truth |
-| `bench.py` | The one command |
+| `bench.py` | The one command, and the commands of a model run (`--model-up`, `--model-score`, `--model-summary`) |
+| `model-prompt.md` | The task a model is given |
 | `projects/lab/` | Engagement manifests (`lab-infra`, `lab-shop`, `lab-notes`, `lab-portal`), credential refs, sign-in journey |
 | `seed.json` | The two synthetic users of the web applications |
 | `results/` | Output of `bench.py` |
@@ -57,6 +59,18 @@ docker compose -f lab/docker-compose.yml --profile tools down -v
 `airt` is AIRT in a container inside the lab network. It starts AIRT's gated tool containers through the Docker
 socket, so it has the same power over this Docker host as you do. `/var/airt-lab` is a folder on the Docker host
 that both see under the same path; run data and results land there.
+
+## A model run
+
+```
+python lab/bench.py --model-up <folder outside this repository>
+```
+
+starts the lab and a second AIRT container (`airt-lab-model`), and writes a folder for Claude Code. AIRT stays
+inside the lab network; Claude Code reaches it with `docker exec`. The approval popup is AIRT's own window,
+opened by the container on your desktop through the display socket, so a person has to be there to click it.
+The model's image and folder hold no file that names a planted issue. The steps and the scoring commands are in
+[docs/BENCHMARK.md](../docs/BENCHMARK.md), Reproduce.
 
 ## Scoring a run of your own
 

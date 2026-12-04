@@ -80,15 +80,22 @@ Not run yet.
 | A small model, the same | Not run |
 | A public benchmark suite that others report on | Not run |
 
-What is ready: the targets, the ground truth, the manifests for all four targets (`lab/projects/lab/`), the
-scorer, and `score.py --spread` for repeated runs. What is open:
+The way to run one is built and checked up to the point where the model starts (`python lab/bench.py --model-up`,
+see Reproduce). How it works:
 
-- **Approval.** A model-driven run needs the analyst's approval popup. The lab has to be reached from inside its
-  network (Docker Desktop does not route from the host to container addresses), and a container has no
-  desktop. How a lab run gets its approval is a decision for the maintainer; AIRT ships no way to approve
-  without a person.
-- **Keys and cost.** Model runs need provider keys and are paid.
-- **The browser.** The lab's AIRT container has no Chromium yet, which the web-application runs need.
+- **Where AIRT runs.** In a container inside the lab network, as in the scripted run: three recon operations
+  connect straight from AIRT to the target, and Docker Desktop does not route from the desktop into the lab.
+- **Where the model runs.** In Claude Code on the analyst's desktop, in a folder that `--model-up` writes. The
+  folder reaches AIRT with `docker exec`: the MCP server, the guard hook and the launchers.
+- **Approval.** AIRT's own popup, opened by the container on the analyst's desktop through the display socket
+  (WSLg on Windows, the X socket on Linux). A person clicks it, once per run and once per scope amendment.
+  There is no other way to approve. Checked on Windows 11 with Docker Desktop; not tried on Linux or macOS.
+- **What the model cannot read.** The model's image and its folder hold no lab sources, no ground truth, no
+  tests, no benchmark notes, and the manifests have their comments removed. The folder must sit outside this
+  repository. After a run, the session's tool calls are checked for reads outside the folder; a run that read
+  the repository does not count.
+- **Models.** Ones anyone can use: Claude Opus 5.5 as the strong model and Claude Haiku 5.5 as the small one,
+  three runs each, on the infrastructure target first.
 
 Until these numbers exist, treat the web-application classes as unmeasured on this lab.
 
@@ -101,9 +108,29 @@ python lab/bench.py
 Needs Docker and the kit's Python environment. It builds the runner image if this machine has none, starts the
 lab, runs `lab/verify.py`, runs the scripted run inside the lab network, scores it and writes
 `lab/results/scripted-infra.json` (the score) and `lab/results/scripted-infra-findings.json` (the report it was
-scored from). It exits non-zero on a miss or a false positive. The nightly `Lab` workflow runs the same command.
+scored from). It exits non-zero on a miss or a false positive. The `Lab` workflow runs the same command. The lab
+is removed afterwards unless you pass `--keep` or it was already running when the script started.
 
-To score a run of your own, with or without a model:
+Both result files are committed. `python scripts/check_docs.py`, a CI step, fails when a number in the tables
+above differs from the result file or when a commit this page cites is not in the repository.
+
+A model run needs a person at the desk for the approval popup:
+
+```
+python lab/bench.py --model-up <folder outside this repository>
+```
+
+It starts the lab and AIRT for the model, and writes the folder. Open the folder in Claude Code with the model
+to measure and give it `PROMPT.md`. When it asks for approval, run the command it names in that folder
+(`.\airt.ps1 authorize_active --run-id <RUN>`); the popup opens on your desktop. When the run is over:
+
+```
+python lab/bench.py --model-score "<model name>" --n 1      # the last run, scored as run 1 of that model
+python lab/bench.py --model-summary                         # the spread over the scored runs of each model
+python lab/bench.py --down
+```
+
+To score a report by hand, with or without a model:
 
 ```
 python lab/score.py --report <report folder>/findings.json --target infra --model <name> --seconds <n> --tokens <n> --cost <usd>

@@ -4,6 +4,8 @@ the runner image and the workflow actions are pinned, and the lockfile is comple
 Usage: python scripts/check_release.py              exit 1 and one line per problem
        python scripts/check_release.py --tag v2.1.0 also require that the tag is v<version>
        python scripts/check_release.py --notes      print the first CHANGELOG.md entry (the release notes)
+       python scripts/check_release.py --ci FILE    FILE is GitHub's list of check runs for the tagged commit:
+                                                    fail unless the CI gate ("All checks") passed on it
 
 The version bump rule (CONTRIBUTING.md): major for a change that breaks a manifest, an operation's arguments or a
 report field; minor for new operations, classes or manifest keys; patch for fixes. One version, four places:
@@ -98,10 +100,34 @@ def notes() -> str:
     return parts[1].split("\n", 1)[1].strip() + "\n" if len(parts) > 1 else ""
 
 
+CI_GATE = "All checks"
+
+
+def ci_problems(check_runs: dict) -> list[str]:
+    """A release is built only from a commit whose newest run of the CI gate passed."""
+    runs = [r for r in (check_runs.get("check_runs") or []) if r.get("name") == CI_GATE]
+    if not runs:
+        return [f"CI: this commit has no '{CI_GATE}' run. Push it to main, let CI finish, then tag"]
+    newest = max(runs, key=lambda r: str(r.get("started_at") or ""))
+    if newest.get("status") != "completed":
+        return [f"CI: '{CI_GATE}' is still {newest.get('status')} on this commit. Tag again when it has passed"]
+    if newest.get("conclusion") != "success":
+        return [f"CI: '{CI_GATE}' ended with {newest.get('conclusion')} on this commit. No release from a red commit"]
+    return []
+
+
 def main(argv: list[str]) -> int:
     if "--notes" in argv:
         sys.stdout.write(notes())
         return 0
+    if "--ci" in argv[:-1]:
+        import json
+        found = ci_problems(json.loads(Path(argv[argv.index("--ci") + 1]).read_text(encoding="utf-8")))
+        for line in found:
+            print(line)
+        if not found:
+            print(f"CI passed on this commit ('{CI_GATE}')")
+        return 1 if found else 0
     tag = argv[argv.index("--tag") + 1] if "--tag" in argv[:-1] else None
     found = problems(tag)
     for line in found:

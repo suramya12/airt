@@ -125,11 +125,32 @@ def _fail(message):
     return FAIL
 
 
+def ipv6_open(routes, addresses):
+    """True when the container can send IPv6: a route that does not lead to loopback, or an address besides ::1.
+    `routes` is `ip -6 route show`, `addresses` is `ip -6 -o addr show`. With IPv6 switched off both are empty."""
+    for line in routes.splitlines():
+        if line.strip() and not re.search(r"\bdev lo\b", line):
+            return True
+    for line in addresses.splitlines():
+        m = re.search(r"\binet6 (\S+)", line)
+        if m and m.group(1).split("/")[0] != "::1":
+            return True
+    return False
+
+
 def lock_down(allows, rate):
+    wants6 = any(g[0].version == 6 for g, *_ in allows)
+    unfiltered6 = False
     for cmd in firewall_commands(allows, rate):
         p = _run(cmd)
-        if p.returncode != 0 and not (cmd[0] == "ip6tables" and not any(g[0].version == 6 for g, *_ in allows)):
+        if p.returncode != 0 and cmd[0] == "ip6tables" and not wants6:
+            unfiltered6 = True                       # tolerated only when the container has no IPv6 at all (below)
+        elif p.returncode != 0:
             return f"cannot install the firewall ({' '.join(cmd[:4])}: {(p.stderr or '').strip()[:160]})"
+    if unfiltered6:
+        routes, addresses = _run(["ip", "-6", "route", "show"]), _run(["ip", "-6", "-o", "addr", "show"])
+        if routes.returncode != 0 or addresses.returncode != 0 or ipv6_open(routes.stdout, addresses.stdout):
+            return "the IPv6 firewall cannot be installed and the container has IPv6 (an address or a route)"
     check = _run(["iptables", "-S", "OUTPUT"])
     if check.returncode != 0 or "-P OUTPUT DROP" not in check.stdout:
         return "the firewall did not take effect"

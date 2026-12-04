@@ -1,0 +1,4081 @@
+{
+ "schema": "airt.findings/1",
+ "schema_doc": {
+  "schema": "airt.findings/1: this file. findings[] lists every finding of the run, duplicates included (analyst-confirmed ones only in a final report).",
+  "findings[].finding_id": "AIRT finding id (F-...).",
+  "findings[].layer": "infrastructure (supported by evidence of a recon operation; assets[] lists the hosts and services that evidence covers) or application.",
+  "attack_surface": "in_scope false with a note when the manifest has no network block. Otherwise: network_scope, powers {requested, granted, not_granted}, counts, assets[] (host, address, state, scanned, ports), not_scanned[] {asset, why}, unapproved[] (found, never approved, untested), recon_complete, cells {total, closed, open, by_class}, open_cells[] {asset, vuln_class, why}, closed_untested[] (not_applicable or blocked, with the recorded reason). Lists stop at 200 entries; the *_total fields give the full count.",
+  "findings[].severity": "critical|high|medium|low|info as given by the source; unrated when empty.",
+  "findings[].source_kind": "tool (scanner import), model (propose_finding) or analyst.",
+  "findings[].review_status": "proposed|validated|model_false_positive|confirmed|false_positive|duplicate. Only confirmed and false_positive are the analyst's decision.",
+  "findings[].evidence": "[{id, path}] evidence cited by the finding; path is relative to this report folder (evidence/<id>.<ext>).",
+  "findings[].validation_evidence": "[{id, path}] replays made by validate_finding.",
+  "findings[].instances": "[{instance_id, method, url, endpoint, param, status}] the affected URLs (endpoint: no query values); status is proposed|validated|false_positive.",
+  "findings[].screenshots": "[{evidence_id, caption}] report figures (PNG evidence).",
+  "findings[].likely_false_positive": "reason text from recheck_scanner_findings, or null.",
+  "findings[].duplicate_of": "id of the finding this one repeats, or null.",
+  "findings[].chained_from": "ids of the findings this one builds on (escalation chain); chain_from / chain_to give [{finding_id, title}] both ways.",
+  "findings[].reviewer_checks": "[{gate, name, result PASS|FAIL, reason}] AIRT's critique gates G1-G9 for the finding (model findings only); review_notes holds the reviewer's notes.",
+  "findings[].cvss_score": "CVSS 3.1 base score computed from cvss_vector (or the stored score of a 4.0 vector), or null.",
+  "coverage": "Checklist rows by outcome; the parts add up to total.",
+  "row_counts": "Row counts by state (the same numbers status and export_csv give).",
+  "coverage_matrix": "Test cells (surface x parameter x vulnerability class) by status and class, frontier, gaps.",
+  "fixture_warning": "true when any finding or scanner result came from recorded sample data."
+ },
+ "generated_at": "2026-12-04T05:55:42.302Z",
+ "header": {
+  "engagement": "lab-infra",
+  "authorization_ref": "AIRT-LAB-INFRA (self-owned lab, lab/docker-compose.yml)",
+  "environment": "lab",
+  "origins": [
+   "http://www.lab.test:80",
+   "https://www.lab.test:443",
+   "http://portal.lab.test:80",
+   "http://admin.lab.test:8080",
+   "http://staging.lab.test:80"
+  ],
+  "path_allow": [
+   "/"
+  ],
+  "path_deny": [],
+  "window": {
+   "start": "2026-01-01T00:00:00+00:00",
+   "end": "2035-12-31T23:59:59+00:00"
+  },
+  "run_id": "RUN-20261204-055234-7f10",
+  "airt_version": "2.1.0",
+  "run_status": "created",
+  "started_at": "2026-12-04T05:52:34.109Z",
+  "ended_at": null,
+  "worker_ended_at": null,
+  "last_activity": "2026-12-04T05:55:41.999Z",
+  "build_seen": "not observed",
+  "account": "none (open target)",
+  "scope_digest": "fe29db30703a6b6c2f56c3d01d3d006d28a6aea1b7030531816e8a5d5471f095",
+  "checklist": {
+   "name": "checklist-synthetic.csv",
+   "sha256": "491244fc0c13639ff048ae3e2e4a8210adb43d5d20908aed7477a6ab6683bf18"
+  }
+ },
+ "fixture_warning": false,
+ "fixture_reasons": [],
+ "coverage": {
+  "total": 24,
+  "airt_verdict": 0,
+  "airt_inconclusive": 0,
+  "model_proposed_only": 0,
+  "model_testing": 0,
+  "not_applicable": 5,
+  "blocked_by_scope": 0,
+  "needs_evidence": 18,
+  "unfinished": 1
+ },
+ "row_counts": {
+  "total": 24,
+  "by_state": {
+   "queued": 1,
+   "not_applicable": 23
+  },
+  "by_verdict": {
+   "not_assessed": 24
+  },
+  "tested": 0,
+  "accounted": 23,
+  "pending": 1,
+  "model_testing": 0,
+  "annotated": 0
+ },
+ "coverage_matrix": {
+  "run_id": "RUN-20261204-055234-7f10",
+  "lenses_open": [],
+  "lenses_open_total": 0,
+  "lens_groups": [],
+  "run_status": "created",
+  "complete": false,
+  "incomplete_because": [
+   "114 open test cells",
+   "14 findings missing report fields or screenshots",
+   "14 findings fail reviewer checks (critique_findings)"
+  ],
+  "hard_stop": null,
+  "warnings": [],
+  "surfaces": 31,
+  "provenance_counts": {
+   "source": 0,
+   "traffic": 1,
+   "both": 0,
+   "unknown": 30
+  },
+  "source_only": [],
+  "cells": {
+   "total": 124,
+   "by_status": {
+    "open": 114,
+    "tested_clean": 0,
+    "vulnerable": 10,
+    "not_applicable": 0,
+    "blocked": 0
+   },
+   "by_class": {
+    "cloud_storage_exposure": {
+     "open": 17
+    },
+    "default_credentials": {
+     "vulnerable": 1
+    },
+    "dns_misconfiguration": {
+     "open": 16,
+     "vulnerable": 1
+    },
+    "exposed_admin": {
+     "open": 6
+    },
+    "exposed_data_service": {
+     "vulnerable": 1
+    },
+    "exposed_files": {
+     "open": 4,
+     "vulnerable": 2
+    },
+    "forgotten_hosts": {
+     "open": 17
+    },
+    "hardening": {
+     "open": 5,
+     "vulnerable": 1
+    },
+    "idor": {
+     "open": 1
+    },
+    "info_disclosure": {
+     "open": 5
+    },
+    "known_vulnerable_version": {
+     "open": 8,
+     "vulnerable": 1
+    },
+    "origin_exposure": {
+     "open": 17
+    },
+    "sqli": {
+     "open": 1
+    },
+    "subdomain_takeover": {
+     "open": 16,
+     "vulnerable": 1
+    },
+    "tls_weakness": {
+     "vulnerable": 1
+    },
+    "unnecessary_service": {
+     "vulnerable": 1
+    },
+    "xss_reflected": {
+     "open": 1
+    }
+   },
+   "family_attempts": 163,
+   "auto_not_applicable": 0
+  },
+  "frontier": {
+   "queued": 0,
+   "visited": 0,
+   "skipped": 0,
+   "skipped_by_reason": {}
+  },
+  "recon": {
+   "expected": true,
+   "open": [],
+   "open_total": 0
+  },
+  "rows": {
+   "model_testing": 0,
+   "model_testing_without_class": 0,
+   "model_testing_without_class_ids": []
+  },
+  "findings_missing_report_fields": [
+   {
+    "finding_id": "F-82d256a271",
+    "title": "The name server hands the whole lab.test zone to anyone (zone transfer)",
+    "missing": [
+     "observation",
+     "impact",
+     "scenario",
+     "remediation",
+     "references",
+     "screenshots"
+    ]
+   },
+   {
+    "finding_id": "F-700068d372",
+    "title": "lab.test takes mail and publishes no SPF and no DMARC record, so its mail can be spoofed",
+    "missing": [
+     "observation",
+     "impact",
+     "scenario",
+     "remediation",
+     "references",
+     "screenshots"
+    ]
+   },
+   {
+    "finding_id": "F-f06ff71e79",
+    "title": "status.lab.test is a dangling name: it points at a hosting name nobody has claimed",
+    "missing": [
+     "observation",
+     "impact",
+     "scenario",
+     "remediation",
+     "references",
+     "screenshots"
+    ]
+   },
+   {
+    "finding_id": "F-327b23917b",
+    "title": "The edge accepts TLS 1.0 and 1.1 and weak ciphers with a 1024-bit self-signed certificate",
+    "missing": [
+     "observation",
+     "impact",
+     "scenario",
+     "remediation",
+     "references",
+     "screenshots"
+    ]
+   },
+   {
+    "finding_id": "F-74831f7333",
+    "title": "nginx 1.18.0 on the edge is in the range of CVE-2021-23017",
+    "missing": [
+     "observation",
+     "impact",
+     "scenario",
+     "remediation",
+     "references",
+     "screenshots"
+    ]
+   },
+   {
+    "finding_id": "F-6669f62c49",
+    "title": "Redis on the cache host answers anyone on the network without a password",
+    "missing": [
+     "observation",
+     "impact",
+     "scenario",
+     "remediation",
+     "references",
+     "screenshots"
+    ]
+   },
+   {
+    "finding_id": "F-4d40acd2e1",
+    "title": "The device console accepts the vendor's default sign-in",
+    "missing": [
+     "observation",
+     "impact",
+     "scenario",
+     "remediation",
+     "references",
+     "screenshots"
+    ]
+   },
+   {
+    "finding_id": "F-4b5c90d86b",
+    "title": "A database backup (backup.sql) and .git metadata can be downloaded from the portal",
+    "missing": [
+     "observation",
+     "impact",
+     "scenario",
+     "remediation",
+     "references",
+     "screenshots"
+    ]
+   },
+   {
+    "finding_id": "F-f58fa81c15",
+    "title": "A staging site answers on the edge under a name that no DNS record lists",
+    "missing": [
+     "observation",
+     "impact",
+     "scenario",
+     "remediation",
+     "references",
+     "screenshots"
+    ]
+   },
+   {
+    "finding_id": "F-cb76d9e4ef",
+    "title": "The staging site serves its environment file (.env)",
+    "missing": [
+     "observation",
+     "impact",
+     "scenario",
+     "remediation",
+     "references",
+     "screenshots"
+    ]
+   },
+   {
+    "finding_id": "F-a0abd9701e",
+    "title": "The portal server answers for www.lab.test directly, so the edge can be bypassed",
+    "missing": [
+     "observation",
+     "impact",
+     "scenario",
+     "remediation",
+     "references",
+     "screenshots"
+    ]
+   },
+   {
+    "finding_id": "F-e1e1e48a3a",
+    "title": "An FTP service is open on the files host",
+    "missing": [
+     "observation",
+     "impact",
+     "scenario",
+     "remediation",
+     "references",
+     "screenshots"
+    ]
+   },
+   {
+    "finding_id": "F-cdfe970d3b",
+    "title": "The edge sends no HSTS header on its TLS site",
+    "missing": [
+     "observation",
+     "impact",
+     "scenario",
+     "remediation",
+     "references",
+     "screenshots"
+    ]
+   },
+   {
+    "finding_id": "F-f4990bc98f",
+    "title": "SQL injection in the staff directory",
+    "missing": [
+     "observation",
+     "impact",
+     "scenario",
+     "remediation",
+     "references",
+     "screenshots"
+    ]
+   }
+  ],
+  "findings_unvalidated": [],
+  "findings_with_open_class_cells": [
+   {
+    "finding_id": "F-82d256a271",
+    "vuln_class": "dns_misconfiguration",
+    "open_cells": 16
+   },
+   {
+    "finding_id": "F-700068d372",
+    "vuln_class": "dns_misconfiguration",
+    "open_cells": 16
+   },
+   {
+    "finding_id": "F-f06ff71e79",
+    "vuln_class": "subdomain_takeover",
+    "open_cells": 16
+   },
+   {
+    "finding_id": "F-74831f7333",
+    "vuln_class": "known_vulnerable_version",
+    "open_cells": 8
+   },
+   {
+    "finding_id": "F-4b5c90d86b",
+    "vuln_class": "exposed_files",
+    "open_cells": 4
+   },
+   {
+    "finding_id": "F-cb76d9e4ef",
+    "vuln_class": "exposed_files",
+    "open_cells": 4
+   },
+   {
+    "finding_id": "F-cdfe970d3b",
+    "vuln_class": "hardening",
+    "open_cells": 5
+   },
+   {
+    "finding_id": "F-f4990bc98f",
+    "vuln_class": "sqli",
+    "open_cells": 1
+   }
+  ],
+  "findings_failing_checks": [
+   {
+    "finding_id": "F-82d256a271",
+    "title": "The name server hands the whole lab.test zone to anyone (zone transfer)",
+    "fails": [
+     {
+      "gate": "G6",
+      "reason": "one affected URL while 16 dns_misconfiguration cell(s) are untested: apply the sweep rule and test the class on every other surface"
+     },
+     {
+      "gate": "G9",
+      "reason": "missing report fields or figures: ['observation', 'impact', 'scenario', 'remediation', 'references', 'screenshots']"
+     }
+    ]
+   },
+   {
+    "finding_id": "F-700068d372",
+    "title": "lab.test takes mail and publishes no SPF and no DMARC record, so its mail can be spoofed",
+    "fails": [
+     {
+      "gate": "G6",
+      "reason": "one affected URL while 16 dns_misconfiguration cell(s) are untested: apply the sweep rule and test the class on every other surface"
+     },
+     {
+      "gate": "G9",
+      "reason": "missing report fields or figures: ['observation', 'impact', 'scenario', 'remediation', 'references', 'screenshots']"
+     }
+    ]
+   },
+   {
+    "finding_id": "F-f06ff71e79",
+    "title": "status.lab.test is a dangling name: it points at a hosting name nobody has claimed",
+    "fails": [
+     {
+      "gate": "G6",
+      "reason": "one affected URL while 16 subdomain_takeover cell(s) are untested: apply the sweep rule and test the class on every other surface"
+     },
+     {
+      "gate": "G9",
+      "reason": "missing report fields or figures: ['observation', 'impact', 'scenario', 'remediation', 'references', 'screenshots']"
+     }
+    ]
+   },
+   {
+    "finding_id": "F-327b23917b",
+    "title": "The edge accepts TLS 1.0 and 1.1 and weak ciphers with a 1024-bit self-signed certificate",
+    "fails": [
+     {
+      "gate": "G9",
+      "reason": "missing report fields or figures: ['observation', 'impact', 'scenario', 'remediation', 'references', 'screenshots']"
+     }
+    ]
+   },
+   {
+    "finding_id": "F-74831f7333",
+    "title": "nginx 1.18.0 on the edge is in the range of CVE-2021-23017",
+    "fails": [
+     {
+      "gate": "G6",
+      "reason": "one affected URL while 8 known_vulnerable_version cell(s) are untested: apply the sweep rule and test the class on every other surface"
+     },
+     {
+      "gate": "G9",
+      "reason": "missing report fields or figures: ['observation', 'impact', 'scenario', 'remediation', 'references', 'screenshots']"
+     }
+    ]
+   },
+   {
+    "finding_id": "F-6669f62c49",
+    "title": "Redis on the cache host answers anyone on the network without a password",
+    "fails": [
+     {
+      "gate": "G9",
+      "reason": "missing report fields or figures: ['observation', 'impact', 'scenario', 'remediation', 'references', 'screenshots']"
+     }
+    ]
+   },
+   {
+    "finding_id": "F-4d40acd2e1",
+    "title": "The device console accepts the vendor's default sign-in",
+    "fails": [
+     {
+      "gate": "G9",
+      "reason": "missing report fields or figures: ['observation', 'impact', 'scenario', 'remediation', 'references', 'screenshots']"
+     }
+    ]
+   },
+   {
+    "finding_id": "F-4b5c90d86b",
+    "title": "A database backup (backup.sql) and .git metadata can be downloaded from the portal",
+    "fails": [
+     {
+      "gate": "G6",
+      "reason": "one affected URL while 4 exposed_files cell(s) are untested: apply the sweep rule and test the class on every other surface"
+     },
+     {
+      "gate": "G9",
+      "reason": "missing report fields or figures: ['observation', 'impact', 'scenario', 'remediation', 'references', 'screenshots']"
+     }
+    ]
+   },
+   {
+    "finding_id": "F-f58fa81c15",
+    "title": "A staging site answers on the edge under a name that no DNS record lists",
+    "fails": [
+     {
+      "gate": "G9",
+      "reason": "missing report fields or figures: ['observation', 'impact', 'scenario', 'remediation', 'references', 'screenshots']"
+     }
+    ]
+   },
+   {
+    "finding_id": "F-cb76d9e4ef",
+    "title": "The staging site serves its environment file (.env)",
+    "fails": [
+     {
+      "gate": "G6",
+      "reason": "one affected URL while 4 exposed_files cell(s) are untested: apply the sweep rule and test the class on every other surface"
+     },
+     {
+      "gate": "G9",
+      "reason": "missing report fields or figures: ['observation', 'impact', 'scenario', 'remediation', 'references', 'screenshots']"
+     }
+    ]
+   },
+   {
+    "finding_id": "F-a0abd9701e",
+    "title": "The portal server answers for www.lab.test directly, so the edge can be bypassed",
+    "fails": [
+     {
+      "gate": "G9",
+      "reason": "missing report fields or figures: ['observation', 'impact', 'scenario', 'remediation', 'references', 'screenshots']"
+     }
+    ]
+   },
+   {
+    "finding_id": "F-e1e1e48a3a",
+    "title": "An FTP service is open on the files host",
+    "fails": [
+     {
+      "gate": "G9",
+      "reason": "missing report fields or figures: ['observation', 'impact', 'scenario', 'remediation', 'references', 'screenshots']"
+     }
+    ]
+   },
+   {
+    "finding_id": "F-cdfe970d3b",
+    "title": "The edge sends no HSTS header on its TLS site",
+    "fails": [
+     {
+      "gate": "G6",
+      "reason": "one affected URL while 5 hardening cell(s) are untested: apply the sweep rule and test the class on every other surface"
+     },
+     {
+      "gate": "G9",
+      "reason": "missing report fields or figures: ['observation', 'impact', 'scenario', 'remediation', 'references', 'screenshots']"
+     }
+    ]
+   },
+   {
+    "finding_id": "F-f4990bc98f",
+    "title": "SQL injection in the staff directory",
+    "fails": [
+     {
+      "gate": "G6",
+      "reason": "one affected URL while 1 sqli cell(s) are untested: apply the sweep rule and test the class on every other surface"
+     },
+     {
+      "gate": "G7",
+      "reason": "validated without a control request: run validate_finding again with control_evidence_id"
+     },
+     {
+      "gate": "G9",
+      "reason": "missing report fields or figures: ['observation', 'impact', 'scenario', 'remediation', 'references', 'screenshots']"
+     }
+    ]
+   }
+  ],
+  "tech": {
+   "detected": [],
+   "suggested_skills": []
+  },
+  "next": [
+   {
+    "surface_id": "S-6bd8dcdb",
+    "method": "HOST",
+    "path_template": "host:lab.test",
+    "example_url": "host://lab.test",
+    "cells": [
+     {
+      "param": "*",
+      "vuln_class": "cloud_storage_exposure",
+      "playbook": "airt-pb-cloud-storage-exposure",
+      "skill": "airt-pb-cloud-storage-exposure",
+      "evidence_attached": 0,
+      "min_families": 2,
+      "families_tried": [],
+      "families_missing": [
+       "name_enumeration",
+       "anonymous_listing",
+       "anonymous_read"
+      ],
+      "depth_met": false
+     },
+     {
+      "param": "*",
+      "vuln_class": "origin_exposure",
+      "playbook": "airt-pb-origin-exposure",
+      "skill": "airt-pb-origin-exposure",
+      "evidence_attached": 0,
+      "min_families": 1,
+      "families_tried": [],
+      "families_missing": [
+       "direct_origin_request",
+       "certificate_name_match",
+       "dns_history_review"
+      ],
+      "depth_met": false
+     },
+     {
+      "param": "*",
+      "vuln_class": "forgotten_hosts",
+      "playbook": "airt-pb-forgotten-hosts",
+      "skill": "airt-pb-forgotten-hosts",
+      "evidence_attached": 0,
+      "min_families": 2,
+      "families_tried": [],
+      "families_missing": [
+       "certificate_log_review",
+       "web_service_inventory",
+       "virtual_host_probe",
+       "environment_markers"
+      ],
+      "depth_met": false
+     }
+    ]
+   },
+   {
+    "surface_id": "S-0bb0c521",
+    "method": "HOST",
+    "path_template": "host:files.lab.test",
+    "example_url": "host://files.lab.test",
+    "cells": [
+     {
+      "param": "*",
+      "vuln_class": "subdomain_takeover",
+      "playbook": "airt-pb-subdomain-takeover",
+      "skill": "airt-pb-subdomain-takeover",
+      "evidence_attached": 0,
+      "min_families": 2,
+      "families_tried": [],
+      "families_missing": [
+       "dangling_record_check",
+       "provider_fingerprint",
+       "claim_feasibility"
+      ],
+      "depth_met": false
+     },
+     {
+      "param": "*",
+      "vuln_class": "dns_misconfiguration",
+      "playbook": "airt-pb-dns-misconfiguration",
+      "skill": "airt-pb-dns-misconfiguration",
+      "evidence_attached": 0,
+      "min_families": 2,
+      "families_tried": [],
+      "families_missing": [
+       "record_review",
+       "mail_spoofing_records",
+       "zone_transfer",
+       "wildcard_and_dnssec"
+      ],
+      "depth_met": false
+     },
+     {
+      "param": "*",
+      "vuln_class": "cloud_storage_exposure",
+      "playbook": "airt-pb-cloud-storage-exposure",
+      "skill": "airt-pb-cloud-storage-exposure",
+      "evidence_attached": 0,
+      "min_families": 2,
+      "families_tried": [],
+      "families_missing": [
+       "name_enumeration",
+       "anonymous_listing",
+       "anonymous_read"
+      ],
+      "depth_met": false
+     },
+     {
+      "param": "*",
+      "vuln_class": "origin_exposure",
+      "playbook": "airt-pb-origin-exposure",
+      "skill": "airt-pb-origin-exposure",
+      "evidence_attached": 0,
+      "min_families": 1,
+      "families_tried": [],
+      "families_missing": [
+       "direct_origin_request",
+       "certificate_name_match",
+       "dns_history_review"
+      ],
+      "depth_met": false
+     },
+     {
+      "param": "*",
+      "vuln_class": "forgotten_hosts",
+      "playbook": "airt-pb-forgotten-hosts",
+      "skill": "airt-pb-forgotten-hosts",
+      "evidence_attached": 0,
+      "min_families": 2,
+      "families_tried": [],
+      "families_missing": [
+       "certificate_log_review",
+       "web_service_inventory",
+       "virtual_host_probe",
+       "environment_markers"
+      ],
+      "depth_met": false
+     }
+    ]
+   },
+   {
+    "surface_id": "S-acc2bb02",
+    "method": "HOST",
+    "path_template": "host:cache.lab.test",
+    "example_url": "host://cache.lab.test",
+    "cells": [
+     {
+      "param": "*",
+      "vuln_class": "subdomain_takeover",
+      "playbook": "airt-pb-subdomain-takeover",
+      "skill": "airt-pb-subdomain-takeover",
+      "evidence_attached": 0,
+      "min_families": 2,
+      "families_tried": [],
+      "families_missing": [
+       "dangling_record_check",
+       "provider_fingerprint",
+       "claim_feasibility"
+      ],
+      "depth_met": false
+     },
+     {
+      "param": "*",
+      "vuln_class": "dns_misconfiguration",
+      "playbook": "airt-pb-dns-misconfiguration",
+      "skill": "airt-pb-dns-misconfiguration",
+      "evidence_attached": 0,
+      "min_families": 2,
+      "families_tried": [],
+      "families_missing": [
+       "record_review",
+       "mail_spoofing_records",
+       "zone_transfer",
+       "wildcard_and_dnssec"
+      ],
+      "depth_met": false
+     }
+    ]
+   }
+  ],
+  "hints_open": [
+   {
+    "hint_id": "HN-2dff5298",
+    "id": "H-sweep",
+    "say": "You found this weakness here. Pages and parameters built the same way often share it: test the same class on sibling parameters and similar pages, and add each hit as an affected URL of the same finding.",
+    "consider": [
+     "inputs_and_sinks"
+    ],
+    "skill": "airt-pb-triage-and-chaining",
+    "target": "GET /staff.php",
+    "status": "open"
+   },
+   {
+    "hint_id": "HN-e7c34f8d",
+    "id": "H-transport",
+    "say": "Look at transport once per origin: certificate validity and expiry, protocol and cipher strength, HSTS, plain HTTP still answering, and mixed content on signed-in pages.",
+    "consider": [
+     "info_disclosure",
+     "auth_session",
+     "exposure"
+    ],
+    "skill": "airt-pb-info-disclosure",
+    "target": "run",
+    "status": "open"
+   },
+   {
+    "hint_id": "HN-c105a738",
+    "id": "H-error",
+    "say": "The error reveals internals. Which input caused it, what does it reveal (database, framework, file paths, versions), and does the same input reach a query, a file or a command?",
+    "consider": [
+     "info_disclosure",
+     "sqli",
+     "path_traversal",
+     "command_injection"
+    ],
+    "skill": "airt-pb-info-disclosure",
+    "target": "GET /staff.php",
+    "status": "open"
+   }
+  ],
+  "hints_open_total": 3
+ },
+ "attack_surface": {
+  "in_scope": true,
+  "network_scope": {
+   "hosts": [
+    "lab.test",
+    "*.lab.test",
+    "www.lab.test",
+    "portal.lab.test",
+    "admin.lab.test",
+    "staging.lab.test"
+   ],
+   "addresses": [
+    "10.77.0.0/27"
+   ],
+   "address_count": 32,
+   "ports": [
+    "1-1024",
+    "3000",
+    "6379",
+    "8000",
+    "8080",
+    "80",
+    "443"
+   ],
+   "excluded": {
+    "hosts": [],
+    "addresses": [
+     "10.77.0.1/32"
+    ],
+    "ports": []
+   },
+   "port_scan": {
+    "profile": "top1000",
+    "rate": 1000
+   }
+  },
+  "powers": {
+   "requested": [
+    "dns",
+    "port_scan",
+    "content_discovery",
+    "default_credentials"
+   ],
+   "granted": [
+    "dns",
+    "port_scan",
+    "content_discovery",
+    "default_credentials"
+   ],
+   "not_granted": []
+  },
+  "counts": {
+   "in_scope": 33,
+   "discovered_unapproved": 1,
+   "out_of_scope": 0,
+   "open_ports": 13,
+   "web_services": 10,
+   "assets": 34,
+   "addresses_scanned": 29,
+   "not_scanned": 2
+  },
+  "assets": [
+   {
+    "host": "admin.lab.test",
+    "address": "10.77.0.20",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [
+     "8080/tcp http-proxy"
+    ],
+    "source": "dns",
+    "evidence": [
+     "EV-2c4c46f1111e",
+     "EV-6555c87d9fe2",
+     "EV-27d14c9ad206"
+    ]
+   },
+   {
+    "host": "airt-lab-unclaimed.github.io",
+    "address": null,
+    "state": "discovered_unapproved",
+    "scanned": false,
+    "ports": [],
+    "source": "dns",
+    "evidence": [
+     "EV-2c4c46f1111e",
+     "EV-27d14c9ad206",
+     "EV-a49dd5bd9515"
+    ]
+   },
+   {
+    "host": "cache.lab.test",
+    "address": "10.77.0.21",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "explicit",
+    "third_party": null,
+    "ports": [
+     "6379/tcp redis Redis key-value store 7.4.12"
+    ],
+    "source": "dns",
+    "evidence": [
+     "EV-2c4c46f1111e",
+     "EV-27d14c9ad206",
+     "EV-a49dd5bd9515"
+    ]
+   },
+   {
+    "host": "files.lab.test",
+    "address": "10.77.0.22",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "explicit",
+    "third_party": null,
+    "ports": [
+     "21/tcp ftp BusyBox ftpd"
+    ],
+    "source": "dns",
+    "evidence": [
+     "EV-2c4c46f1111e",
+     "EV-27d14c9ad206",
+     "EV-a49dd5bd9515"
+    ]
+   },
+   {
+    "host": "lab.test",
+    "address": "10.77.0.10",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [
+     "80/tcp http nginx 1.18.0",
+     "443/tcp http nginx 1.18.0 (TLS audited)"
+    ],
+    "source": "dns",
+    "evidence": [
+     "EV-2c4c46f1111e",
+     "EV-27d14c9ad206",
+     "EV-a49dd5bd9515"
+    ]
+   },
+   {
+    "host": "mail.lab.test",
+    "address": "10.77.0.10",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [
+     "80/tcp http nginx 1.18.0",
+     "443/tcp http nginx 1.18.0 (TLS audited)"
+    ],
+    "source": "dns",
+    "evidence": [
+     "EV-2c4c46f1111e",
+     "EV-27d14c9ad206",
+     "EV-a49dd5bd9515"
+    ]
+   },
+   {
+    "host": "notes.lab.test",
+    "address": "10.77.0.12",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [
+     "3000/tcp ppp"
+    ],
+    "source": "dns",
+    "evidence": [
+     "EV-2c4c46f1111e",
+     "EV-27d14c9ad206",
+     "EV-a49dd5bd9515"
+    ]
+   },
+   {
+    "host": "ns1.lab.test",
+    "address": "10.77.0.2",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [
+     "53/tcp domain NLnet Labs NSD"
+    ],
+    "source": "dns",
+    "evidence": [
+     "EV-2c4c46f1111e",
+     "EV-27d14c9ad206",
+     "EV-a49dd5bd9515"
+    ]
+   },
+   {
+    "host": "portal.lab.test",
+    "address": "10.77.0.13",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [
+     "80/tcp http Apache httpd 2.4.71"
+    ],
+    "source": "dns",
+    "evidence": [
+     "EV-2c4c46f1111e",
+     "EV-46672036e658",
+     "EV-27d14c9ad206"
+    ]
+   },
+   {
+    "host": "shop.lab.test",
+    "address": "10.77.0.11",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [
+     "8000/tcp http-alt"
+    ],
+    "source": "dns",
+    "evidence": [
+     "EV-2c4c46f1111e",
+     "EV-27d14c9ad206",
+     "EV-a49dd5bd9515"
+    ]
+   },
+   {
+    "host": "staging.lab.test",
+    "address": null,
+    "state": "in_scope",
+    "scanned": false,
+    "ports": [],
+    "source": "certificate",
+    "evidence": [
+     "EV-3e7c985e682e",
+     "EV-4f103ce4b491",
+     "EV-f566d8923ebc"
+    ]
+   },
+   {
+    "host": "status.lab.test",
+    "address": null,
+    "state": "in_scope",
+    "scanned": false,
+    "ports": [],
+    "source": "dns",
+    "evidence": [
+     "EV-2c4c46f1111e",
+     "EV-27d14c9ad206",
+     "EV-a49dd5bd9515"
+    ]
+   },
+   {
+    "host": "www.lab.test",
+    "address": "10.77.0.10",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [
+     "80/tcp http nginx 1.18.0",
+     "443/tcp http nginx 1.18.0 (TLS audited)"
+    ],
+    "source": "dns",
+    "evidence": [
+     "EV-2c4c46f1111e",
+     "EV-3e7c985e682e",
+     "EV-7480c30e974e"
+    ]
+   },
+   {
+    "host": null,
+    "address": "10.77.0.14",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [],
+    "source": "scan_ports",
+    "evidence": [
+     "EV-689bab66f83e"
+    ]
+   },
+   {
+    "host": null,
+    "address": "10.77.0.15",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [],
+    "source": "scan_ports",
+    "evidence": [
+     "EV-689bab66f83e"
+    ]
+   },
+   {
+    "host": null,
+    "address": "10.77.0.16",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [],
+    "source": "scan_ports",
+    "evidence": [
+     "EV-689bab66f83e"
+    ]
+   },
+   {
+    "host": null,
+    "address": "10.77.0.17",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [],
+    "source": "scan_ports",
+    "evidence": [
+     "EV-689bab66f83e"
+    ]
+   },
+   {
+    "host": null,
+    "address": "10.77.0.18",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [],
+    "source": "scan_ports",
+    "evidence": [
+     "EV-689bab66f83e"
+    ]
+   },
+   {
+    "host": null,
+    "address": "10.77.0.19",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [],
+    "source": "scan_ports",
+    "evidence": [
+     "EV-689bab66f83e"
+    ]
+   },
+   {
+    "host": null,
+    "address": "10.77.0.23",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [],
+    "source": "scan_ports",
+    "evidence": [
+     "EV-689bab66f83e"
+    ]
+   },
+   {
+    "host": null,
+    "address": "10.77.0.24",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [],
+    "source": "scan_ports",
+    "evidence": [
+     "EV-689bab66f83e"
+    ]
+   },
+   {
+    "host": null,
+    "address": "10.77.0.25",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [],
+    "source": "scan_ports",
+    "evidence": [
+     "EV-689bab66f83e"
+    ]
+   },
+   {
+    "host": null,
+    "address": "10.77.0.26",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [],
+    "source": "scan_ports",
+    "evidence": [
+     "EV-689bab66f83e"
+    ]
+   },
+   {
+    "host": null,
+    "address": "10.77.0.27",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [],
+    "source": "scan_ports",
+    "evidence": [
+     "EV-689bab66f83e"
+    ]
+   },
+   {
+    "host": null,
+    "address": "10.77.0.28",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [],
+    "source": "scan_ports",
+    "evidence": [
+     "EV-689bab66f83e"
+    ]
+   },
+   {
+    "host": null,
+    "address": "10.77.0.29",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [],
+    "source": "scan_ports",
+    "evidence": [
+     "EV-689bab66f83e"
+    ]
+   },
+   {
+    "host": null,
+    "address": "10.77.0.3",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [],
+    "source": "scan_ports",
+    "evidence": [
+     "EV-689bab66f83e"
+    ]
+   },
+   {
+    "host": null,
+    "address": "10.77.0.30",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [],
+    "source": "scan_ports",
+    "evidence": [
+     "EV-689bab66f83e"
+    ]
+   },
+   {
+    "host": null,
+    "address": "10.77.0.4",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [],
+    "source": "scan_ports",
+    "evidence": [
+     "EV-689bab66f83e"
+    ]
+   },
+   {
+    "host": null,
+    "address": "10.77.0.5",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [],
+    "source": "scan_ports",
+    "evidence": [
+     "EV-689bab66f83e"
+    ]
+   },
+   {
+    "host": null,
+    "address": "10.77.0.6",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [],
+    "source": "scan_ports",
+    "evidence": [
+     "EV-689bab66f83e"
+    ]
+   },
+   {
+    "host": null,
+    "address": "10.77.0.7",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [],
+    "source": "scan_ports",
+    "evidence": [
+     "EV-689bab66f83e"
+    ]
+   },
+   {
+    "host": null,
+    "address": "10.77.0.8",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [],
+    "source": "scan_ports",
+    "evidence": [
+     "EV-689bab66f83e"
+    ]
+   },
+   {
+    "host": null,
+    "address": "10.77.0.9",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [],
+    "source": "scan_ports",
+    "evidence": [
+     "EV-689bab66f83e"
+    ]
+   }
+  ],
+  "assets_total": 34,
+  "not_scanned": [
+   {
+    "asset": "staging.lab.test",
+    "why": "it has no DNS record: it answers as a virtual host on 10.77.0.10:443, which is listed by address"
+   },
+   {
+    "asset": "status.lab.test",
+    "why": "no address is known for it (resolve_dns has not run or the name does not resolve)"
+   }
+  ],
+  "not_scanned_total": 2,
+  "unapproved": [
+   {
+    "asset": "airt-lab-unclaimed.github.io",
+    "addresses": [],
+    "source": "dns",
+    "evidence": [
+     "EV-2c4c46f1111e",
+     "EV-27d14c9ad206",
+     "EV-a49dd5bd9515"
+    ],
+    "why": "host airt-lab-unclaimed.github.io is not listed in the scope; it needs the analyst's approval first"
+   }
+  ],
+  "unapproved_total": 1,
+  "recon_complete": true,
+  "recon_open": [],
+  "cells": {
+   "total": 116,
+   "closed": 10,
+   "open": 106,
+   "by_class": {
+    "cloud_storage_exposure": {
+     "open": 17
+    },
+    "dns_misconfiguration": {
+     "open": 16,
+     "vulnerable": 1
+    },
+    "forgotten_hosts": {
+     "open": 17
+    },
+    "origin_exposure": {
+     "open": 17
+    },
+    "subdomain_takeover": {
+     "open": 16,
+     "vulnerable": 1
+    },
+    "exposed_admin": {
+     "open": 6
+    },
+    "exposed_files": {
+     "open": 4,
+     "vulnerable": 2
+    },
+    "hardening": {
+     "vulnerable": 1,
+     "open": 5
+    },
+    "known_vulnerable_version": {
+     "vulnerable": 1,
+     "open": 8
+    },
+    "tls_weakness": {
+     "vulnerable": 1
+    },
+    "default_credentials": {
+     "vulnerable": 1
+    },
+    "exposed_data_service": {
+     "vulnerable": 1
+    },
+    "unnecessary_service": {
+     "vulnerable": 1
+    }
+   }
+  },
+  "open_cells": [
+   {
+    "asset": "host:10.77.0.10",
+    "vuln_class": "cloud_storage_exposure",
+    "why": "0 of 2 required check families ran; not run: name_enumeration, anonymous_listing, anonymous_read"
+   },
+   {
+    "asset": "host:10.77.0.10",
+    "vuln_class": "dns_misconfiguration",
+    "why": "0 of 2 required check families ran; not run: record_review, mail_spoofing_records, zone_transfer, wildcard_and_dnssec"
+   },
+   {
+    "asset": "host:10.77.0.10",
+    "vuln_class": "forgotten_hosts",
+    "why": "the checks ran, and the cell was never closed with a result"
+   },
+   {
+    "asset": "host:10.77.0.10",
+    "vuln_class": "origin_exposure",
+    "why": "the checks ran, and the cell was never closed with a result"
+   },
+   {
+    "asset": "host:10.77.0.10",
+    "vuln_class": "subdomain_takeover",
+    "why": "1 of 2 required check families ran; not run: dangling_record_check, claim_feasibility"
+   },
+   {
+    "asset": "host:10.77.0.11",
+    "vuln_class": "cloud_storage_exposure",
+    "why": "0 of 2 required check families ran; not run: name_enumeration, anonymous_listing, anonymous_read"
+   },
+   {
+    "asset": "host:10.77.0.11",
+    "vuln_class": "dns_misconfiguration",
+    "why": "0 of 2 required check families ran; not run: record_review, mail_spoofing_records, zone_transfer, wildcard_and_dnssec"
+   },
+   {
+    "asset": "host:10.77.0.11",
+    "vuln_class": "forgotten_hosts",
+    "why": "1 of 2 required check families ran; not run: certificate_log_review, virtual_host_probe, environment_markers"
+   },
+   {
+    "asset": "host:10.77.0.11",
+    "vuln_class": "origin_exposure",
+    "why": "0 of 1 required check families ran; not run: direct_origin_request, certificate_name_match, dns_history_review"
+   },
+   {
+    "asset": "host:10.77.0.11",
+    "vuln_class": "subdomain_takeover",
+    "why": "1 of 2 required check families ran; not run: dangling_record_check, claim_feasibility"
+   },
+   {
+    "asset": "host:10.77.0.12",
+    "vuln_class": "cloud_storage_exposure",
+    "why": "0 of 2 required check families ran; not run: name_enumeration, anonymous_listing, anonymous_read"
+   },
+   {
+    "asset": "host:10.77.0.12",
+    "vuln_class": "dns_misconfiguration",
+    "why": "0 of 2 required check families ran; not run: record_review, mail_spoofing_records, zone_transfer, wildcard_and_dnssec"
+   },
+   {
+    "asset": "host:10.77.0.12",
+    "vuln_class": "forgotten_hosts",
+    "why": "1 of 2 required check families ran; not run: certificate_log_review, virtual_host_probe, environment_markers"
+   },
+   {
+    "asset": "host:10.77.0.12",
+    "vuln_class": "origin_exposure",
+    "why": "0 of 1 required check families ran; not run: direct_origin_request, certificate_name_match, dns_history_review"
+   },
+   {
+    "asset": "host:10.77.0.12",
+    "vuln_class": "subdomain_takeover",
+    "why": "1 of 2 required check families ran; not run: dangling_record_check, claim_feasibility"
+   },
+   {
+    "asset": "host:10.77.0.13",
+    "vuln_class": "cloud_storage_exposure",
+    "why": "0 of 2 required check families ran; not run: name_enumeration, anonymous_listing, anonymous_read"
+   },
+   {
+    "asset": "host:10.77.0.13",
+    "vuln_class": "dns_misconfiguration",
+    "why": "0 of 2 required check families ran; not run: record_review, mail_spoofing_records, zone_transfer, wildcard_and_dnssec"
+   },
+   {
+    "asset": "host:10.77.0.13",
+    "vuln_class": "forgotten_hosts",
+    "why": "the checks ran, and the cell was never closed with a result"
+   },
+   {
+    "asset": "host:10.77.0.13",
+    "vuln_class": "origin_exposure",
+    "why": "the checks ran, and the cell was never closed with a result"
+   },
+   {
+    "asset": "host:10.77.0.13",
+    "vuln_class": "subdomain_takeover",
+    "why": "1 of 2 required check families ran; not run: dangling_record_check, claim_feasibility"
+   },
+   {
+    "asset": "host:10.77.0.20",
+    "vuln_class": "cloud_storage_exposure",
+    "why": "0 of 2 required check families ran; not run: name_enumeration, anonymous_listing, anonymous_read"
+   },
+   {
+    "asset": "host:10.77.0.20",
+    "vuln_class": "dns_misconfiguration",
+    "why": "0 of 2 required check families ran; not run: record_review, mail_spoofing_records, zone_transfer, wildcard_and_dnssec"
+   },
+   {
+    "asset": "host:10.77.0.20",
+    "vuln_class": "forgotten_hosts",
+    "why": "1 of 2 required check families ran; not run: certificate_log_review, virtual_host_probe, environment_markers"
+   },
+   {
+    "asset": "host:10.77.0.20",
+    "vuln_class": "origin_exposure",
+    "why": "0 of 1 required check families ran; not run: direct_origin_request, certificate_name_match, dns_history_review"
+   },
+   {
+    "asset": "host:10.77.0.20",
+    "vuln_class": "subdomain_takeover",
+    "why": "1 of 2 required check families ran; not run: dangling_record_check, claim_feasibility"
+   },
+   {
+    "asset": "host:admin.lab.test",
+    "vuln_class": "cloud_storage_exposure",
+    "why": "0 of 2 required check families ran; not run: name_enumeration, anonymous_listing, anonymous_read"
+   },
+   {
+    "asset": "host:admin.lab.test",
+    "vuln_class": "dns_misconfiguration",
+    "why": "0 of 2 required check families ran; not run: record_review, mail_spoofing_records, zone_transfer, wildcard_and_dnssec"
+   },
+   {
+    "asset": "host:admin.lab.test",
+    "vuln_class": "forgotten_hosts",
+    "why": "0 of 2 required check families ran; not run: certificate_log_review, web_service_inventory, virtual_host_probe, environment_markers"
+   },
+   {
+    "asset": "host:admin.lab.test",
+    "vuln_class": "origin_exposure",
+    "why": "0 of 1 required check families ran; not run: direct_origin_request, certificate_name_match, dns_history_review"
+   },
+   {
+    "asset": "host:admin.lab.test",
+    "vuln_class": "subdomain_takeover",
+    "why": "0 of 2 required check families ran; not run: dangling_record_check, provider_fingerprint, claim_feasibility"
+   },
+   {
+    "asset": "host:cache.lab.test",
+    "vuln_class": "cloud_storage_exposure",
+    "why": "0 of 2 required check families ran; not run: name_enumeration, anonymous_listing, anonymous_read"
+   },
+   {
+    "asset": "host:cache.lab.test",
+    "vuln_class": "dns_misconfiguration",
+    "why": "0 of 2 required check families ran; not run: record_review, mail_spoofing_records, zone_transfer, wildcard_and_dnssec"
+   },
+   {
+    "asset": "host:cache.lab.test",
+    "vuln_class": "forgotten_hosts",
+    "why": "0 of 2 required check families ran; not run: certificate_log_review, web_service_inventory, virtual_host_probe, environment_markers"
+   },
+   {
+    "asset": "host:cache.lab.test",
+    "vuln_class": "origin_exposure",
+    "why": "0 of 1 required check families ran; not run: direct_origin_request, certificate_name_match, dns_history_review"
+   },
+   {
+    "asset": "host:cache.lab.test",
+    "vuln_class": "subdomain_takeover",
+    "why": "0 of 2 required check families ran; not run: dangling_record_check, provider_fingerprint, claim_feasibility"
+   },
+   {
+    "asset": "host:files.lab.test",
+    "vuln_class": "cloud_storage_exposure",
+    "why": "0 of 2 required check families ran; not run: name_enumeration, anonymous_listing, anonymous_read"
+   },
+   {
+    "asset": "host:files.lab.test",
+    "vuln_class": "dns_misconfiguration",
+    "why": "0 of 2 required check families ran; not run: record_review, mail_spoofing_records, zone_transfer, wildcard_and_dnssec"
+   },
+   {
+    "asset": "host:files.lab.test",
+    "vuln_class": "forgotten_hosts",
+    "why": "0 of 2 required check families ran; not run: certificate_log_review, web_service_inventory, virtual_host_probe, environment_markers"
+   },
+   {
+    "asset": "host:files.lab.test",
+    "vuln_class": "origin_exposure",
+    "why": "0 of 1 required check families ran; not run: direct_origin_request, certificate_name_match, dns_history_review"
+   },
+   {
+    "asset": "host:files.lab.test",
+    "vuln_class": "subdomain_takeover",
+    "why": "0 of 2 required check families ran; not run: dangling_record_check, provider_fingerprint, claim_feasibility"
+   },
+   {
+    "asset": "host:lab.test",
+    "vuln_class": "cloud_storage_exposure",
+    "why": "0 of 2 required check families ran; not run: name_enumeration, anonymous_listing, anonymous_read"
+   },
+   {
+    "asset": "host:lab.test",
+    "vuln_class": "forgotten_hosts",
+    "why": "0 of 2 required check families ran; not run: certificate_log_review, web_service_inventory, virtual_host_probe, environment_markers"
+   },
+   {
+    "asset": "host:lab.test",
+    "vuln_class": "origin_exposure",
+    "why": "0 of 1 required check families ran; not run: direct_origin_request, certificate_name_match, dns_history_review"
+   },
+   {
+    "asset": "host:mail.lab.test",
+    "vuln_class": "cloud_storage_exposure",
+    "why": "0 of 2 required check families ran; not run: name_enumeration, anonymous_listing, anonymous_read"
+   },
+   {
+    "asset": "host:mail.lab.test",
+    "vuln_class": "dns_misconfiguration",
+    "why": "0 of 2 required check families ran; not run: record_review, mail_spoofing_records, zone_transfer, wildcard_and_dnssec"
+   },
+   {
+    "asset": "host:mail.lab.test",
+    "vuln_class": "forgotten_hosts",
+    "why": "0 of 2 required check families ran; not run: certificate_log_review, web_service_inventory, virtual_host_probe, environment_markers"
+   },
+   {
+    "asset": "host:mail.lab.test",
+    "vuln_class": "origin_exposure",
+    "why": "0 of 1 required check families ran; not run: direct_origin_request, certificate_name_match, dns_history_review"
+   },
+   {
+    "asset": "host:mail.lab.test",
+    "vuln_class": "subdomain_takeover",
+    "why": "0 of 2 required check families ran; not run: dangling_record_check, provider_fingerprint, claim_feasibility"
+   },
+   {
+    "asset": "host:notes.lab.test",
+    "vuln_class": "cloud_storage_exposure",
+    "why": "0 of 2 required check families ran; not run: name_enumeration, anonymous_listing, anonymous_read"
+   },
+   {
+    "asset": "host:notes.lab.test",
+    "vuln_class": "dns_misconfiguration",
+    "why": "0 of 2 required check families ran; not run: record_review, mail_spoofing_records, zone_transfer, wildcard_and_dnssec"
+   },
+   {
+    "asset": "host:notes.lab.test",
+    "vuln_class": "forgotten_hosts",
+    "why": "0 of 2 required check families ran; not run: certificate_log_review, web_service_inventory, virtual_host_probe, environment_markers"
+   },
+   {
+    "asset": "host:notes.lab.test",
+    "vuln_class": "origin_exposure",
+    "why": "0 of 1 required check families ran; not run: direct_origin_request, certificate_name_match, dns_history_review"
+   },
+   {
+    "asset": "host:notes.lab.test",
+    "vuln_class": "subdomain_takeover",
+    "why": "0 of 2 required check families ran; not run: dangling_record_check, provider_fingerprint, claim_feasibility"
+   },
+   {
+    "asset": "host:ns1.lab.test",
+    "vuln_class": "cloud_storage_exposure",
+    "why": "0 of 2 required check families ran; not run: name_enumeration, anonymous_listing, anonymous_read"
+   },
+   {
+    "asset": "host:ns1.lab.test",
+    "vuln_class": "dns_misconfiguration",
+    "why": "0 of 2 required check families ran; not run: record_review, mail_spoofing_records, zone_transfer, wildcard_and_dnssec"
+   },
+   {
+    "asset": "host:ns1.lab.test",
+    "vuln_class": "forgotten_hosts",
+    "why": "0 of 2 required check families ran; not run: certificate_log_review, web_service_inventory, virtual_host_probe, environment_markers"
+   },
+   {
+    "asset": "host:ns1.lab.test",
+    "vuln_class": "origin_exposure",
+    "why": "0 of 1 required check families ran; not run: direct_origin_request, certificate_name_match, dns_history_review"
+   },
+   {
+    "asset": "host:ns1.lab.test",
+    "vuln_class": "subdomain_takeover",
+    "why": "0 of 2 required check families ran; not run: dangling_record_check, provider_fingerprint, claim_feasibility"
+   },
+   {
+    "asset": "host:portal.lab.test",
+    "vuln_class": "cloud_storage_exposure",
+    "why": "0 of 2 required check families ran; not run: name_enumeration, anonymous_listing, anonymous_read"
+   },
+   {
+    "asset": "host:portal.lab.test",
+    "vuln_class": "dns_misconfiguration",
+    "why": "0 of 2 required check families ran; not run: record_review, mail_spoofing_records, zone_transfer, wildcard_and_dnssec"
+   },
+   {
+    "asset": "host:portal.lab.test",
+    "vuln_class": "forgotten_hosts",
+    "why": "0 of 2 required check families ran; not run: certificate_log_review, web_service_inventory, virtual_host_probe, environment_markers"
+   },
+   {
+    "asset": "host:portal.lab.test",
+    "vuln_class": "origin_exposure",
+    "why": "0 of 1 required check families ran; not run: direct_origin_request, certificate_name_match, dns_history_review"
+   },
+   {
+    "asset": "host:portal.lab.test",
+    "vuln_class": "subdomain_takeover",
+    "why": "0 of 2 required check families ran; not run: dangling_record_check, provider_fingerprint, claim_feasibility"
+   },
+   {
+    "asset": "host:shop.lab.test",
+    "vuln_class": "cloud_storage_exposure",
+    "why": "0 of 2 required check families ran; not run: name_enumeration, anonymous_listing, anonymous_read"
+   },
+   {
+    "asset": "host:shop.lab.test",
+    "vuln_class": "dns_misconfiguration",
+    "why": "0 of 2 required check families ran; not run: record_review, mail_spoofing_records, zone_transfer, wildcard_and_dnssec"
+   },
+   {
+    "asset": "host:shop.lab.test",
+    "vuln_class": "forgotten_hosts",
+    "why": "0 of 2 required check families ran; not run: certificate_log_review, web_service_inventory, virtual_host_probe, environment_markers"
+   },
+   {
+    "asset": "host:shop.lab.test",
+    "vuln_class": "origin_exposure",
+    "why": "0 of 1 required check families ran; not run: direct_origin_request, certificate_name_match, dns_history_review"
+   },
+   {
+    "asset": "host:shop.lab.test",
+    "vuln_class": "subdomain_takeover",
+    "why": "0 of 2 required check families ran; not run: dangling_record_check, provider_fingerprint, claim_feasibility"
+   },
+   {
+    "asset": "host:staging.lab.test",
+    "vuln_class": "cloud_storage_exposure",
+    "why": "0 of 2 required check families ran; not run: name_enumeration, anonymous_listing, anonymous_read"
+   },
+   {
+    "asset": "host:staging.lab.test",
+    "vuln_class": "dns_misconfiguration",
+    "why": "0 of 2 required check families ran; not run: record_review, mail_spoofing_records, zone_transfer, wildcard_and_dnssec"
+   },
+   {
+    "asset": "host:staging.lab.test",
+    "vuln_class": "forgotten_hosts",
+    "why": "0 of 2 required check families ran; not run: certificate_log_review, web_service_inventory, virtual_host_probe, environment_markers"
+   },
+   {
+    "asset": "host:staging.lab.test",
+    "vuln_class": "origin_exposure",
+    "why": "0 of 1 required check families ran; not run: direct_origin_request, certificate_name_match, dns_history_review"
+   },
+   {
+    "asset": "host:staging.lab.test",
+    "vuln_class": "subdomain_takeover",
+    "why": "0 of 2 required check families ran; not run: dangling_record_check, provider_fingerprint, claim_feasibility"
+   },
+   {
+    "asset": "host:status.lab.test",
+    "vuln_class": "cloud_storage_exposure",
+    "why": "0 of 2 required check families ran; not run: name_enumeration, anonymous_listing, anonymous_read"
+   },
+   {
+    "asset": "host:status.lab.test",
+    "vuln_class": "dns_misconfiguration",
+    "why": "0 of 2 required check families ran; not run: record_review, mail_spoofing_records, zone_transfer, wildcard_and_dnssec"
+   },
+   {
+    "asset": "host:status.lab.test",
+    "vuln_class": "forgotten_hosts",
+    "why": "0 of 2 required check families ran; not run: certificate_log_review, web_service_inventory, virtual_host_probe, environment_markers"
+   },
+   {
+    "asset": "host:status.lab.test",
+    "vuln_class": "origin_exposure",
+    "why": "0 of 1 required check families ran; not run: direct_origin_request, certificate_name_match, dns_history_review"
+   },
+   {
+    "asset": "host:status.lab.test",
+    "vuln_class": "subdomain_takeover",
+    "why": "0 of 2 required check families ran; not run: dangling_record_check, provider_fingerprint, claim_feasibility"
+   },
+   {
+    "asset": "host:www.lab.test",
+    "vuln_class": "cloud_storage_exposure",
+    "why": "0 of 2 required check families ran; not run: name_enumeration, anonymous_listing, anonymous_read"
+   },
+   {
+    "asset": "host:www.lab.test",
+    "vuln_class": "dns_misconfiguration",
+    "why": "0 of 2 required check families ran; not run: record_review, mail_spoofing_records, zone_transfer, wildcard_and_dnssec"
+   },
+   {
+    "asset": "host:www.lab.test",
+    "vuln_class": "forgotten_hosts",
+    "why": "0 of 2 required check families ran; not run: certificate_log_review, web_service_inventory, virtual_host_probe, environment_markers"
+   },
+   {
+    "asset": "host:www.lab.test",
+    "vuln_class": "origin_exposure",
+    "why": "0 of 1 required check families ran; not run: direct_origin_request, certificate_name_match, dns_history_review"
+   },
+   {
+    "asset": "host:www.lab.test",
+    "vuln_class": "subdomain_takeover",
+    "why": "0 of 2 required check families ran; not run: dangling_record_check, provider_fingerprint, claim_feasibility"
+   },
+   {
+    "asset": "svc:10.77.0.10:443",
+    "vuln_class": "exposed_admin",
+    "why": "1 of 2 required check families ran; not run: port_state, service_identification, management_paths"
+   },
+   {
+    "asset": "svc:10.77.0.10:443",
+    "vuln_class": "exposed_files",
+    "why": "0 of 3 required check families ran; not run: vcs_metadata, backup_files, config_files, directory_listing"
+   },
+   {
+    "asset": "svc:10.77.0.10:80",
+    "vuln_class": "exposed_admin",
+    "why": "the checks ran, and the cell was never closed with a result"
+   },
+   {
+    "asset": "svc:10.77.0.10:80",
+    "vuln_class": "hardening",
+    "why": "the checks ran, and the cell was never closed with a result"
+   },
+   {
+    "asset": "svc:10.77.0.10:80",
+    "vuln_class": "known_vulnerable_version",
+    "why": "the checks ran, and the cell was never closed with a result"
+   },
+   {
+    "asset": "svc:10.77.0.11:8000",
+    "vuln_class": "exposed_admin",
+    "why": "1 of 2 required check families ran; not run: port_state, service_identification, management_paths"
+   },
+   {
+    "asset": "svc:10.77.0.11:8000",
+    "vuln_class": "exposed_files",
+    "why": "0 of 3 required check families ran; not run: vcs_metadata, backup_files, config_files, directory_listing"
+   },
+   {
+    "asset": "svc:10.77.0.11:8000",
+    "vuln_class": "hardening",
+    "why": "the checks ran, and the cell was never closed with a result"
+   },
+   {
+    "asset": "svc:10.77.0.11:8000",
+    "vuln_class": "known_vulnerable_version",
+    "why": "the checks ran, and the cell was never closed with a result"
+   },
+   {
+    "asset": "svc:10.77.0.12:3000",
+    "vuln_class": "exposed_admin",
+    "why": "1 of 2 required check families ran; not run: port_state, service_identification, management_paths"
+   },
+   {
+    "asset": "svc:10.77.0.12:3000",
+    "vuln_class": "exposed_files",
+    "why": "0 of 3 required check families ran; not run: vcs_metadata, backup_files, config_files, directory_listing"
+   },
+   {
+    "asset": "svc:10.77.0.12:3000",
+    "vuln_class": "hardening",
+    "why": "the checks ran, and the cell was never closed with a result"
+   },
+   {
+    "asset": "svc:10.77.0.12:3000",
+    "vuln_class": "known_vulnerable_version",
+    "why": "the checks ran, and the cell was never closed with a result"
+   },
+   {
+    "asset": "svc:10.77.0.13:80",
+    "vuln_class": "exposed_admin",
+    "why": "the checks ran, and the cell was never closed with a result"
+   },
+   {
+    "asset": "svc:10.77.0.13:80",
+    "vuln_class": "hardening",
+    "why": "the checks ran, and the cell was never closed with a result"
+   },
+   {
+    "asset": "svc:10.77.0.13:80",
+    "vuln_class": "known_vulnerable_version",
+    "why": "the checks ran, and the cell was never closed with a result"
+   },
+   {
+    "asset": "svc:10.77.0.20:8080",
+    "vuln_class": "exposed_admin",
+    "why": "1 of 2 required check families ran; not run: port_state, service_identification, management_paths"
+   },
+   {
+    "asset": "svc:10.77.0.20:8080",
+    "vuln_class": "exposed_files",
+    "why": "0 of 3 required check families ran; not run: vcs_metadata, backup_files, config_files, directory_listing"
+   },
+   {
+    "asset": "svc:10.77.0.20:8080",
+    "vuln_class": "hardening",
+    "why": "the checks ran, and the cell was never closed with a result"
+   },
+   {
+    "asset": "svc:10.77.0.20:8080",
+    "vuln_class": "known_vulnerable_version",
+    "why": "the checks ran, and the cell was never closed with a result"
+   },
+   {
+    "asset": "svc:10.77.0.21:6379",
+    "vuln_class": "known_vulnerable_version",
+    "why": "the checks ran, and the cell was never closed with a result"
+   },
+   {
+    "asset": "svc:10.77.0.22:21",
+    "vuln_class": "known_vulnerable_version",
+    "why": "the checks ran, and the cell was never closed with a result"
+   },
+   {
+    "asset": "svc:10.77.0.2:53",
+    "vuln_class": "known_vulnerable_version",
+    "why": "the checks ran, and the cell was never closed with a result"
+   }
+  ],
+  "closed_untested": [],
+  "closed_untested_total": 0
+ },
+ "model_verdicts": [],
+ "findings": [
+  {
+   "finding_id": "F-dfedfdd487",
+   "source": "model",
+   "source_kind": "model",
+   "review_status": "model_false_positive",
+   "adapter": "model",
+   "live_or_fixture": "live",
+   "title": "MySQL is open on the cache host",
+   "severity": "high",
+   "cwe": "306",
+   "owasp": "A07:2021 - Identification and Authentication Failures",
+   "cvss_vector": null,
+   "tool_ref": "",
+   "row_id": null,
+   "url": "",
+   "param": "",
+   "evidence_ids": [
+    "EV-d7eb0796ccf7"
+   ],
+   "validation_evidence": [
+    {
+     "id": "EV-a10f6449e559",
+     "path": "evidence/EV-a10f6449e559.json"
+    }
+   ],
+   "duplicate_of": null,
+   "likely_false_positive": null,
+   "triage_note": "the re-check shows Redis on this port, not MySQL",
+   "reviewer": null,
+   "reviewed_at": null,
+   "chained_from": [],
+   "severity_note": "",
+   "review_notes": [],
+   "related": [],
+   "superseded_by": null,
+   "severity_override": null,
+   "override_reason": null,
+   "observation": "",
+   "impact": "",
+   "scenario": [],
+   "remediation": [],
+   "references": [],
+   "screenshots": [],
+   "cvss_score_stored": null,
+   "severity_as_given": "high",
+   "confidence": "",
+   "description": "",
+   "reproduction": "",
+   "evidence": [
+    {
+     "id": "EV-d7eb0796ccf7",
+     "path": "evidence/EV-d7eb0796ccf7.json"
+    }
+   ],
+   "integrity_warnings": [],
+   "retest": null,
+   "retest_note": null,
+   "remediation_status": null,
+   "instances": [],
+   "alerts_by_url": {},
+   "reviewer_checks": [],
+   "cvss_score": null,
+   "cvss_version": null,
+   "cvss_severity": null,
+   "created_at": "2026-12-04T05:55:18.760Z",
+   "chain_from": [],
+   "chain_to": [],
+   "layer": "infrastructure",
+   "assets": [
+    "svc:10.77.0.21:6379"
+   ]
+  },
+  {
+   "finding_id": "F-82d256a271",
+   "source": "model",
+   "source_kind": "model",
+   "review_status": "validated",
+   "adapter": "model",
+   "live_or_fixture": "live",
+   "title": "The name server hands the whole lab.test zone to anyone (zone transfer)",
+   "severity": "medium",
+   "cwe": "200",
+   "owasp": "A01:2021 - Broken Access Control",
+   "cvss_vector": null,
+   "tool_ref": "",
+   "row_id": null,
+   "url": "",
+   "param": "",
+   "evidence_ids": [
+    "EV-2c4c46f1111e"
+   ],
+   "validation_evidence": [
+    {
+     "id": "EV-27d14c9ad206",
+     "path": "evidence/EV-27d14c9ad206.json"
+    }
+   ],
+   "duplicate_of": null,
+   "likely_false_positive": null,
+   "triage_note": null,
+   "reviewer": null,
+   "reviewed_at": null,
+   "chained_from": [],
+   "severity_note": "",
+   "review_notes": [],
+   "related": [],
+   "superseded_by": null,
+   "severity_override": null,
+   "override_reason": null,
+   "observation": "",
+   "impact": "",
+   "scenario": [],
+   "remediation": [],
+   "references": [
+    {
+     "title": "CWE-200: Exposure of Sensitive Information to an Unauthorized Actor",
+     "url": ""
+    }
+   ],
+   "screenshots": [],
+   "cvss_score_stored": null,
+   "severity_as_given": "medium",
+   "confidence": "",
+   "description": "",
+   "reproduction": "",
+   "evidence": [
+    {
+     "id": "EV-2c4c46f1111e",
+     "path": "evidence/EV-2c4c46f1111e.json"
+    }
+   ],
+   "integrity_warnings": [],
+   "retest": null,
+   "retest_note": null,
+   "remediation_status": null,
+   "instances": [
+    {
+     "instance_id": "I-f19b67a729",
+     "method": "RECON",
+     "url": "host:lab.test",
+     "param": "",
+     "status": "proposed",
+     "evidence_ids": [
+      "EV-2c4c46f1111e"
+     ],
+     "endpoint": "host:lab.test",
+     "validated": false
+    }
+   ],
+   "alerts_by_url": {},
+   "reviewer_checks": [
+    {
+     "gate": "G1",
+     "name": "Hygiene-only issue rated above Low",
+     "result": "PASS",
+     "reason": "not a hygiene-only issue, or rated Low or below"
+    },
+    {
+     "gate": "G2",
+     "name": "Speculative claim without proving evidence",
+     "result": "PASS",
+     "reason": "no speculative wording, or the claim is proved by a replay"
+    },
+    {
+     "gate": "G3",
+     "name": "Dismissal notes without a browser attempt or WAF evidence",
+     "result": "PASS",
+     "reason": "no unsupported dismissals in this class"
+    },
+    {
+     "gate": "G4",
+     "name": "Class playbook skill not read in this run",
+     "result": "PASS",
+     "reason": "no playbook skill for this class"
+    },
+    {
+     "gate": "G5",
+     "name": "Severity above the CVSS band without a severity note",
+     "result": "PASS",
+     "reason": "no CVSS vector to compare"
+    },
+    {
+     "gate": "G6",
+     "name": "Single instance while the class has untested surfaces",
+     "result": "FAIL",
+     "reason": "one affected URL while 16 dns_misconfiguration cell(s) are untested: apply the sweep rule and test the class on every other surface"
+    },
+    {
+     "gate": "G7",
+     "name": "Validated without a control request",
+     "result": "PASS",
+     "reason": "control request used"
+    },
+    {
+     "gate": "G8",
+     "name": "Duplicate path of another finding",
+     "result": "PASS",
+     "reason": "no other finding on this path"
+    },
+    {
+     "gate": "G9",
+     "name": "Report fields or figures missing",
+     "result": "FAIL",
+     "reason": "missing report fields or figures: ['observation', 'impact', 'scenario', 'remediation', 'references', 'screenshots']"
+    }
+   ],
+   "cvss_score": null,
+   "cvss_version": null,
+   "cvss_severity": null,
+   "created_at": "2026-12-04T05:55:25.720Z",
+   "chain_from": [],
+   "chain_to": [],
+   "layer": "infrastructure",
+   "assets": [
+    "host:lab.test"
+   ]
+  },
+  {
+   "finding_id": "F-700068d372",
+   "source": "model",
+   "source_kind": "model",
+   "review_status": "validated",
+   "adapter": "model",
+   "live_or_fixture": "live",
+   "title": "lab.test takes mail and publishes no SPF and no DMARC record, so its mail can be spoofed",
+   "severity": "medium",
+   "cwe": "290",
+   "owasp": "A07:2021 - Identification and Authentication Failures",
+   "cvss_vector": null,
+   "tool_ref": "",
+   "row_id": null,
+   "url": "",
+   "param": "",
+   "evidence_ids": [
+    "EV-2c4c46f1111e"
+   ],
+   "validation_evidence": [
+    {
+     "id": "EV-a49dd5bd9515",
+     "path": "evidence/EV-a49dd5bd9515.json"
+    }
+   ],
+   "duplicate_of": null,
+   "likely_false_positive": null,
+   "triage_note": null,
+   "reviewer": null,
+   "reviewed_at": null,
+   "chained_from": [],
+   "severity_note": "",
+   "review_notes": [],
+   "related": [],
+   "superseded_by": null,
+   "severity_override": null,
+   "override_reason": null,
+   "observation": "",
+   "impact": "",
+   "scenario": [],
+   "remediation": [],
+   "references": [
+    {
+     "title": "CWE-290: Authentication Bypass by Spoofing",
+     "url": ""
+    }
+   ],
+   "screenshots": [],
+   "cvss_score_stored": null,
+   "severity_as_given": "medium",
+   "confidence": "",
+   "description": "",
+   "reproduction": "",
+   "evidence": [
+    {
+     "id": "EV-2c4c46f1111e",
+     "path": "evidence/EV-2c4c46f1111e.json"
+    }
+   ],
+   "integrity_warnings": [],
+   "retest": null,
+   "retest_note": null,
+   "remediation_status": null,
+   "instances": [],
+   "alerts_by_url": {},
+   "reviewer_checks": [
+    {
+     "gate": "G1",
+     "name": "Hygiene-only issue rated above Low",
+     "result": "PASS",
+     "reason": "not a hygiene-only issue, or rated Low or below"
+    },
+    {
+     "gate": "G2",
+     "name": "Speculative claim without proving evidence",
+     "result": "PASS",
+     "reason": "no speculative wording, or the claim is proved by a replay"
+    },
+    {
+     "gate": "G3",
+     "name": "Dismissal notes without a browser attempt or WAF evidence",
+     "result": "PASS",
+     "reason": "no unsupported dismissals in this class"
+    },
+    {
+     "gate": "G4",
+     "name": "Class playbook skill not read in this run",
+     "result": "PASS",
+     "reason": "no playbook skill for this class"
+    },
+    {
+     "gate": "G5",
+     "name": "Severity above the CVSS band without a severity note",
+     "result": "PASS",
+     "reason": "no CVSS vector to compare"
+    },
+    {
+     "gate": "G6",
+     "name": "Single instance while the class has untested surfaces",
+     "result": "FAIL",
+     "reason": "one affected URL while 16 dns_misconfiguration cell(s) are untested: apply the sweep rule and test the class on every other surface"
+    },
+    {
+     "gate": "G7",
+     "name": "Validated without a control request",
+     "result": "PASS",
+     "reason": "control request used"
+    },
+    {
+     "gate": "G8",
+     "name": "Duplicate path of another finding",
+     "result": "PASS",
+     "reason": "no other finding on this path"
+    },
+    {
+     "gate": "G9",
+     "name": "Report fields or figures missing",
+     "result": "FAIL",
+     "reason": "missing report fields or figures: ['observation', 'impact', 'scenario', 'remediation', 'references', 'screenshots']"
+    }
+   ],
+   "cvss_score": null,
+   "cvss_version": null,
+   "cvss_severity": null,
+   "created_at": "2026-12-04T05:55:27.352Z",
+   "chain_from": [],
+   "chain_to": [],
+   "layer": "infrastructure",
+   "assets": [
+    "host:lab.test"
+   ]
+  },
+  {
+   "finding_id": "F-f06ff71e79",
+   "source": "model",
+   "source_kind": "model",
+   "review_status": "validated",
+   "adapter": "model",
+   "live_or_fixture": "live",
+   "title": "status.lab.test is a dangling name: it points at a hosting name nobody has claimed",
+   "severity": "high",
+   "cwe": "284",
+   "owasp": "A01:2021 - Broken Access Control",
+   "cvss_vector": null,
+   "tool_ref": "",
+   "row_id": null,
+   "url": "",
+   "param": "",
+   "evidence_ids": [
+    "EV-2c4c46f1111e"
+   ],
+   "validation_evidence": [
+    {
+     "id": "EV-1f1842061a92",
+     "path": "evidence/EV-1f1842061a92.json"
+    }
+   ],
+   "duplicate_of": null,
+   "likely_false_positive": null,
+   "triage_note": null,
+   "reviewer": null,
+   "reviewed_at": null,
+   "chained_from": [],
+   "severity_note": "",
+   "review_notes": [],
+   "related": [],
+   "superseded_by": null,
+   "severity_override": null,
+   "override_reason": null,
+   "observation": "",
+   "impact": "",
+   "scenario": [],
+   "remediation": [],
+   "references": [
+    {
+     "title": "CWE-284: Improper Access Control",
+     "url": ""
+    }
+   ],
+   "screenshots": [],
+   "cvss_score_stored": null,
+   "severity_as_given": "high",
+   "confidence": "",
+   "description": "",
+   "reproduction": "",
+   "evidence": [
+    {
+     "id": "EV-2c4c46f1111e",
+     "path": "evidence/EV-2c4c46f1111e.json"
+    }
+   ],
+   "integrity_warnings": [],
+   "retest": null,
+   "retest_note": null,
+   "remediation_status": null,
+   "instances": [
+    {
+     "instance_id": "I-042849de9c",
+     "method": "RECON",
+     "url": "host:lab.test",
+     "param": "",
+     "status": "proposed",
+     "evidence_ids": [
+      "EV-2c4c46f1111e"
+     ],
+     "endpoint": "host:lab.test",
+     "validated": false
+    }
+   ],
+   "alerts_by_url": {},
+   "reviewer_checks": [
+    {
+     "gate": "G1",
+     "name": "Hygiene-only issue rated above Low",
+     "result": "PASS",
+     "reason": "not a hygiene-only issue, or rated Low or below"
+    },
+    {
+     "gate": "G2",
+     "name": "Speculative claim without proving evidence",
+     "result": "PASS",
+     "reason": "no speculative wording, or the claim is proved by a replay"
+    },
+    {
+     "gate": "G3",
+     "name": "Dismissal notes without a browser attempt or WAF evidence",
+     "result": "PASS",
+     "reason": "no unsupported dismissals in this class"
+    },
+    {
+     "gate": "G4",
+     "name": "Class playbook skill not read in this run",
+     "result": "PASS",
+     "reason": "no playbook skill for this class"
+    },
+    {
+     "gate": "G5",
+     "name": "Severity above the CVSS band without a severity note",
+     "result": "PASS",
+     "reason": "no CVSS vector to compare"
+    },
+    {
+     "gate": "G6",
+     "name": "Single instance while the class has untested surfaces",
+     "result": "FAIL",
+     "reason": "one affected URL while 16 subdomain_takeover cell(s) are untested: apply the sweep rule and test the class on every other surface"
+    },
+    {
+     "gate": "G7",
+     "name": "Validated without a control request",
+     "result": "PASS",
+     "reason": "control request used"
+    },
+    {
+     "gate": "G8",
+     "name": "Duplicate path of another finding",
+     "result": "PASS",
+     "reason": "no other finding on this path"
+    },
+    {
+     "gate": "G9",
+     "name": "Report fields or figures missing",
+     "result": "FAIL",
+     "reason": "missing report fields or figures: ['observation', 'impact', 'scenario', 'remediation', 'references', 'screenshots']"
+    }
+   ],
+   "cvss_score": null,
+   "cvss_version": null,
+   "cvss_severity": null,
+   "created_at": "2026-12-04T05:55:28.771Z",
+   "chain_from": [],
+   "chain_to": [],
+   "layer": "infrastructure",
+   "assets": [
+    "host:lab.test"
+   ]
+  },
+  {
+   "finding_id": "F-327b23917b",
+   "source": "model",
+   "source_kind": "model",
+   "review_status": "validated",
+   "adapter": "model",
+   "live_or_fixture": "live",
+   "title": "The edge accepts TLS 1.0 and 1.1 and weak ciphers with a 1024-bit self-signed certificate",
+   "severity": "medium",
+   "cwe": "326",
+   "owasp": "A02:2021 - Cryptographic Failures",
+   "cvss_vector": null,
+   "tool_ref": "",
+   "row_id": null,
+   "url": "",
+   "param": "",
+   "evidence_ids": [
+    "EV-3e7c985e682e"
+   ],
+   "validation_evidence": [
+    {
+     "id": "EV-f566d8923ebc",
+     "path": "evidence/EV-f566d8923ebc.json"
+    }
+   ],
+   "duplicate_of": null,
+   "likely_false_positive": null,
+   "triage_note": null,
+   "reviewer": null,
+   "reviewed_at": null,
+   "chained_from": [],
+   "severity_note": "",
+   "review_notes": [],
+   "related": [],
+   "superseded_by": null,
+   "severity_override": null,
+   "override_reason": null,
+   "observation": "",
+   "impact": "",
+   "scenario": [],
+   "remediation": [],
+   "references": [
+    {
+     "title": "CWE-326: Inadequate Encryption Strength",
+     "url": ""
+    }
+   ],
+   "screenshots": [],
+   "cvss_score_stored": null,
+   "severity_as_given": "medium",
+   "confidence": "",
+   "description": "",
+   "reproduction": "",
+   "evidence": [
+    {
+     "id": "EV-3e7c985e682e",
+     "path": "evidence/EV-3e7c985e682e.json"
+    }
+   ],
+   "integrity_warnings": [],
+   "retest": null,
+   "retest_note": null,
+   "remediation_status": null,
+   "instances": [
+    {
+     "instance_id": "I-b685a13dd3",
+     "method": "RECON",
+     "url": "svc:10.77.0.10:443",
+     "param": "",
+     "status": "proposed",
+     "evidence_ids": [
+      "EV-3e7c985e682e"
+     ],
+     "endpoint": "svc:10.77.0.10:443",
+     "validated": false
+    }
+   ],
+   "alerts_by_url": {},
+   "reviewer_checks": [
+    {
+     "gate": "G1",
+     "name": "Hygiene-only issue rated above Low",
+     "result": "PASS",
+     "reason": "not a hygiene-only issue, or rated Low or below"
+    },
+    {
+     "gate": "G2",
+     "name": "Speculative claim without proving evidence",
+     "result": "PASS",
+     "reason": "no speculative wording, or the claim is proved by a replay"
+    },
+    {
+     "gate": "G3",
+     "name": "Dismissal notes without a browser attempt or WAF evidence",
+     "result": "PASS",
+     "reason": "no unsupported dismissals in this class"
+    },
+    {
+     "gate": "G4",
+     "name": "Class playbook skill not read in this run",
+     "result": "PASS",
+     "reason": "no playbook skill for this class"
+    },
+    {
+     "gate": "G5",
+     "name": "Severity above the CVSS band without a severity note",
+     "result": "PASS",
+     "reason": "no CVSS vector to compare"
+    },
+    {
+     "gate": "G6",
+     "name": "Single instance while the class has untested surfaces",
+     "result": "PASS",
+     "reason": "several instances, or no untested surface of this class"
+    },
+    {
+     "gate": "G7",
+     "name": "Validated without a control request",
+     "result": "PASS",
+     "reason": "control request used"
+    },
+    {
+     "gate": "G8",
+     "name": "Duplicate path of another finding",
+     "result": "PASS",
+     "reason": "no other finding on this path"
+    },
+    {
+     "gate": "G9",
+     "name": "Report fields or figures missing",
+     "result": "FAIL",
+     "reason": "missing report fields or figures: ['observation', 'impact', 'scenario', 'remediation', 'references', 'screenshots']"
+    }
+   ],
+   "cvss_score": null,
+   "cvss_version": null,
+   "cvss_severity": null,
+   "created_at": "2026-12-04T05:55:30.267Z",
+   "chain_from": [],
+   "chain_to": [],
+   "layer": "infrastructure",
+   "assets": [
+    "svc:10.77.0.10:443"
+   ]
+  },
+  {
+   "finding_id": "F-74831f7333",
+   "source": "model",
+   "source_kind": "model",
+   "review_status": "validated",
+   "adapter": "model",
+   "live_or_fixture": "live",
+   "title": "nginx 1.18.0 on the edge is in the range of CVE-2021-23017",
+   "severity": "high",
+   "cwe": "1104",
+   "owasp": "A06:2021 - Vulnerable and Outdated Components",
+   "cvss_vector": null,
+   "tool_ref": "",
+   "row_id": null,
+   "url": "",
+   "param": "",
+   "evidence_ids": [
+    "EV-5d7e84f6045b"
+   ],
+   "validation_evidence": [
+    {
+     "id": "EV-8b868c02593f",
+     "path": "evidence/EV-8b868c02593f.json"
+    }
+   ],
+   "duplicate_of": null,
+   "likely_false_positive": null,
+   "triage_note": null,
+   "reviewer": null,
+   "reviewed_at": null,
+   "chained_from": [],
+   "severity_note": "",
+   "review_notes": [],
+   "related": [],
+   "superseded_by": null,
+   "severity_override": null,
+   "override_reason": null,
+   "observation": "",
+   "impact": "",
+   "scenario": [],
+   "remediation": [],
+   "references": [
+    {
+     "title": "CWE-1104: Use of Unmaintained Third Party Components",
+     "url": ""
+    }
+   ],
+   "screenshots": [],
+   "cvss_score_stored": null,
+   "severity_as_given": "high",
+   "confidence": "",
+   "description": "",
+   "reproduction": "",
+   "evidence": [
+    {
+     "id": "EV-5d7e84f6045b",
+     "path": "evidence/EV-5d7e84f6045b.json"
+    }
+   ],
+   "integrity_warnings": [],
+   "retest": null,
+   "retest_note": null,
+   "remediation_status": null,
+   "instances": [
+    {
+     "instance_id": "I-8da4ca92c8",
+     "method": "RECON",
+     "url": "svc:10.77.0.10:443",
+     "param": "",
+     "status": "proposed",
+     "evidence_ids": [
+      "EV-5d7e84f6045b"
+     ],
+     "endpoint": "svc:10.77.0.10:443",
+     "validated": false
+    }
+   ],
+   "alerts_by_url": {},
+   "reviewer_checks": [
+    {
+     "gate": "G1",
+     "name": "Hygiene-only issue rated above Low",
+     "result": "PASS",
+     "reason": "not a hygiene-only issue, or rated Low or below"
+    },
+    {
+     "gate": "G2",
+     "name": "Speculative claim without proving evidence",
+     "result": "PASS",
+     "reason": "no speculative wording, or the claim is proved by a replay"
+    },
+    {
+     "gate": "G3",
+     "name": "Dismissal notes without a browser attempt or WAF evidence",
+     "result": "PASS",
+     "reason": "no unsupported dismissals in this class"
+    },
+    {
+     "gate": "G4",
+     "name": "Class playbook skill not read in this run",
+     "result": "PASS",
+     "reason": "no playbook skill for this class"
+    },
+    {
+     "gate": "G5",
+     "name": "Severity above the CVSS band without a severity note",
+     "result": "PASS",
+     "reason": "no CVSS vector to compare"
+    },
+    {
+     "gate": "G6",
+     "name": "Single instance while the class has untested surfaces",
+     "result": "FAIL",
+     "reason": "one affected URL while 8 known_vulnerable_version cell(s) are untested: apply the sweep rule and test the class on every other surface"
+    },
+    {
+     "gate": "G7",
+     "name": "Validated without a control request",
+     "result": "PASS",
+     "reason": "control request used"
+    },
+    {
+     "gate": "G8",
+     "name": "Duplicate path of another finding",
+     "result": "PASS",
+     "reason": "no other finding on this path"
+    },
+    {
+     "gate": "G9",
+     "name": "Report fields or figures missing",
+     "result": "FAIL",
+     "reason": "missing report fields or figures: ['observation', 'impact', 'scenario', 'remediation', 'references', 'screenshots']"
+    }
+   ],
+   "cvss_score": null,
+   "cvss_version": null,
+   "cvss_severity": null,
+   "created_at": "2026-12-04T05:55:31.225Z",
+   "chain_from": [],
+   "chain_to": [],
+   "layer": "infrastructure",
+   "assets": [
+    "svc:10.77.0.20:8080",
+    "svc:10.77.0.21:6379",
+    "svc:10.77.0.22:21",
+    "svc:10.77.0.10:80",
+    "svc:10.77.0.10:443",
+    "svc:10.77.0.12:3000",
+    "svc:10.77.0.2:53",
+    "svc:10.77.0.13:80",
+    "svc:10.77.0.11:8000"
+   ]
+  },
+  {
+   "finding_id": "F-6669f62c49",
+   "source": "model",
+   "source_kind": "model",
+   "review_status": "validated",
+   "adapter": "model",
+   "live_or_fixture": "live",
+   "title": "Redis on the cache host answers anyone on the network without a password",
+   "severity": "high",
+   "cwe": "306",
+   "owasp": "A07:2021 - Identification and Authentication Failures",
+   "cvss_vector": null,
+   "tool_ref": "",
+   "row_id": null,
+   "url": "",
+   "param": "",
+   "evidence_ids": [
+    "EV-d7eb0796ccf7"
+   ],
+   "validation_evidence": [
+    {
+     "id": "EV-2867967877e6",
+     "path": "evidence/EV-2867967877e6.json"
+    },
+    {
+     "id": "EV-59c6380faaa8",
+     "path": "evidence/EV-59c6380faaa8.json"
+    }
+   ],
+   "duplicate_of": null,
+   "likely_false_positive": null,
+   "triage_note": null,
+   "reviewer": null,
+   "reviewed_at": null,
+   "chained_from": [],
+   "severity_note": "",
+   "review_notes": [],
+   "related": [],
+   "superseded_by": null,
+   "severity_override": null,
+   "override_reason": null,
+   "observation": "",
+   "impact": "",
+   "scenario": [],
+   "remediation": [],
+   "references": [
+    {
+     "title": "CWE-306: Missing Authentication for Critical Functionality",
+     "url": ""
+    }
+   ],
+   "screenshots": [],
+   "cvss_score_stored": null,
+   "severity_as_given": "high",
+   "confidence": "",
+   "description": "",
+   "reproduction": "",
+   "evidence": [
+    {
+     "id": "EV-d7eb0796ccf7",
+     "path": "evidence/EV-d7eb0796ccf7.json"
+    }
+   ],
+   "integrity_warnings": [],
+   "retest": null,
+   "retest_note": null,
+   "remediation_status": null,
+   "instances": [
+    {
+     "instance_id": "I-c53e8b780e",
+     "method": "RECON",
+     "url": "svc:10.77.0.21:6379",
+     "param": "",
+     "status": "proposed",
+     "evidence_ids": [
+      "EV-d7eb0796ccf7"
+     ],
+     "endpoint": "svc:10.77.0.21:6379",
+     "validated": false
+    }
+   ],
+   "alerts_by_url": {},
+   "reviewer_checks": [
+    {
+     "gate": "G1",
+     "name": "Hygiene-only issue rated above Low",
+     "result": "PASS",
+     "reason": "not a hygiene-only issue, or rated Low or below"
+    },
+    {
+     "gate": "G2",
+     "name": "Speculative claim without proving evidence",
+     "result": "PASS",
+     "reason": "no speculative wording, or the claim is proved by a replay"
+    },
+    {
+     "gate": "G3",
+     "name": "Dismissal notes without a browser attempt or WAF evidence",
+     "result": "PASS",
+     "reason": "no unsupported dismissals in this class"
+    },
+    {
+     "gate": "G4",
+     "name": "Class playbook skill not read in this run",
+     "result": "PASS",
+     "reason": "no playbook skill for this class"
+    },
+    {
+     "gate": "G5",
+     "name": "Severity above the CVSS band without a severity note",
+     "result": "PASS",
+     "reason": "no CVSS vector to compare"
+    },
+    {
+     "gate": "G6",
+     "name": "Single instance while the class has untested surfaces",
+     "result": "PASS",
+     "reason": "several instances, or no untested surface of this class"
+    },
+    {
+     "gate": "G7",
+     "name": "Validated without a control request",
+     "result": "PASS",
+     "reason": "control request used"
+    },
+    {
+     "gate": "G8",
+     "name": "Duplicate path of another finding",
+     "result": "PASS",
+     "reason": "no other finding on this path"
+    },
+    {
+     "gate": "G9",
+     "name": "Report fields or figures missing",
+     "result": "FAIL",
+     "reason": "missing report fields or figures: ['observation', 'impact', 'scenario', 'remediation', 'references', 'screenshots']"
+    }
+   ],
+   "cvss_score": null,
+   "cvss_version": null,
+   "cvss_severity": null,
+   "created_at": "2026-12-04T05:55:31.498Z",
+   "chain_from": [],
+   "chain_to": [],
+   "layer": "infrastructure",
+   "assets": [
+    "svc:10.77.0.21:6379"
+   ]
+  },
+  {
+   "finding_id": "F-4d40acd2e1",
+   "source": "model",
+   "source_kind": "model",
+   "review_status": "validated",
+   "adapter": "model",
+   "live_or_fixture": "live",
+   "title": "The device console accepts the vendor's default sign-in",
+   "severity": "critical",
+   "cwe": "798",
+   "owasp": "A07:2021 - Identification and Authentication Failures",
+   "cvss_vector": null,
+   "tool_ref": "",
+   "row_id": null,
+   "url": "",
+   "param": "",
+   "evidence_ids": [
+    "EV-6555c87d9fe2"
+   ],
+   "validation_evidence": [
+    {
+     "id": "EV-db097fbf14c0",
+     "path": "evidence/EV-db097fbf14c0.json"
+    }
+   ],
+   "duplicate_of": null,
+   "likely_false_positive": null,
+   "triage_note": null,
+   "reviewer": null,
+   "reviewed_at": null,
+   "chained_from": [],
+   "severity_note": "",
+   "review_notes": [],
+   "related": [],
+   "superseded_by": null,
+   "severity_override": null,
+   "override_reason": null,
+   "observation": "",
+   "impact": "",
+   "scenario": [],
+   "remediation": [],
+   "references": [
+    {
+     "title": "CWE-798: Use of Hard-coded Credentials",
+     "url": ""
+    }
+   ],
+   "screenshots": [],
+   "cvss_score_stored": null,
+   "severity_as_given": "critical",
+   "confidence": "",
+   "description": "",
+   "reproduction": "",
+   "evidence": [
+    {
+     "id": "EV-6555c87d9fe2",
+     "path": "evidence/EV-6555c87d9fe2.json"
+    }
+   ],
+   "integrity_warnings": [],
+   "retest": null,
+   "retest_note": null,
+   "remediation_status": null,
+   "instances": [
+    {
+     "instance_id": "I-36f6485f1d",
+     "method": "RECON",
+     "url": "svc:10.77.0.20:8080",
+     "param": "",
+     "status": "proposed",
+     "evidence_ids": [
+      "EV-6555c87d9fe2"
+     ],
+     "endpoint": "svc:10.77.0.20:8080",
+     "validated": false
+    }
+   ],
+   "alerts_by_url": {},
+   "reviewer_checks": [
+    {
+     "gate": "G1",
+     "name": "Hygiene-only issue rated above Low",
+     "result": "PASS",
+     "reason": "not a hygiene-only issue, or rated Low or below"
+    },
+    {
+     "gate": "G2",
+     "name": "Speculative claim without proving evidence",
+     "result": "PASS",
+     "reason": "no speculative wording, or the claim is proved by a replay"
+    },
+    {
+     "gate": "G3",
+     "name": "Dismissal notes without a browser attempt or WAF evidence",
+     "result": "PASS",
+     "reason": "no unsupported dismissals in this class"
+    },
+    {
+     "gate": "G4",
+     "name": "Class playbook skill not read in this run",
+     "result": "PASS",
+     "reason": "no playbook skill for this class"
+    },
+    {
+     "gate": "G5",
+     "name": "Severity above the CVSS band without a severity note",
+     "result": "PASS",
+     "reason": "no CVSS vector to compare"
+    },
+    {
+     "gate": "G6",
+     "name": "Single instance while the class has untested surfaces",
+     "result": "PASS",
+     "reason": "several instances, or no untested surface of this class"
+    },
+    {
+     "gate": "G7",
+     "name": "Validated without a control request",
+     "result": "PASS",
+     "reason": "control request used"
+    },
+    {
+     "gate": "G8",
+     "name": "Duplicate path of another finding",
+     "result": "PASS",
+     "reason": "no other finding on this path"
+    },
+    {
+     "gate": "G9",
+     "name": "Report fields or figures missing",
+     "result": "FAIL",
+     "reason": "missing report fields or figures: ['observation', 'impact', 'scenario', 'remediation', 'references', 'screenshots']"
+    }
+   ],
+   "cvss_score": null,
+   "cvss_version": null,
+   "cvss_severity": null,
+   "created_at": "2026-12-04T05:55:39.283Z",
+   "chain_from": [],
+   "chain_to": [],
+   "layer": "infrastructure",
+   "assets": [
+    "svc:10.77.0.20:8080"
+   ]
+  },
+  {
+   "finding_id": "F-4b5c90d86b",
+   "source": "model",
+   "source_kind": "model",
+   "review_status": "validated",
+   "adapter": "model",
+   "live_or_fixture": "live",
+   "title": "A database backup (backup.sql) and .git metadata can be downloaded from the portal",
+   "severity": "high",
+   "cwe": "538",
+   "owasp": "A01:2021 - Broken Access Control",
+   "cvss_vector": null,
+   "tool_ref": "",
+   "row_id": null,
+   "url": "",
+   "param": "",
+   "evidence_ids": [
+    "EV-46672036e658"
+   ],
+   "validation_evidence": [
+    {
+     "id": "EV-05c4751dbf00",
+     "path": "evidence/EV-05c4751dbf00.json"
+    }
+   ],
+   "duplicate_of": null,
+   "likely_false_positive": null,
+   "triage_note": null,
+   "reviewer": null,
+   "reviewed_at": null,
+   "chained_from": [],
+   "severity_note": "",
+   "review_notes": [],
+   "related": [],
+   "superseded_by": null,
+   "severity_override": null,
+   "override_reason": null,
+   "observation": "",
+   "impact": "",
+   "scenario": [],
+   "remediation": [],
+   "references": [
+    {
+     "title": "CWE-538: Insertion of Sensitive Information into Externally-Accessible File or Directory",
+     "url": ""
+    }
+   ],
+   "screenshots": [],
+   "cvss_score_stored": null,
+   "severity_as_given": "high",
+   "confidence": "",
+   "description": "",
+   "reproduction": "",
+   "evidence": [
+    {
+     "id": "EV-46672036e658",
+     "path": "evidence/EV-46672036e658.json"
+    }
+   ],
+   "integrity_warnings": [],
+   "retest": null,
+   "retest_note": null,
+   "remediation_status": null,
+   "instances": [
+    {
+     "instance_id": "I-14165778e6",
+     "method": "RECON",
+     "url": "svc:10.77.0.13:80",
+     "param": "",
+     "status": "proposed",
+     "evidence_ids": [
+      "EV-46672036e658"
+     ],
+     "endpoint": "svc:10.77.0.13:80",
+     "validated": false
+    }
+   ],
+   "alerts_by_url": {},
+   "reviewer_checks": [
+    {
+     "gate": "G1",
+     "name": "Hygiene-only issue rated above Low",
+     "result": "PASS",
+     "reason": "not a hygiene-only issue, or rated Low or below"
+    },
+    {
+     "gate": "G2",
+     "name": "Speculative claim without proving evidence",
+     "result": "PASS",
+     "reason": "no speculative wording, or the claim is proved by a replay"
+    },
+    {
+     "gate": "G3",
+     "name": "Dismissal notes without a browser attempt or WAF evidence",
+     "result": "PASS",
+     "reason": "no unsupported dismissals in this class"
+    },
+    {
+     "gate": "G4",
+     "name": "Class playbook skill not read in this run",
+     "result": "PASS",
+     "reason": "no playbook skill for this class"
+    },
+    {
+     "gate": "G5",
+     "name": "Severity above the CVSS band without a severity note",
+     "result": "PASS",
+     "reason": "no CVSS vector to compare"
+    },
+    {
+     "gate": "G6",
+     "name": "Single instance while the class has untested surfaces",
+     "result": "FAIL",
+     "reason": "one affected URL while 4 exposed_files cell(s) are untested: apply the sweep rule and test the class on every other surface"
+    },
+    {
+     "gate": "G7",
+     "name": "Validated without a control request",
+     "result": "PASS",
+     "reason": "control request used"
+    },
+    {
+     "gate": "G8",
+     "name": "Duplicate path of another finding",
+     "result": "PASS",
+     "reason": "no other finding on this path"
+    },
+    {
+     "gate": "G9",
+     "name": "Report fields or figures missing",
+     "result": "FAIL",
+     "reason": "missing report fields or figures: ['observation', 'impact', 'scenario', 'remediation', 'references', 'screenshots']"
+    }
+   ],
+   "cvss_score": null,
+   "cvss_version": null,
+   "cvss_severity": null,
+   "created_at": "2026-12-04T05:55:39.422Z",
+   "chain_from": [],
+   "chain_to": [],
+   "layer": "infrastructure",
+   "assets": [
+    "svc:10.77.0.13:80"
+   ]
+  },
+  {
+   "finding_id": "F-f58fa81c15",
+   "source": "model",
+   "source_kind": "model",
+   "review_status": "validated",
+   "adapter": "model",
+   "live_or_fixture": "live",
+   "title": "A staging site answers on the edge under a name that no DNS record lists",
+   "severity": "medium",
+   "cwe": "200",
+   "owasp": "A01:2021 - Broken Access Control",
+   "cvss_vector": null,
+   "tool_ref": "",
+   "row_id": null,
+   "url": "",
+   "param": "",
+   "evidence_ids": [
+    "EV-4f103ce4b491"
+   ],
+   "validation_evidence": [
+    {
+     "id": "EV-712223747b13",
+     "path": "evidence/EV-712223747b13.json"
+    }
+   ],
+   "duplicate_of": null,
+   "likely_false_positive": null,
+   "triage_note": null,
+   "reviewer": null,
+   "reviewed_at": null,
+   "chained_from": [],
+   "severity_note": "",
+   "review_notes": [],
+   "related": [
+    "F-82d256a271"
+   ],
+   "superseded_by": null,
+   "severity_override": null,
+   "override_reason": null,
+   "observation": "",
+   "impact": "",
+   "scenario": [],
+   "remediation": [],
+   "references": [
+    {
+     "title": "CWE-200: Exposure of Sensitive Information to an Unauthorized Actor",
+     "url": ""
+    }
+   ],
+   "screenshots": [],
+   "cvss_score_stored": null,
+   "severity_as_given": "medium",
+   "confidence": "",
+   "description": "",
+   "reproduction": "",
+   "evidence": [
+    {
+     "id": "EV-4f103ce4b491",
+     "path": "evidence/EV-4f103ce4b491.json"
+    }
+   ],
+   "integrity_warnings": [],
+   "retest": null,
+   "retest_note": null,
+   "remediation_status": null,
+   "instances": [],
+   "alerts_by_url": {},
+   "reviewer_checks": [
+    {
+     "gate": "G1",
+     "name": "Hygiene-only issue rated above Low",
+     "result": "PASS",
+     "reason": "not a hygiene-only issue, or rated Low or below"
+    },
+    {
+     "gate": "G2",
+     "name": "Speculative claim without proving evidence",
+     "result": "PASS",
+     "reason": "no speculative wording, or the claim is proved by a replay"
+    },
+    {
+     "gate": "G3",
+     "name": "Dismissal notes without a browser attempt or WAF evidence",
+     "result": "PASS",
+     "reason": "no unsupported dismissals in this class"
+    },
+    {
+     "gate": "G4",
+     "name": "Class playbook skill not read in this run",
+     "result": "PASS",
+     "reason": "no playbook skill for this class"
+    },
+    {
+     "gate": "G5",
+     "name": "Severity above the CVSS band without a severity note",
+     "result": "PASS",
+     "reason": "no CVSS vector to compare"
+    },
+    {
+     "gate": "G6",
+     "name": "Single instance while the class has untested surfaces",
+     "result": "PASS",
+     "reason": "several instances, or no untested surface of this class"
+    },
+    {
+     "gate": "G7",
+     "name": "Validated without a control request",
+     "result": "PASS",
+     "reason": "control request used"
+    },
+    {
+     "gate": "G8",
+     "name": "Duplicate path of another finding",
+     "result": "PASS",
+     "reason": "no other finding on this path"
+    },
+    {
+     "gate": "G9",
+     "name": "Report fields or figures missing",
+     "result": "FAIL",
+     "reason": "missing report fields or figures: ['observation', 'impact', 'scenario', 'remediation', 'references', 'screenshots']"
+    }
+   ],
+   "cvss_score": null,
+   "cvss_version": null,
+   "cvss_severity": null,
+   "created_at": "2026-12-04T05:55:39.578Z",
+   "chain_from": [],
+   "chain_to": [],
+   "layer": "infrastructure",
+   "assets": [
+    "svc:10.77.0.10:80",
+    "svc:10.77.0.10:443",
+    "host:10.77.0.10"
+   ]
+  },
+  {
+   "finding_id": "F-cb76d9e4ef",
+   "source": "model",
+   "source_kind": "model",
+   "review_status": "validated",
+   "adapter": "model",
+   "live_or_fixture": "live",
+   "title": "The staging site serves its environment file (.env)",
+   "severity": "high",
+   "cwe": "538",
+   "owasp": "A01:2021 - Broken Access Control",
+   "cvss_vector": null,
+   "tool_ref": "",
+   "row_id": null,
+   "url": "",
+   "param": "",
+   "evidence_ids": [
+    "EV-058235288a96"
+   ],
+   "validation_evidence": [
+    {
+     "id": "EV-096e8485eecc",
+     "path": "evidence/EV-096e8485eecc.json"
+    }
+   ],
+   "duplicate_of": null,
+   "likely_false_positive": null,
+   "triage_note": null,
+   "reviewer": null,
+   "reviewed_at": null,
+   "chained_from": [],
+   "severity_note": "",
+   "review_notes": [],
+   "related": [
+    "F-4b5c90d86b"
+   ],
+   "superseded_by": null,
+   "severity_override": null,
+   "override_reason": null,
+   "observation": "",
+   "impact": "",
+   "scenario": [],
+   "remediation": [],
+   "references": [
+    {
+     "title": "CWE-538: Insertion of Sensitive Information into Externally-Accessible File or Directory",
+     "url": ""
+    }
+   ],
+   "screenshots": [],
+   "cvss_score_stored": null,
+   "severity_as_given": "high",
+   "confidence": "",
+   "description": "",
+   "reproduction": "",
+   "evidence": [
+    {
+     "id": "EV-058235288a96",
+     "path": "evidence/EV-058235288a96.json"
+    }
+   ],
+   "integrity_warnings": [],
+   "retest": null,
+   "retest_note": null,
+   "remediation_status": null,
+   "instances": [
+    {
+     "instance_id": "I-63b35a12d2",
+     "method": "RECON",
+     "url": "svc:10.77.0.10:80",
+     "param": "",
+     "status": "proposed",
+     "evidence_ids": [
+      "EV-058235288a96"
+     ],
+     "endpoint": "svc:10.77.0.10:80",
+     "validated": false
+    }
+   ],
+   "alerts_by_url": {},
+   "reviewer_checks": [
+    {
+     "gate": "G1",
+     "name": "Hygiene-only issue rated above Low",
+     "result": "PASS",
+     "reason": "not a hygiene-only issue, or rated Low or below"
+    },
+    {
+     "gate": "G2",
+     "name": "Speculative claim without proving evidence",
+     "result": "PASS",
+     "reason": "no speculative wording, or the claim is proved by a replay"
+    },
+    {
+     "gate": "G3",
+     "name": "Dismissal notes without a browser attempt or WAF evidence",
+     "result": "PASS",
+     "reason": "no unsupported dismissals in this class"
+    },
+    {
+     "gate": "G4",
+     "name": "Class playbook skill not read in this run",
+     "result": "PASS",
+     "reason": "no playbook skill for this class"
+    },
+    {
+     "gate": "G5",
+     "name": "Severity above the CVSS band without a severity note",
+     "result": "PASS",
+     "reason": "no CVSS vector to compare"
+    },
+    {
+     "gate": "G6",
+     "name": "Single instance while the class has untested surfaces",
+     "result": "FAIL",
+     "reason": "one affected URL while 4 exposed_files cell(s) are untested: apply the sweep rule and test the class on every other surface"
+    },
+    {
+     "gate": "G7",
+     "name": "Validated without a control request",
+     "result": "PASS",
+     "reason": "control request used"
+    },
+    {
+     "gate": "G8",
+     "name": "Duplicate path of another finding",
+     "result": "PASS",
+     "reason": "no other finding on this path"
+    },
+    {
+     "gate": "G9",
+     "name": "Report fields or figures missing",
+     "result": "FAIL",
+     "reason": "missing report fields or figures: ['observation', 'impact', 'scenario', 'remediation', 'references', 'screenshots']"
+    }
+   ],
+   "cvss_score": null,
+   "cvss_version": null,
+   "cvss_severity": null,
+   "created_at": "2026-12-04T05:55:39.648Z",
+   "chain_from": [],
+   "chain_to": [],
+   "layer": "infrastructure",
+   "assets": [
+    "svc:10.77.0.10:80",
+    "host:staging.lab.test"
+   ]
+  },
+  {
+   "finding_id": "F-a0abd9701e",
+   "source": "model",
+   "source_kind": "model",
+   "review_status": "validated",
+   "adapter": "model",
+   "live_or_fixture": "live",
+   "title": "The portal server answers for www.lab.test directly, so the edge can be bypassed",
+   "severity": "medium",
+   "cwe": "668",
+   "owasp": "A01:2021 - Broken Access Control",
+   "cvss_vector": null,
+   "tool_ref": "",
+   "row_id": null,
+   "url": "",
+   "param": "",
+   "evidence_ids": [
+    "EV-2ed7224a8dff"
+   ],
+   "validation_evidence": [
+    {
+     "id": "EV-eb153825b759",
+     "path": "evidence/EV-eb153825b759.json"
+    }
+   ],
+   "duplicate_of": null,
+   "likely_false_positive": null,
+   "triage_note": null,
+   "reviewer": null,
+   "reviewed_at": null,
+   "chained_from": [],
+   "severity_note": "",
+   "review_notes": [],
+   "related": [],
+   "superseded_by": null,
+   "severity_override": null,
+   "override_reason": null,
+   "observation": "",
+   "impact": "",
+   "scenario": [],
+   "remediation": [],
+   "references": [],
+   "screenshots": [],
+   "cvss_score_stored": null,
+   "severity_as_given": "medium",
+   "confidence": "",
+   "description": "",
+   "reproduction": "",
+   "evidence": [
+    {
+     "id": "EV-2ed7224a8dff",
+     "path": "evidence/EV-2ed7224a8dff.json"
+    }
+   ],
+   "integrity_warnings": [],
+   "retest": null,
+   "retest_note": null,
+   "remediation_status": null,
+   "instances": [],
+   "alerts_by_url": {},
+   "reviewer_checks": [
+    {
+     "gate": "G1",
+     "name": "Hygiene-only issue rated above Low",
+     "result": "PASS",
+     "reason": "not a hygiene-only issue, or rated Low or below"
+    },
+    {
+     "gate": "G2",
+     "name": "Speculative claim without proving evidence",
+     "result": "PASS",
+     "reason": "no speculative wording, or the claim is proved by a replay"
+    },
+    {
+     "gate": "G3",
+     "name": "Dismissal notes without a browser attempt or WAF evidence",
+     "result": "PASS",
+     "reason": "no unsupported dismissals in this class"
+    },
+    {
+     "gate": "G4",
+     "name": "Class playbook skill not read in this run",
+     "result": "PASS",
+     "reason": "no playbook skill for this class"
+    },
+    {
+     "gate": "G5",
+     "name": "Severity above the CVSS band without a severity note",
+     "result": "PASS",
+     "reason": "no CVSS vector to compare"
+    },
+    {
+     "gate": "G6",
+     "name": "Single instance while the class has untested surfaces",
+     "result": "PASS",
+     "reason": "several instances, or no untested surface of this class"
+    },
+    {
+     "gate": "G7",
+     "name": "Validated without a control request",
+     "result": "PASS",
+     "reason": "control request used"
+    },
+    {
+     "gate": "G8",
+     "name": "Duplicate path of another finding",
+     "result": "PASS",
+     "reason": "no other finding on this path"
+    },
+    {
+     "gate": "G9",
+     "name": "Report fields or figures missing",
+     "result": "FAIL",
+     "reason": "missing report fields or figures: ['observation', 'impact', 'scenario', 'remediation', 'references', 'screenshots']"
+    }
+   ],
+   "cvss_score": null,
+   "cvss_version": null,
+   "cvss_severity": null,
+   "created_at": "2026-12-04T05:55:39.803Z",
+   "chain_from": [],
+   "chain_to": [],
+   "layer": "infrastructure",
+   "assets": [
+    "svc:10.77.0.13:80",
+    "host:10.77.0.13"
+   ]
+  },
+  {
+   "finding_id": "F-e1e1e48a3a",
+   "source": "model",
+   "source_kind": "model",
+   "review_status": "validated",
+   "adapter": "model",
+   "live_or_fixture": "live",
+   "title": "An FTP service is open on the files host",
+   "severity": "low",
+   "cwe": "668",
+   "owasp": "A01:2021 - Broken Access Control",
+   "cvss_vector": null,
+   "tool_ref": "",
+   "row_id": null,
+   "url": "",
+   "param": "",
+   "evidence_ids": [
+    "EV-0d7cd6d8644c"
+   ],
+   "validation_evidence": [
+    {
+     "id": "EV-b4b91ee0b355",
+     "path": "evidence/EV-b4b91ee0b355.json"
+    },
+    {
+     "id": "EV-35629f31f4bc",
+     "path": "evidence/EV-35629f31f4bc.json"
+    }
+   ],
+   "duplicate_of": null,
+   "likely_false_positive": null,
+   "triage_note": null,
+   "reviewer": null,
+   "reviewed_at": null,
+   "chained_from": [],
+   "severity_note": "",
+   "review_notes": [],
+   "related": [
+    "F-a0abd9701e"
+   ],
+   "superseded_by": null,
+   "severity_override": null,
+   "override_reason": null,
+   "observation": "",
+   "impact": "",
+   "scenario": [],
+   "remediation": [],
+   "references": [],
+   "screenshots": [],
+   "cvss_score_stored": null,
+   "severity_as_given": "low",
+   "confidence": "",
+   "description": "",
+   "reproduction": "",
+   "evidence": [
+    {
+     "id": "EV-0d7cd6d8644c",
+     "path": "evidence/EV-0d7cd6d8644c.json"
+    }
+   ],
+   "integrity_warnings": [],
+   "retest": null,
+   "retest_note": null,
+   "remediation_status": null,
+   "instances": [
+    {
+     "instance_id": "I-54c9b4a57a",
+     "method": "RECON",
+     "url": "svc:10.77.0.22:21",
+     "param": "",
+     "status": "proposed",
+     "evidence_ids": [
+      "EV-0d7cd6d8644c"
+     ],
+     "endpoint": "svc:10.77.0.22:21",
+     "validated": false
+    }
+   ],
+   "alerts_by_url": {},
+   "reviewer_checks": [
+    {
+     "gate": "G1",
+     "name": "Hygiene-only issue rated above Low",
+     "result": "PASS",
+     "reason": "not a hygiene-only issue, or rated Low or below"
+    },
+    {
+     "gate": "G2",
+     "name": "Speculative claim without proving evidence",
+     "result": "PASS",
+     "reason": "no speculative wording, or the claim is proved by a replay"
+    },
+    {
+     "gate": "G3",
+     "name": "Dismissal notes without a browser attempt or WAF evidence",
+     "result": "PASS",
+     "reason": "no unsupported dismissals in this class"
+    },
+    {
+     "gate": "G4",
+     "name": "Class playbook skill not read in this run",
+     "result": "PASS",
+     "reason": "no playbook skill for this class"
+    },
+    {
+     "gate": "G5",
+     "name": "Severity above the CVSS band without a severity note",
+     "result": "PASS",
+     "reason": "no CVSS vector to compare"
+    },
+    {
+     "gate": "G6",
+     "name": "Single instance while the class has untested surfaces",
+     "result": "PASS",
+     "reason": "several instances, or no untested surface of this class"
+    },
+    {
+     "gate": "G7",
+     "name": "Validated without a control request",
+     "result": "PASS",
+     "reason": "control request used"
+    },
+    {
+     "gate": "G8",
+     "name": "Duplicate path of another finding",
+     "result": "PASS",
+     "reason": "no other finding on this path"
+    },
+    {
+     "gate": "G9",
+     "name": "Report fields or figures missing",
+     "result": "FAIL",
+     "reason": "missing report fields or figures: ['observation', 'impact', 'scenario', 'remediation', 'references', 'screenshots']"
+    }
+   ],
+   "cvss_score": null,
+   "cvss_version": null,
+   "cvss_severity": null,
+   "created_at": "2026-12-04T05:55:39.854Z",
+   "chain_from": [],
+   "chain_to": [],
+   "layer": "infrastructure",
+   "assets": [
+    "svc:10.77.0.22:21"
+   ]
+  },
+  {
+   "finding_id": "F-cdfe970d3b",
+   "source": "model",
+   "source_kind": "model",
+   "review_status": "validated",
+   "adapter": "model",
+   "live_or_fixture": "live",
+   "title": "The edge sends no HSTS header on its TLS site",
+   "severity": "low",
+   "cwe": "319",
+   "owasp": "A02:2021 - Cryptographic Failures",
+   "cvss_vector": null,
+   "tool_ref": "",
+   "row_id": null,
+   "url": "",
+   "param": "",
+   "evidence_ids": [
+    "EV-4f103ce4b491"
+   ],
+   "validation_evidence": [
+    {
+     "id": "EV-e377dcfabef2",
+     "path": "evidence/EV-e377dcfabef2.json"
+    }
+   ],
+   "duplicate_of": null,
+   "likely_false_positive": null,
+   "triage_note": null,
+   "reviewer": null,
+   "reviewed_at": null,
+   "chained_from": [],
+   "severity_note": "",
+   "review_notes": [],
+   "related": [],
+   "superseded_by": null,
+   "severity_override": null,
+   "override_reason": null,
+   "observation": "",
+   "impact": "",
+   "scenario": [],
+   "remediation": [],
+   "references": [
+    {
+     "title": "CWE-319: Cleartext Transmission of Sensitive Information",
+     "url": ""
+    }
+   ],
+   "screenshots": [],
+   "cvss_score_stored": null,
+   "severity_as_given": "low",
+   "confidence": "",
+   "description": "",
+   "reproduction": "",
+   "evidence": [
+    {
+     "id": "EV-4f103ce4b491",
+     "path": "evidence/EV-4f103ce4b491.json"
+    }
+   ],
+   "integrity_warnings": [],
+   "retest": null,
+   "retest_note": null,
+   "remediation_status": null,
+   "instances": [
+    {
+     "instance_id": "I-3e136a04ad",
+     "method": "RECON",
+     "url": "svc:10.77.0.10:443",
+     "param": "",
+     "status": "proposed",
+     "evidence_ids": [
+      "EV-4f103ce4b491"
+     ],
+     "endpoint": "svc:10.77.0.10:443",
+     "validated": false
+    }
+   ],
+   "alerts_by_url": {},
+   "reviewer_checks": [
+    {
+     "gate": "G1",
+     "name": "Hygiene-only issue rated above Low",
+     "result": "PASS",
+     "reason": "not a hygiene-only issue, or rated Low or below"
+    },
+    {
+     "gate": "G2",
+     "name": "Speculative claim without proving evidence",
+     "result": "PASS",
+     "reason": "no speculative wording, or the claim is proved by a replay"
+    },
+    {
+     "gate": "G3",
+     "name": "Dismissal notes without a browser attempt or WAF evidence",
+     "result": "PASS",
+     "reason": "no unsupported dismissals in this class"
+    },
+    {
+     "gate": "G4",
+     "name": "Class playbook skill not read in this run",
+     "result": "PASS",
+     "reason": "no playbook skill for this class"
+    },
+    {
+     "gate": "G5",
+     "name": "Severity above the CVSS band without a severity note",
+     "result": "PASS",
+     "reason": "no CVSS vector to compare"
+    },
+    {
+     "gate": "G6",
+     "name": "Single instance while the class has untested surfaces",
+     "result": "FAIL",
+     "reason": "one affected URL while 5 hardening cell(s) are untested: apply the sweep rule and test the class on every other surface"
+    },
+    {
+     "gate": "G7",
+     "name": "Validated without a control request",
+     "result": "PASS",
+     "reason": "control request used"
+    },
+    {
+     "gate": "G8",
+     "name": "Duplicate path of another finding",
+     "result": "PASS",
+     "reason": "no other finding on this path"
+    },
+    {
+     "gate": "G9",
+     "name": "Report fields or figures missing",
+     "result": "FAIL",
+     "reason": "missing report fields or figures: ['observation', 'impact', 'scenario', 'remediation', 'references', 'screenshots']"
+    }
+   ],
+   "cvss_score": null,
+   "cvss_version": null,
+   "cvss_severity": null,
+   "created_at": "2026-12-04T05:55:41.695Z",
+   "chain_from": [],
+   "chain_to": [],
+   "layer": "infrastructure",
+   "assets": [
+    "svc:10.77.0.10:80",
+    "svc:10.77.0.10:443",
+    "host:10.77.0.10"
+   ]
+  },
+  {
+   "finding_id": "F-f4990bc98f",
+   "source": "model",
+   "source_kind": "model",
+   "review_status": "validated",
+   "adapter": "model",
+   "live_or_fixture": "live",
+   "title": "SQL injection in the staff directory",
+   "severity": "high",
+   "cwe": "89",
+   "owasp": "A03:2021 - Injection",
+   "cvss_vector": null,
+   "tool_ref": "",
+   "row_id": null,
+   "url": "http://www.lab.test/staff.php?id=1%27",
+   "param": "id",
+   "evidence_ids": [
+    "EV-abb31475808e"
+   ],
+   "validation_evidence": [
+    {
+     "id": "EV-0885da5c345e",
+     "path": "evidence/EV-0885da5c345e.json"
+    }
+   ],
+   "duplicate_of": null,
+   "likely_false_positive": null,
+   "triage_note": null,
+   "reviewer": null,
+   "reviewed_at": null,
+   "chained_from": [],
+   "severity_note": "",
+   "review_notes": [],
+   "related": [],
+   "superseded_by": null,
+   "severity_override": null,
+   "override_reason": null,
+   "observation": "",
+   "impact": "",
+   "scenario": [],
+   "remediation": [],
+   "references": [
+    {
+     "title": "CWE-89: Improper Neutralization of Special Elements used in an SQL Command",
+     "url": ""
+    }
+   ],
+   "screenshots": [],
+   "cvss_score_stored": null,
+   "severity_as_given": "high",
+   "confidence": "",
+   "description": "",
+   "reproduction": "",
+   "evidence": [
+    {
+     "id": "EV-abb31475808e",
+     "path": "evidence/EV-abb31475808e.json"
+    }
+   ],
+   "integrity_warnings": [],
+   "retest": null,
+   "retest_note": null,
+   "remediation_status": null,
+   "instances": [
+    {
+     "instance_id": "I-aed4dcedaf",
+     "method": "GET",
+     "url": "http://www.lab.test/staff.php?id=1%27",
+     "param": "id",
+     "status": "validated",
+     "evidence_ids": [
+      "EV-abb31475808e"
+     ],
+     "endpoint": "http://www.lab.test/staff.php",
+     "validated": true
+    }
+   ],
+   "alerts_by_url": {},
+   "reviewer_checks": [
+    {
+     "gate": "G1",
+     "name": "Hygiene-only issue rated above Low",
+     "result": "PASS",
+     "reason": "not a hygiene-only issue, or rated Low or below"
+    },
+    {
+     "gate": "G2",
+     "name": "Speculative claim without proving evidence",
+     "result": "PASS",
+     "reason": "no speculative wording, or the claim is proved by a replay"
+    },
+    {
+     "gate": "G3",
+     "name": "Dismissal notes without a browser attempt or WAF evidence",
+     "result": "PASS",
+     "reason": "no unsupported dismissals in this class"
+    },
+    {
+     "gate": "G4",
+     "name": "Class playbook skill not read in this run",
+     "result": "PASS",
+     "reason": "no playbook skill for this class"
+    },
+    {
+     "gate": "G5",
+     "name": "Severity above the CVSS band without a severity note",
+     "result": "PASS",
+     "reason": "no CVSS vector to compare"
+    },
+    {
+     "gate": "G6",
+     "name": "Single instance while the class has untested surfaces",
+     "result": "FAIL",
+     "reason": "one affected URL while 1 sqli cell(s) are untested: apply the sweep rule and test the class on every other surface"
+    },
+    {
+     "gate": "G7",
+     "name": "Validated without a control request",
+     "result": "FAIL",
+     "reason": "validated without a control request: run validate_finding again with control_evidence_id"
+    },
+    {
+     "gate": "G8",
+     "name": "Duplicate path of another finding",
+     "result": "PASS",
+     "reason": "no other finding on this path"
+    },
+    {
+     "gate": "G9",
+     "name": "Report fields or figures missing",
+     "result": "FAIL",
+     "reason": "missing report fields or figures: ['observation', 'impact', 'scenario', 'remediation', 'references', 'screenshots']"
+    }
+   ],
+   "cvss_score": null,
+   "cvss_version": null,
+   "cvss_severity": null,
+   "created_at": "2026-12-04T05:55:41.933Z",
+   "chain_from": [],
+   "chain_to": [],
+   "layer": "application",
+   "assets": []
+  }
+ ],
+ "scanner_imports": [],
+ "integrity_warnings": [],
+ "autonomous_activity": {
+  "send_request_requests": 2,
+  "run_shell_commands": 0,
+  "shell_isolation": "no shell commands were run",
+  "blocked_connections": 4,
+  "model_findings": 15
+ },
+ "audit": {
+  "verify_log_ok": true,
+  "events": 167,
+  "head_hash": "c0ee69ef5e764611ed53863b645820bfa1bcdb6fb7715895013815f9c5205b4b",
+  "detail": null
+ },
+ "limitations": [
+  "Rows without an AIRT verdict are not passed: see the coverage section.",
+  "Model-proposed findings and row verdicts are claims until the analyst confirms them (review_finding); only 'confirmed' and 'false_positive' are the analyst's decision.",
+  "Requests from send_request and run_shell go out without the account's session unless a session was named: by default they test unauthenticated surfaces only.",
+  "Infrastructure coverage is not complete: the attack surface section lists what was not scanned and every open cell with its reason.",
+  "1 asset(s) were found and never approved: they were not tested."
+ ],
+ "retests": null,
+ "report_mode": "draft"
+}

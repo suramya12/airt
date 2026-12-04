@@ -92,7 +92,7 @@ services:
   # under the same path.
   airt:
     profiles: [tools]
-    build: {context: .., dockerfile: lab/airt.Dockerfile}
+    build: {context: .., dockerfile: lab/airt.Dockerfile, target: scripted}
     command: ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider", "-m", "lab", "tests/test_lab_live.py"]
     dns: [10.77.0.2]
     environment:
@@ -102,3 +102,23 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - /var/airt-lab:/var/airt-lab
     networks: {lab: {ipv4_address: 10.77.0.250}}
+
+  # AIRT for a model-driven run (python lab/bench.py --model-up DIR). It idles; the analyst's Claude Code reaches
+  # it with `docker exec`: the MCP server over stdio, the guard hook, and the analyst's own approval commands.
+  # The approval popup is AIRT's own window, shown on the analyst's desktop through the display socket below
+  # (bench.py picks the path for this platform). The image holds no file that names a planted issue.
+  airt-model:
+    profiles: [model]
+    container_name: airt-lab-model
+    build: {context: .., dockerfile: lab/airt.Dockerfile, target: model}
+    command: ["python", "-c", "import time\nwhile True: time.sleep(3600)"]
+    init: true
+    dns: [10.77.0.2]
+    environment:
+      AIRT_DATA_ROOT: /var/airt-lab/model-data
+      DISPLAY: ${AIRT_LAB_DISPLAY:-:0}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /var/airt-lab:/var/airt-lab
+      - ${AIRT_LAB_DISPLAY_SOCKET:-/tmp/.X11-unix}:/tmp/.X11-unix
+    networks: {lab: {ipv4_address: 10.77.0.251}}
