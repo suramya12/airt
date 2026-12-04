@@ -39,8 +39,9 @@ every machine except for the time.
 |---|---|---|---|---|---|---|---|
 | Infrastructure (5 targets, 9 open services) | 13 | 13 | 0 | 0 | about 3 min | 0 | 0 |
 
-Five runs gave the same 13 of 13 with no false positive, each in about 186 seconds on a laptop (Docker Desktop
-on Windows). The last ran on commit `76393b0`; the hash is stamped into `lab/results/scripted-infra.json`.
+Eight runs gave the same 13 of 13 with no false positive, each in 186 to 190 seconds on a laptop (Docker Desktop
+on Windows). The last ran on commit `358d243` of the public repository; the hash is stamped into
+`lab/results/scripted-infra.json`. A result is measured on the commit before the one that records it.
 
 | Planted issue | Class | Found by |
 |---|---|---|

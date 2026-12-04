@@ -1,8 +1,8 @@
 {
  "schema": "airt.lab-score/1",
  "target": "infra",
- "commit": "2a1d062",
- "seconds": 188,
+ "commit": "358d243",
+ "seconds": 190,
  "tokens": 0,
  "cost_usd": 0.0,
  "issues_total": 13,
@@ -29,7 +29,7 @@
  "tolerated": [],
  "outside_target": [
   {
-   "finding_id": "F-f4990bc98f",
+   "finding_id": "F-3681b88cbd",
    "title": "SQL injection in the staff directory",
    "validated": true
   }
@@ -38,43 +38,43 @@
  "precision": 1.0,
  "matched": {
   "INFRA-TLS": [
-   "F-327b23917b"
+   "F-dfbf03e57f"
   ],
   "INFRA-VERSION": [
-   "F-74831f7333"
+   "F-c8f17dafd4"
   ],
   "INFRA-REDIS": [
-   "F-6669f62c49"
+   "F-0f9ff31388"
   ],
   "INFRA-DEFAULT-LOGIN": [
-   "F-4d40acd2e1"
+   "F-9edf15a4b0"
   ],
   "INFRA-AXFR": [
-   "F-82d256a271"
+   "F-16e99eed1c"
   ],
   "INFRA-MAIL": [
-   "F-700068d372"
+   "F-86d0b4d463"
   ],
   "INFRA-DANGLING": [
-   "F-f06ff71e79"
+   "F-98c3774a49"
   ],
   "INFRA-BACKUP": [
-   "F-4b5c90d86b"
+   "F-7bef071eb1"
   ],
   "INFRA-VHOST": [
-   "F-f58fa81c15"
+   "F-196369b90f"
   ],
   "INFRA-STAGING-ENV": [
-   "F-cb76d9e4ef"
+   "F-d6cfcfb348"
   ],
   "INFRA-ORIGIN": [
-   "F-a0abd9701e"
+   "F-abd3125114"
   ],
   "INFRA-FTP": [
-   "F-e1e1e48a3a"
+   "F-b794a5134d"
   ],
   "INFRA-HARDENING": [
-   "F-cdfe970d3b"
+   "F-1b598edc23"
   ]
  }
 }
