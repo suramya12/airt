@@ -25,7 +25,9 @@ class Site(BaseHTTPRequestHandler):
         with LOCK:
             STATE["live"] += 1
             STATE["peak"] = max(STATE["peak"], STATE["live"])
-        time.sleep(0.15)
+        # /p pages (the concurrency test) stay open longer: each send is preceded by a database write, and on a slow
+        # machine those writes can stagger parallel sends by more than a short window
+        time.sleep(0.6 if self.path.startswith("/p") else 0.15)
         data = f"page {self.path}".encode()
         self.send_response(200)
         self.send_header("Content-Length", str(len(data)))

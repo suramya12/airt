@@ -76,6 +76,8 @@ class Site(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        # read a POST body before answering: closing a socket with unread bytes resets the connection on Windows
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
         path, cookie = self.path.split("?")[0], self.headers.get("Cookie", "")
         ok = {"/vault": "sid=alice" in cookie, "/area": "sid=" in cookie, "/leaky": "sid=" in cookie}.get(path, True)
         body = f"page {path}".encode()
