@@ -17,6 +17,7 @@ sections: Fingerprint, Families, Proof, Traps, Chain ideas, Safe limits.
    control, `send_request` with `test_class`, `test_param` and `test_family` set to the family id. `record_coverage`
    with `tested_clean` is refused (`depth_not_met`, listing the missing families) until the class's `min_families`
    distinct families were tried on that surface and parameter; `vulnerable` needs one proving request.
+   Before writing payloads from scratch, call `lookup_payloads` for the class and adapt what it returns.
 4. Compare. `match` on `send_request` already returns up to 120 characters of context either side of each hit in
    the full stored body, so the regex needs no `.{0,60}` padding.
 5. `propose_finding` with both evidence IDs, then `validate_finding` with `expect_regex` or `expect_status` that the

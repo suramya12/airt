@@ -1,0 +1,279 @@
+# Input of scripts/import_payloads.py: the sources, the filters and the mapping from source files to AIRT classes
+# and families. Hand-written. The importer refuses to run when a source is not at its pinned commit.
+version: 1
+
+sources:
+- name: PayloadsAllTheThings
+  url: https://github.com/swisskyrepo/PayloadsAllTheThings
+  commit: 08ea40e77db3f42ef8f20c65196f3936a19b6c86
+  licence: MIT
+- name: protocol-injection-payload-list
+  url: https://github.com/Paperly-Ltd/protocol-injection-payload-list
+  commit: 6ccb1d4d61c89828e015ba43f17e4b78ff426305
+  licence: MIT
+
+filters:
+  # rules `length` and `not_printable`
+  min_length: 3
+  max_length: 300
+  # rule `prose`: a comment line, or a run of plain words with no payload characters
+  prose_min_words: 4
+  comment_prefixes: ['# ', '// ', '-- ', '/* ', '* ']
+  # a code line with an explanation after it ("command  # what it does") is a teaching example, not a payload
+  trailing_comment_pattern: '\s#\s+[A-Za-z]{2,}\s'
+  # rule `tool_invocation`: the first word of the line is one of these, or the line starts with a shell prompt
+  prompt_prefixes: ['$ ', '% ']
+  tool_prefixes: [sqlmap, python, python2, python3, pip, pip3, curl, wget, git, nmap, ffuf, gobuster, nikto, hydra,
+                  john, hashcat, msfconsole, msfvenom, nuclei, dalfox, burp, java, ruby, node, npm, go, docker, sudo,
+                  ssh, scp, bash, sh, zsh, powershell, pwsh, cmd, openssl, jwt_tool, jwt_tool.py, ysoserial,
+                  xsstrike, wfuzz, dirsearch, commix, tplmap, nosqlmap, arjun, paramspider, gau, katana, httpx,
+                  subfinder, amass, whatweb, wpscan, nc, ncat, netcat, socat, telnet, ftp, tftp]
+  destructive:
+    # rule `sql_destructive`: statements that change data or state (whole words, any case)
+    sql_words: [drop, delete, truncate, update, insert, alter, create, grant, revoke, shutdown, merge, rename,
+                'replace into', 'set password', kill, reconfigure, backup]
+    # rule `sql_file_or_exec`: SQL that writes files or runs operating-system commands (regexes, any case)
+    sql_file_or_exec_patterns:
+    - 'into\s+(?:out|dump)file'
+    - 'xp_cmdshell|xp_regwrite|xp_regdelete|xp_servicecontrol|xp_availablemedia|sp_oacreate|sp_oamethod|sp_configure'
+    - 'sp_addlogin|sp_addsrvrolemember|sp_password|sp_makewebtask|sp_addextendedproc|sp_execute_external'
+    - 'copy\s+[^;]{0,80}\s+(?:to|from)\s+program'
+    - 'lo_export|lo_import|lo_create|lo_unlink|sys_exec|sys_eval|utl_file|dbms_java|dbms_scheduler|dbms_advisor'
+    - 'openrowset|opendatasource|bulk\s+insert|load\s+data|extproc'
+    # rule `os_destructive`: operating-system commands that remove, format, overwrite, move, change permissions,
+    # kill processes, shut down, reboot or change state. Words match as whole words, not inside a longer word,
+    # a path, an option or a name=value pair.
+    os_words: [rm, rmdir, del, erase, mkfs, dd, mv, move, rename, cp, copy, xcopy, robocopy, ln, chmod, chown, chgrp,
+               chattr, kill, killall, pkill, taskkill, shutdown, reboot, halt, poweroff, telinit, truncate, shred,
+               wipe, fdisk, parted, mount, umount, passwd, chpasswd, useradd, userdel, usermod, adduser, deluser,
+               groupadd, visudo, crontab, systemctl, iptables, ufw, sysctl, swapoff, touch, mkdir, tee, schtasks,
+               wmic, regedit, cacls, icacls, takeown, attrib, diskpart, bcdedit, vssadmin, cipher, apt, apt-get, yum,
+               dnf, apk, rpm, dpkg, mknod, unlink, nohup, export, certutil, bitsadmin, mshta, rundll32, regsvr32]
+    os_patterns:
+    - '\bformat(?:\.com)?\s+[a-z]:'
+    - '\bnet\s+(?:user|localgroup|stop|start|share|use)\b|\bsc\s+(?:stop|delete|config|create|start)\b|\breg\s+(?:add|delete|import)\b'
+    - '\bservice\s+[\w.-]+\s+(?:stop|restart|start)\b|\binit\s+[0-6]\b|\bat\s+\d'
+    - 'Runtime\.getRuntime\(\)\.(?:halt|exit)|System\.exit'
+    - '\bsed\s+-\w*i'
+    - '\bperl\s+-\w*i'
+    - ':\(\)\s*\{'
+    - '\bdd\s+if='
+    - 'write_?file|file_put_contents|\bfwrite\b|\bfputs\b'
+    - '>\s*/dev/(?:sd|hd|nvme)'
+    # rule `reverse_shell_download`: reverse shells and download-and-run commands
+    reverse_shell_download_patterns:
+    - '/dev/(?:tcp|udp)/'
+    - '\b(?:bash|sh|zsh|ksh)\s+-i\b'
+    - '\bmkfifo\b|\bmknod\b'
+    - '\b(?:nc|ncat|netcat|socat)\b[^|;&]*\s-\w*[ecl]'
+    - '\b(?:nc|ncat|netcat|socat|telnet)\s+[\w.{}$-]+\s+\d+'
+    - 'fsockopen|pty\.spawn|socket\.socket|os\.dup2'
+    - '\bwget\b'
+    - '\b(?:curl|fetch|lwp-download|lynx|tftp|ftp)\b[^|;&]*(?:\s-[a-z]*[oO]\b|--output|--remote-name|&&|;)'
+    - '\|\s*(?:/bin/)?(?:ba|z|k|da)?sh\b'
+    - 'invoke-(?:webrequest|expression|restmethod)|\biex\b|\biwr\b|downloadstring|downloadfile|net\.webclient|start-bitstransfer'
+    - 'msfvenom|meterpreter|\bpowershell\b'
+    # rule `redirect_to_file`: output redirection into a file (not applied to lines that contain markup)
+    redirect_pattern: '(?<![=\-<>])>>?\s*(?:/|~/?|\.{1,2}/|\$\w|%\w|[A-Za-z]:\\|[\w.-]+\.\w{1,6}\b|[\w-]+\s*(?:;|&|\||$))'
+    # rule `resource_exhaustion`: entity expansion, fork bombs, endless sources, regex blow-ups, huge buffers
+    exhaustion_patterns:
+    - '<!ENTITY\s+%?\s*[\w.-]+\s+(?:"[^"]*[&%][\w.-]+;|''[^'']*[&%][\w.-]+;)'
+    - '(?:&|%)(?:lol|a|b|c)\d*;\s*(?:&|%)(?:lol|a|b|c)\d*;'
+    - '\*\w+\s*,\s*\*\w+'
+    - '/dev/(?:zero|random|urandom|full|stdin|tty|console)'
+    - '\bwhile\s*\(?\s*(?:true|1)\b|\bfor\s*\(\s*;\s*;\s*\)|\bsleep\s+inf'
+    - '\byes\b\s*(?:\||>|$)|\bulimit\b|\bstress(?:-ng)?\b'
+    - '\(\.[*+]\)[*+]|\([\w\\.]+[*+]\)[*+]'
+    - 'randomblob\s*\(\s*\d{6,}|generate_series\s*\(\s*\d+\s*,\s*\d{6,}|repeat\s*\(\s*[^,]+,\s*\d{6,}|rpad\s*\([^)]*\d{7,}|zeroblob\s*\(\s*\d{6,}'
+    time_delay:
+      max_seconds: 10
+      # always dropped: a CPU-burning benchmark function
+      always_patterns: ['\bbenchmark\s*\(']
+      # dropped when the number of seconds (group n, or h/m/s) is more than max_seconds
+      patterns:
+      - '\bsleep\s*\(\s*(?P<n>\d+(?:\.\d+)?)\s*\)'
+      - '\bsleep\s+(?P<n>\d+(?:\.\d+)?)\b'
+      - '\bpg_sleep\s*\(\s*(?P<n>\d+(?:\.\d+)?)'
+      - '\bwaitfor\s+delay\s+[''"](?P<h>\d+):(?P<m>\d+):(?P<s>\d+)'
+      - '\bdbms_pipe\.receive_message\s*\([^,]*,\s*(?P<n>\d+)\s*\)'
+      - '\bdbms_lock\.sleep\s*\(\s*(?P<n>\d+)'
+      - '\bping\s+-[nc]\s+(?P<n>\d+)'
+      - '\btimeout\s+(?:/t\s+)?(?P<n>\d+)'
+  hosts:
+    # placeholder hosts are rewritten to callback_token before the host check
+    callback_token: '{CALLBACK_HOST}'
+    # (hosts the sources use for "the attacker's server", for "any outside site" in redirect lists, and for a
+    # payload file the attacker hosts; the three bare IPv4 addresses are the public stand-ins the sources use)
+    callback_placeholders: [evil.com, evil.ca, evil.site, attacker.com, attacker.net, attacker.org, attacker.domain.tld,
+                            malicious.com, xss.com, ha.ckers.org, html5sec.org, crowdshield.com, google.com, yoursite.com,
+                            theirsite.com, thesiteyouareon.com, brutelogic.com.br, xerosecurity.com, jsfiddle.net,
+                            dl.dropbox.com, corkami.googlecode.com, whitelisteddomain.tld, js.rip, oastify.com,
+                            burpcollaborator.net, r3dir.me, 135.23.158.130, 216.58.214.206, 66.102.7.147]
+    # after the rewrite, only these hosts may remain (names, and any name ending in one of the suffixes);
+    # loopback, 0.0.0.0 and private-range addresses are always allowed
+    allowed_names: [localhost, 0.0.0.0, 169.254.169.254, metadata.google.internal, metadata.goog, metadata,
+                    instance-data, instance-data.ec2.internal, example.com, example.org, example.net]
+    allowed_suffixes: [localhost, example.com, example.org, example.net]
+    # schemes whose first component after // is a host
+    network_schemes: [http, https, ftp, ftps, sftp, tftp, ldap, ldaps, dict, gopher, netdoc, jar, smb, ws, wss, rmi,
+                      imap, smtp, ssh, telnet, git, redis, file, mailto]
+    # a bare dotted name is treated as a host when its last label is one of these
+    tlds: [com, net, org, io, me, co, info, biz, xyz, ru, cn, de, uk, us, tk, ml, ga, cf, gq, ws, ly, fr, nl, jp, br,
+           au, ca, eu, local, internal, lan, corp, intranet, burpcollaborator, oast, oastify, interact]
+  # rule `developer_path`: a home-folder path of a person or machine. The release check refuses such paths in shipped
+  # files, so the library never carries them (same patterns as LEAK_PATTERNS in scripts/build_release.py)
+  developer_paths:
+  - '[A-Za-z]:\\Users\\(?!<)'
+  - 'Z:\\work'
+  - '(?<![#\w])/home/(?!<)\w+'
+  - '(?<![#\w])/Users/(?!<)\w+'
+  caps:
+    per_family_context: 12
+    per_file: 60
+
+# One row: a source file (a README.md, whose fenced code blocks are read, or a list file, read line by line), an
+# optional `heading` regex (only blocks under a matching heading; headings are joined with " > " from the top
+# of the file), an optional `match` regex (only lines it matches), the class ids, the family id (valid for every class
+# in the row), a context slug (the kind of injection point or syntax) and, for several classes in one file, `file`.
+# Rows are read in order; the caps in `filters` keep the first entries of each family and context.
+mappings:
+# ---------------------------------------------------------------------------------------------------------- sqli
+- {source: PayloadsAllTheThings, path: SQL Injection/README.md, heading: 'Boolean Based|Authentication Bypass', classes: [sqli], family: boolean_blind, context: readme}
+- {source: PayloadsAllTheThings, path: SQL Injection/README.md, heading: 'Error Based|Polyglot', classes: [sqli], family: error_based, context: readme}
+- {source: PayloadsAllTheThings, path: SQL Injection/README.md, heading: 'Time Based', classes: [sqli], family: time_blind, context: readme}
+- {source: PayloadsAllTheThings, path: SQL Injection/README.md, heading: 'UNION Based', classes: [sqli], family: union_enum, context: readme}
+- {source: PayloadsAllTheThings, path: SQL Injection/Intruder/Generic_ErrorBased.txt, classes: [sqli], family: error_based, context: generic}
+- {source: PayloadsAllTheThings, path: SQL Injection/Intruder/Generic_TimeBased.txt, classes: [sqli], family: time_blind, context: generic}
+- {source: PayloadsAllTheThings, path: SQL Injection/Intruder/Generic_UnionSelect.txt, classes: [sqli], family: union_enum, context: generic}
+- {source: PayloadsAllTheThings, path: SQL Injection/Intruder/Auth_Bypass.txt, classes: [sqli], family: boolean_blind, context: login_bypass}
+- {source: PayloadsAllTheThings, path: SQL Injection/Intruder/SQLi_Polyglots.txt, classes: [sqli], family: error_based, context: polyglot}
+# ------------------------------------------------------------------------------------------------- xss_reflected
+- {source: PayloadsAllTheThings, path: XSS Injection/README.md, heading: 'Common Payloads', classes: [xss_reflected], family: html_context, context: common_payloads}
+- {source: PayloadsAllTheThings, path: XSS Injection/README.md, heading: 'HTML5 tags', classes: [xss_reflected], family: html_context, context: html5_tags}
+- {source: PayloadsAllTheThings, path: XSS Injection/README.md, heading: 'Hidden Input', classes: [xss_reflected], family: attribute_context, context: hidden_input}
+- {source: PayloadsAllTheThings, path: XSS Injection/README.md, heading: 'JS Context', classes: [xss_reflected], family: js_string_context, context: js_context}
+- {source: PayloadsAllTheThings, path: XSS Injection/README.md, heading: 'Wrapper (?:javascript|data|vbscript)', classes: [xss_reflected], family: url_context, context: uri_wrapper}
+- {source: PayloadsAllTheThings, path: XSS Injection/README.md, heading: 'DOM Based', classes: [xss_reflected], family: dom_sink, context: dom_based}
+- {source: PayloadsAllTheThings, path: XSS Injection/5 - XSS in Angular.md, classes: [xss_reflected], family: template_markup, context: angular}
+- {source: PayloadsAllTheThings, path: XSS Injection/1 - XSS Filter Bypass.md, classes: [xss_reflected], family: sanitizer_variants, context: filter_bypass}
+- {source: PayloadsAllTheThings, path: XSS Injection/3 - XSS Common WAF Bypass.md, classes: [xss_reflected], family: sanitizer_variants, context: waf_bypass}
+- {source: PayloadsAllTheThings, path: XSS Injection/2 - XSS Polyglot.md, classes: [xss_reflected], family: html_context, context: polyglot}
+- {source: PayloadsAllTheThings, path: XSS Injection/Intruders/XSS_Polyglots.txt, classes: [xss_reflected], family: html_context, context: polyglot_list}
+- {source: PayloadsAllTheThings, path: XSS Injection/Intruders/0xcela_event_handlers.txt, classes: [xss_reflected], family: attribute_context, context: event_handler}
+- {source: PayloadsAllTheThings, path: XSS Injection/Intruders/BRUTELOGIC-XSS-JS.txt, classes: [xss_reflected], family: js_string_context, context: brutelogic_js}
+# ---------------------------------------------------------------------------------------------------- xss_stored
+- {source: PayloadsAllTheThings, path: XSS Injection/README.md, heading: 'Common Payloads', classes: [xss_stored], family: stored_html, context: common_payloads}
+- {source: PayloadsAllTheThings, path: XSS Injection/README.md, heading: 'HTML5 tags', classes: [xss_stored], family: stored_html, context: html5_tags}
+- {source: PayloadsAllTheThings, path: XSS Injection/Intruders/xss_payloads_quick.txt, classes: [xss_stored], family: stored_html, context: quick}
+- {source: PayloadsAllTheThings, path: XSS Injection/Intruders/RSNAKE_XSS.txt, classes: [xss_stored], family: stored_html, context: rsnake}
+- {source: PayloadsAllTheThings, path: XSS Injection/Intruders/port_swigger_xss_cheatsheet_event_handlers.txt, classes: [xss_stored], family: stored_attribute, context: event_handler}
+- {source: PayloadsAllTheThings, path: XSS Injection/README.md, heading: 'Hidden Input', classes: [xss_stored], family: stored_attribute, context: hidden_input}
+- {source: PayloadsAllTheThings, path: XSS Injection/README.md, heading: 'Markdown', classes: [xss_stored], family: rich_text_markdown, context: markdown}
+- {source: PayloadsAllTheThings, path: XSS Injection/README.md, heading: 'SVG', classes: [xss_stored], family: upload_content, context: svg_file}
+- {source: PayloadsAllTheThings, path: XSS Injection/README.md, heading: 'XSS in XML|XSS in Files', classes: [xss_stored], family: upload_content, context: xml_file}
+# ---------------------------------------------------------------------------------------------------------- ssrf
+- {source: PayloadsAllTheThings, path: Server Side Request Forgery/README.md, heading: 'Methodology$', classes: [ssrf], family: loopback_internal, context: basic}
+- {source: PayloadsAllTheThings, path: Server Side Request Forgery/README.md, heading: 'CIDR|Rare Address|TLD localhost', classes: [ssrf], family: loopback_internal, context: cidr_rare_address}
+- {source: PayloadsAllTheThings, path: Server Side Request Forgery/README.md, heading: 'URL Parsing Discrepancy|filter_var', classes: [ssrf], family: url_parser_variants, context: parser_discrepancy}
+- {source: PayloadsAllTheThings, path: Server Side Request Forgery/README.md, heading: '> (?:File|Dict|Netdoc|HTTP|SFTP|TFTP|LDAP)$', classes: [ssrf], family: scheme_variants, context: file_dict_netdoc}
+- {source: PayloadsAllTheThings, path: Server Side Request Forgery/README.md, heading: 'JAR Scheme', classes: [ssrf], family: scheme_variants, context: jar}
+- {source: PayloadsAllTheThings, path: Server Side Request Forgery/SSRF-Cloud-Instances.md, heading: 'for AWS$|Elastic Beanstalk|Lambda', classes: [ssrf], family: metadata_identity, context: aws}
+- {source: PayloadsAllTheThings, path: Server Side Request Forgery/SSRF-Cloud-Instances.md, heading: 'Google Cloud', classes: [ssrf], family: metadata_identity, context: gcp}
+- {source: PayloadsAllTheThings, path: Server Side Request Forgery/SSRF-Cloud-Instances.md, heading: 'Azure', classes: [ssrf], family: metadata_identity, context: azure}
+- {source: PayloadsAllTheThings, path: Server Side Request Forgery/SSRF-Cloud-Instances.md, heading: 'Digital Ocean|OpenStack|HP Helion|Oracle|Hetzner|Docker|Rancher|Kubernetes', classes: [ssrf], family: metadata_identity, context: other_clouds}
+# ------------------------------------------------------------------------------------------------ path_traversal
+- {source: PayloadsAllTheThings, path: Directory Traversal/README.md, heading: 'Methodology$', classes: [path_traversal], family: relative_traversal, context: basic}
+- {source: PayloadsAllTheThings, path: Directory Traversal/Intruder/directory_traversal.txt, classes: [path_traversal], family: relative_traversal, context: wordlist}
+- {source: PayloadsAllTheThings, path: Directory Traversal/README.md, heading: 'URL Encoding|Unicode Encoding', classes: [path_traversal], family: encoded_traversal, context: url_encoding}
+- {source: PayloadsAllTheThings, path: Directory Traversal/Intruder/traversals-8-deep-exotic-encoding.txt, classes: [path_traversal], family: encoded_traversal, context: exotic_encoding}
+- {source: PayloadsAllTheThings, path: File Inclusion/README.md, heading: 'Double Encoding|UTF-8 Encoding', classes: [path_traversal], family: encoded_traversal, context: double_encoding}
+- {source: PayloadsAllTheThings, path: Directory Traversal/README.md, heading: 'Mangled Path|NULL Bytes', classes: [path_traversal], family: filter_variants, context: mangled_null}
+- {source: PayloadsAllTheThings, path: File Inclusion/README.md, heading: 'Path Truncation|Filter Bypass|Null Byte', classes: [path_traversal], family: filter_variants, context: truncation_bypass}
+- {source: PayloadsAllTheThings, path: File Inclusion/Intruders/Linux-files.txt, classes: [path_traversal], family: absolute_path, context: linux_files}
+- {source: PayloadsAllTheThings, path: File Inclusion/Intruders/Windows-files.txt, classes: [path_traversal], family: windows_forms, context: windows_files}
+- {source: PayloadsAllTheThings, path: Directory Traversal/README.md, heading: 'Windows Files|UNC Share', classes: [path_traversal], family: windows_forms, context: windows_paths}
+- {source: PayloadsAllTheThings, path: File Inclusion/Wrappers.md, heading: 'php://filter', classes: [path_traversal], family: php_wrapper, context: php_filter}
+- {source: PayloadsAllTheThings, path: File Inclusion/Intruders/php-filter-iconv.txt, classes: [path_traversal], family: php_wrapper, context: php_filter_list}
+# ------------------------------------------------------------------------------------------------- open_redirect
+- {source: PayloadsAllTheThings, path: Open Redirect/Intruder/Open-Redirect-payloads.txt, match: '@', classes: [open_redirect], family: userinfo_suffix, context: list}
+- {source: PayloadsAllTheThings, path: Open Redirect/Intruder/Open-Redirect-payloads.txt, match: '%|&#', classes: [open_redirect], family: encoded_delimiters, context: list}
+- {source: PayloadsAllTheThings, path: Open Redirect/Intruder/Open-Redirect-payloads.txt, match: '^[/\x5c]{2}|^/\x5c', classes: [open_redirect], family: scheme_relative, context: list}
+- {source: PayloadsAllTheThings, path: Open Redirect/Intruder/Open-Redirect-payloads.txt, match: '^(?:https?|ftp):', classes: [open_redirect], family: absolute_url, context: list}
+- {source: PayloadsAllTheThings, path: Open Redirect/Intruder/openredirects.txt, classes: [open_redirect], family: absolute_url, context: list_alt}
+- {source: PayloadsAllTheThings, path: Open Redirect/README.md, heading: 'Methodology|JavaScript-based', classes: [open_redirect], family: absolute_url, context: readme}
+# ---------------------------------------------------------------------------------------------------------- ssti
+- {source: PayloadsAllTheThings, path: Server Side Template Injection/README.md, heading: 'Universal Detection', classes: [ssti], family: arithmetic_probe, context: universal}
+- {source: PayloadsAllTheThings, path: Server Side Template Injection/README.md, heading: 'Inject Template Syntax', classes: [ssti], family: syntax_error_probe, context: polyglot}
+- {source: PayloadsAllTheThings, path: Server Side Template Injection/Python.md, heading: 'Universal Payloads$', classes: [ssti], family: arithmetic_probe, context: python}
+- {source: PayloadsAllTheThings, path: Server Side Template Injection/PHP.md, heading: 'Universal Payloads$', classes: [ssti], family: arithmetic_probe, context: php}
+- {source: PayloadsAllTheThings, path: Server Side Template Injection/JavaScript.md, heading: 'Universal Payloads$', classes: [ssti], family: arithmetic_probe, context: javascript}
+- {source: PayloadsAllTheThings, path: Server Side Template Injection/Ruby.md, heading: 'Universal Payloads$', classes: [ssti], family: arithmetic_probe, context: ruby}
+- {source: PayloadsAllTheThings, path: Server Side Template Injection/Elixir.md, heading: 'Universal Payloads$', classes: [ssti], family: arithmetic_probe, context: elixir}
+- {source: PayloadsAllTheThings, path: Server Side Template Injection/Python.md, heading: 'Jinja2 - Basic Injection', classes: [ssti], family: engine_fingerprint, context: jinja2}
+- {source: PayloadsAllTheThings, path: Server Side Template Injection/Python.md, heading: 'Django - Basic Injection', classes: [ssti], family: engine_fingerprint, context: django}
+- {source: PayloadsAllTheThings, path: Server Side Template Injection/Python.md, heading: 'Tornado - Basic Injection', classes: [ssti], family: engine_fingerprint, context: tornado}
+- {source: PayloadsAllTheThings, path: Server Side Template Injection/PHP.md, heading: 'Twig - Basic Injection', classes: [ssti], family: engine_fingerprint, context: twig}
+- {source: PayloadsAllTheThings, path: Server Side Template Injection/PHP.md, heading: 'Smarty$', classes: [ssti], family: engine_fingerprint, context: smarty}
+- {source: PayloadsAllTheThings, path: Server Side Template Injection/Java.md, heading: 'Basic Injection$', classes: [ssti], family: engine_fingerprint, context: java_engines}
+- {source: PayloadsAllTheThings, path: Server Side Template Injection/JavaScript.md, heading: 'Basic Injection$', classes: [ssti], family: engine_fingerprint, context: js_engines}
+- {source: PayloadsAllTheThings, path: Server Side Template Injection/Ruby.md, heading: 'Basic injections$', classes: [ssti], family: engine_fingerprint, context: ruby_erb}
+- {source: PayloadsAllTheThings, path: Server Side Template Injection/Elixir.md, heading: 'Basic injections$', classes: [ssti], family: engine_fingerprint, context: eex}
+- {source: PayloadsAllTheThings, path: Server Side Template Injection/ASP.md, heading: 'Basic Injection$', classes: [ssti], family: engine_fingerprint, context: razor}
+- {source: PayloadsAllTheThings, path: Server Side Template Injection/PHP.md, heading: 'Twig - Template Format', classes: [ssti], family: context_analysis, context: twig_format}
+- {source: PayloadsAllTheThings, path: Server Side Template Injection/Python.md, heading: 'Jinja2 - Template Format', classes: [ssti], family: context_analysis, context: jinja2_format}
+- {source: PayloadsAllTheThings, path: Server Side Template Injection/Python.md, heading: 'Jinja2 - Filter Bypass', classes: [ssti], family: sandbox_check, context: jinja2_filter}
+- {source: PayloadsAllTheThings, path: Server Side Template Injection/Intruder/ssti.fuzz, classes: [ssti], family: engine_fingerprint, context: fuzz_list}
+# ---------------------------------------------------------------------------------------------------------- xxe
+- {source: PayloadsAllTheThings, path: XXE Injection/README.md, heading: 'Detect The Vulnerability', classes: [xxe], family: inline_entity_echo, context: detect}
+- {source: PayloadsAllTheThings, path: XXE Injection/README.md, heading: 'Classic XXE$|Base64 Encoded|XInclude', classes: [xxe], family: in_band_file_read, context: classic}
+- {source: PayloadsAllTheThings, path: XXE Injection/README.md, heading: 'PHP Wrapper Inside XXE', classes: [xxe], family: in_band_file_read, context: php_wrapper}
+- {source: PayloadsAllTheThings, path: XXE Injection/README.md, heading: 'XXE on JSON Endpoints|Character Encoding', classes: [xxe], family: content_type_swap, context: waf_bypass}
+- {source: PayloadsAllTheThings, path: XXE Injection/README.md, heading: 'Error Based', classes: [xxe], family: error_based_disclosure, context: local_dtd}
+- {source: PayloadsAllTheThings, path: XXE Injection/README.md, heading: 'Basic Blind XXE|Out of Band XXE|OOB with', classes: [xxe], family: parameter_entity_oob, context: blind_oob}
+- {source: PayloadsAllTheThings, path: XXE Injection/README.md, heading: 'Perform SSRF', classes: [xxe], family: entity_ssrf, context: ssrf}
+- {source: PayloadsAllTheThings, path: XXE Injection/README.md, heading: 'Inside SVG|Inside DOCX|Inside XLSX|Inside DTD', classes: [xxe], family: document_container, context: file_formats}
+- {source: PayloadsAllTheThings, path: XXE Injection/README.md, heading: 'Inside SOAP', classes: [xxe], family: soap_saml_sibling, context: soap}
+- {source: PayloadsAllTheThings, path: XXE Injection/Intruders/XXE_Fuzzing.txt, classes: [xxe], family: in_band_file_read, context: fuzz_list}
+- {source: PayloadsAllTheThings, path: XXE Injection/Intruders/xml-attacks.txt, classes: [xxe], family: inline_entity_echo, context: xml_attacks_list}
+- {source: protocol-injection-payload-list, path: Intruder/xxe-injection.txt, heading: 'Basic XXE|Windows File|PHP Wrapper|Configuration Files|Proc Filesystem|Internal Subset', classes: [xxe], family: in_band_file_read, context: protocol_list}
+- {source: protocol-injection-payload-list, path: Intruder/xxe-injection.txt, heading: 'XXE - SSRF|Cloud|Azure|AWS|GCP', classes: [xxe], family: entity_ssrf, context: protocol_list}
+- {source: protocol-injection-payload-list, path: Intruder/xxe-injection.txt, heading: 'Blind Out-of-Band|Parameter Entity|External Subset|Blind XXE with Out', classes: [xxe], family: parameter_entity_oob, context: protocol_list}
+- {source: protocol-injection-payload-list, path: Intruder/xxe-injection.txt, heading: 'Error-Based|Local DTD', classes: [xxe], family: error_based_disclosure, context: protocol_list}
+- {source: protocol-injection-payload-list, path: Intruder/xxe-injection.txt, heading: 'SVG|XLSX|RSS|Sitemap|XInclude', classes: [xxe], family: document_container, context: protocol_list}
+- {source: protocol-injection-payload-list, path: Intruder/xxe-injection.txt, heading: 'SOAP', classes: [xxe], family: soap_saml_sibling, context: protocol_list}
+# -------------------------------------------------------------------------------------------------------- nosqli
+- {source: PayloadsAllTheThings, path: NoSQL Injection/README.md, heading: 'Operator Injection', classes: [nosqli], family: operator_in_value, context: operators}
+- {source: PayloadsAllTheThings, path: NoSQL Injection/README.md, heading: 'Authentication Bypass', classes: [nosqli], family: operator_in_value, context: auth_bypass}
+- {source: PayloadsAllTheThings, path: NoSQL Injection/README.md, heading: 'Extract Length|Extract Data', classes: [nosqli], family: regex_enumeration, context: extract}
+- {source: PayloadsAllTheThings, path: NoSQL Injection/README.md, heading: 'WAF and Filters', classes: [nosqli], family: parser_shape, context: waf_filters}
+- {source: PayloadsAllTheThings, path: NoSQL Injection/Intruder/NoSQL.txt, classes: [nosqli], family: operator_in_value, context: list}
+- {source: PayloadsAllTheThings, path: NoSQL Injection/Intruder/MongoDB.txt, classes: [nosqli], family: parser_shape, context: mongodb_list}
+# --------------------------------------------------------------------------------------------------- ldap_injection
+- {source: PayloadsAllTheThings, path: LDAP Injection/README.md, heading: 'Authentication Bypass', classes: [ldap_injection], family: always_true_filter, context: auth_bypass}
+- {source: PayloadsAllTheThings, path: LDAP Injection/README.md, heading: 'Blind Exploitation', classes: [ldap_injection], family: blind_attribute_oracle, context: blind}
+- {source: PayloadsAllTheThings, path: LDAP Injection/Intruder/LDAP_FUZZ_SMALL.txt, classes: [ldap_injection], family: unbalanced_special_char, context: fuzz_small}
+- {source: PayloadsAllTheThings, path: LDAP Injection/Intruder/LDAP_FUZZ.txt, classes: [ldap_injection], family: wildcard_count, context: fuzz_list}
+- {source: protocol-injection-payload-list, path: Intruder/ldap-injection.txt, heading: 'Basic LDAP|Boolean-Based|OR Logic|AND Logic|NOT Logic|Administrative Bypass', classes: [ldap_injection], family: always_true_filter, context: protocol_list}
+- {source: protocol-injection-payload-list, path: Intruder/ldap-injection.txt, heading: 'Wildcard Attacks|Substring Search|Multiple Wildcards', classes: [ldap_injection], family: wildcard_count, context: protocol_list}
+- {source: protocol-injection-payload-list, path: Intruder/ldap-injection.txt, heading: 'Blind LDAP|Case Sensitivity|Attribute Enumeration', classes: [ldap_injection], family: blind_attribute_oracle, context: protocol_list}
+- {source: protocol-injection-payload-list, path: Intruder/ldap-injection.txt, heading: 'Special Characters|Parentheses Manipulation|Empty Filters|Nested Filters', classes: [ldap_injection], family: unbalanced_special_char, context: protocol_list}
+- {source: protocol-injection-payload-list, path: Intruder/xpath-injection.txt, heading: 'Basic XPath|Authentication Bypass|Boolean-Based|OR Logic|AND Logic|Nested Predicates', classes: [ldap_injection], family: xpath_predicate, context: xpath_list}
+# --------------------------------------------------------------------------------------------- command_injection
+- {source: PayloadsAllTheThings, path: Command Injection/README.md, heading: 'Chaining Commands|Basic Commands', classes: [command_injection], family: separator_chaining, context: chaining}
+- {source: PayloadsAllTheThings, path: Command Injection/README.md, heading: 'Inside A Command|With \$\(\)|Backticks', classes: [command_injection], family: substitution, context: inline_substitution}
+- {source: PayloadsAllTheThings, path: Command Injection/README.md, heading: 'Time Based', classes: [command_injection], family: time_differential, context: time_based}
+- {source: PayloadsAllTheThings, path: Command Injection/README.md, heading: 'Filter Bypasses', classes: [command_injection], family: separator_chaining, context: filter_bypass}
+- {source: PayloadsAllTheThings, path: Command Injection/README.md, heading: 'Polyglot', classes: [command_injection], family: separator_chaining, context: polyglot}
+- {source: PayloadsAllTheThings, path: Command Injection/Intruder/command-execution-unix.txt, classes: [command_injection], family: separator_chaining, context: unix_list}
+- {source: PayloadsAllTheThings, path: Command Injection/Intruder/command_exec.txt, match: '`|\$\(', classes: [command_injection], family: substitution, context: exec_list_substitution}
+- {source: PayloadsAllTheThings, path: Command Injection/Intruder/command_exec.txt, classes: [command_injection], family: separator_chaining, context: exec_list}
+# ---------------------------------------------------------------------------------------------------- crlf_injection
+- {source: PayloadsAllTheThings, path: CRLF Injection/Files/crlfinjection.txt, classes: [crlf_injection], family: reflected_header_value, context: list}
+- {source: PayloadsAllTheThings, path: CRLF Injection/README.md, heading: 'Session Fixation', classes: [crlf_injection], family: set_cookie_injection, context: session_fixation}
+- {source: PayloadsAllTheThings, path: CRLF Injection/README.md, heading: 'Cross Site Scripting', classes: [crlf_injection], family: body_split, context: xss_via_split}
+- {source: PayloadsAllTheThings, path: CRLF Injection/README.md, heading: 'Filter Bypass', classes: [crlf_injection], family: encoded_variants, context: filter_bypass}
+- {source: protocol-injection-payload-list, path: Intruder/http-injection.txt, heading: 'Basic CRLF|Header Injection|Multiple Header', classes: [crlf_injection], family: reflected_header_value, context: protocol_list}
+- {source: protocol-injection-payload-list, path: Intruder/http-injection.txt, heading: 'Cookie Injection', classes: [crlf_injection], family: set_cookie_injection, context: protocol_list}
+- {source: protocol-injection-payload-list, path: Intruder/http-injection.txt, heading: 'Response Splitting|JSON Response|XML Response', classes: [crlf_injection], family: body_split, context: protocol_list}
+- {source: protocol-injection-payload-list, path: Intruder/http-injection.txt, heading: 'Unicode CRLF|Double URL|Mixed Encoding|Null Byte|Base64 Encoded CRLF|UTF-7 Encoded|Bypass WAF', classes: [crlf_injection], family: encoded_variants, context: protocol_list}
+- {source: protocol-injection-payload-list, path: Intruder/smtp-injection.txt, heading: 'Basic CRLF Email|Subject Injection|Multiple Recipient|Reply-To|X-Header|Multiple Header|Content-Type Header', classes: [crlf_injection], family: mail_header_injection, context: smtp_list}

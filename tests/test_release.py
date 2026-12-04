@@ -265,7 +265,8 @@ def test_the_lab_workflow_runs_nightly_by_hand_and_when_the_lab_or_recon_code_ch
 def test_release_notes_are_the_newest_changelog_entry():
     notes = ck.notes()
     assert notes.strip() and not notes.startswith("## ") and "\n## " not in notes
-    first = (KIT / "CHANGELOG.md").read_text(encoding="utf-8").split("\n## ")[1]
+    first = [p for p in (KIT / "CHANGELOG.md").read_text(encoding="utf-8").split("\n## ")[1:]
+             if not p.startswith("Unreleased")][0]
     assert first.startswith(__version__) and notes.strip() in first
 
 
