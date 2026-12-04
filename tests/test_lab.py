@@ -255,8 +255,26 @@ def test_the_model_folder_reaches_airt_in_the_container_and_names_no_planted_iss
     assert not (folder / "lab").exists() and not (folder / "tests").exists() and not (folder / "docs").exists()
     for name in ("PROMPT.md", "airt.ps1", "airt.cmd", "airt.sh", ".mcp.json", ".claude/settings.json"):
         assert not PLANTED_WORDS.search((folder / name).read_text(encoding="utf-8")), name
+    prompt = (folder / "PROMPT.md").read_text(encoding="utf-8")
+    assert "`http://www.lab.test`, scope `lab-infra`, credential profile `none`" in prompt and "{" not in prompt
     bench.write_kit(folder, "def5678")                                   # written again over its own folder
     assert json.loads((folder / ".airt-model-kit").read_text(encoding="utf-8"))["commit"] == "def5678"
+
+
+@pytest.mark.parametrize("target", ["infra", "shop", "notes", "portal"])
+def test_each_target_of_the_ground_truth_has_a_prompt_for_its_own_engagement(outside, target):
+    spec = bench.TARGETS[target]
+    assert set(bench.TARGETS) == set(TRUTH["targets"])
+    manifest = yaml.safe_load((LAB / "projects" / "lab" / "engagements" / f"{spec['scope']}.yaml")
+                              .read_text(encoding="utf-8"))
+    assert manifest["engagement_id"] == spec["scope"] and spec["url"] in manifest["origins"] + [
+        "http://www.lab.test"]
+    assert (spec["profile"] == "lab") == bool(manifest.get("accounts"))          # a profile only where accounts are
+    folder = bench.write_kit(outside / target, "abc1234", target)
+    prompt = (folder / "PROMPT.md").read_text(encoding="utf-8")
+    assert f"target `{spec['url']}`, scope `{spec['scope']}`, credential profile `{spec['profile']}`" in prompt
+    assert "{" not in prompt and not PLANTED_WORDS.search(prompt)
+    assert json.loads((folder / ".airt-model-kit").read_text(encoding="utf-8"))["target"] == target
 
 
 def test_the_model_folder_is_refused_inside_the_repository_and_over_someone_elses_files(tmp_path, outside):

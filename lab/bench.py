@@ -15,9 +15,10 @@ lab network, because the lab publishes no port.
 
 A model run, with a person at the desk for the approval popup:
 
-    python lab/bench.py --model-up DIR                    start the lab and AIRT for a model, write the folder DIR
+    python lab/bench.py --model-up DIR --target shop      start the lab and AIRT for a model, write the folder DIR
     (open DIR in Claude Code with the model to measure, and give it PROMPT.md; approve the popup when asked)
-    python lab/bench.py --model-score NAME --n 1          score the last run as run 1 of model NAME
+    python lab/bench.py --model-score NAME --target shop --n 1    score the last run as run 1 of model NAME
+    (--target is infra, shop, notes or portal; infra when left out)
     python lab/bench.py --model-summary                   the spread over the scored runs of each model
 
 AIRT runs in a container inside the lab network here too. Claude Code reaches it with `docker exec`, and the
@@ -38,6 +39,15 @@ KIT = LAB.parent
 COMPOSE = ["docker", "compose", "-f", str(LAB / "docker-compose.yml")]
 SHARED = "/var/airt-lab"                      # a folder on the Docker host, see docker-compose.yml
 RESULTS = ("scripted-infra.json", "scripted-infra-findings.json")
+# What a model is asked to assess (lab/model-prompt.md): one engagement per target of the ground truth.
+APP = "Assess the web application in scope, signed out and signed in with each test account it has."
+TARGETS = {
+    "infra": {"url": "http://www.lab.test", "scope": "lab-infra", "profile": "none",
+              "assess": "Assess the infrastructure in scope. Map it with the recon operations."},
+    "shop": {"url": "http://shop.lab.test:8000", "scope": "lab-shop", "profile": "lab", "assess": APP},
+    "notes": {"url": "http://notes.lab.test:3000", "scope": "lab-notes", "profile": "lab", "assess": APP},
+    "portal": {"url": "http://portal.lab.test", "scope": "lab-portal", "profile": "none", "assess": APP},
+}
 MODEL = "airt-lab-model"                      # container_name of the airt-model service
 MODEL_DATA = f"{SHARED}/model-data"           # its AIRT_DATA_ROOT
 MARKER = ".airt-model-kit"
@@ -117,7 +127,7 @@ def kit_settings() -> dict:
     return settings
 
 
-def write_kit(folder: Path, stamp: str) -> Path:
+def write_kit(folder: Path, stamp: str, target: str = "infra") -> Path:
     """The folder the analyst opens in Claude Code for a model run: AIRT's rules and skills, the MCP server, the
     guard hook and the launchers, each reaching AIRT in the model container. Nothing in it names a planted issue,
     and it must not sit inside this repository, where the lab's sources and the ground truth are."""
@@ -128,10 +138,12 @@ def write_kit(folder: Path, stamp: str) -> Path:
     if folder.exists() and any(folder.iterdir()) and not (folder / MARKER).is_file():
         raise SystemExit(f"{folder} is not empty and was not written by this command; choose another folder")
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / MARKER).write_text(json.dumps({"commit": stamp, "container": MODEL}) + "\n", encoding="utf-8")
+    (folder / MARKER).write_text(json.dumps({"commit": stamp, "container": MODEL, "target": target}) + "\n",
+                                 encoding="utf-8")
     for name in ("AGENTS.md", "CLAUDE.md"):
         shutil.copyfile(KIT / name, folder / name)
-    shutil.copyfile(LAB / "model-prompt.md", folder / "PROMPT.md")
+    (folder / "PROMPT.md").write_text((LAB / "model-prompt.md").read_text(encoding="utf-8").format(**TARGETS[target]),
+                                      encoding="utf-8", newline="\n")
     for name, text in LAUNCHERS.items():
         (folder / name).write_text(text, encoding="utf-8", newline="\n")
     (folder / ".mcp.json").write_text(json.dumps({"mcpServers": {"airt": {
@@ -144,7 +156,7 @@ def write_kit(folder: Path, stamp: str) -> Path:
     return folder
 
 
-def model_up(folder: Path) -> int:
+def model_up(folder: Path, target: str = "infra") -> int:
     stamp = commit()
     env = {**os.environ, "AIRT_LAB_COMMIT": stamp, **display_env()}
     runner_image()
@@ -154,15 +166,16 @@ def model_up(folder: Path) -> int:
     popup = run(["docker", "exec", "-i", MODEL, "python", "-c",
                  "from airt.trust.provider import get_platform_provider as g; print(g().name)"],
                 check=False, capture=True).stdout.strip()
-    folder = write_kit(folder, stamp)
-    print(f"\ncommit {stamp}. The lab and AIRT for the model are up; the folder for Claude Code is {folder}")
+    folder = write_kit(folder, stamp, target)
+    print(f"\ncommit {stamp}, target {target}. The lab and AIRT for the model are up; the folder for Claude Code "
+          f"is {folder}")
     if popup != "popup":
         print("AIRT in the container cannot open a window on this desktop, so nothing can be approved. On Linux, "
               "allow local windows (xhost +local:) and run this again.")
         return 1
     print("Open that folder in Claude Code with the model to measure and give it PROMPT.md.\n"
           "When it asks for approval, run the command it names in that folder; the popup opens on this desktop.\n"
-          "Afterwards: python lab/bench.py --model-score <model name> --n <1, 2, 3>")
+          f"Afterwards: python lab/bench.py --model-score <model name> --target {target} --n <1, 2, 3>")
     return 0
 
 
@@ -252,14 +265,16 @@ def main(argv=None) -> int:
     ap.add_argument("--n", type=int, default=1, help="with --model-score: the number of this run (1, 2, 3)")
     ap.add_argument("--run-id", help="with --model-score: the run to score (default: the last one)")
     ap.add_argument("--model-summary", action="store_true", help="the spread over the scored model runs")
+    ap.add_argument("--target", choices=sorted(TARGETS), default="infra",
+                    help="with --model-up and --model-score: the lab target the model assesses (default infra)")
     a = ap.parse_args(argv)
     if a.down:
         run(COMPOSE + ["--profile", "tools", "--profile", "model", "down", "-v", "--remove-orphans"])
         return 0
     if a.model_up:
-        return model_up(Path(a.model_up))
+        return model_up(Path(a.model_up), a.target)
     if a.model_score:
-        return model_score(a.model_score, a.n, a.run_id)
+        return model_score(a.model_score, a.n, a.run_id, a.target)
     if a.model_summary:
         return model_summary()
     env = {**os.environ, "AIRT_LAB_COMMIT": commit()}

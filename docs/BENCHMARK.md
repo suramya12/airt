@@ -121,15 +121,16 @@ above differs from the result file or when a commit this page cites is not in th
 A model run needs a person at the desk for the approval popup:
 
 ```
-python lab/bench.py --model-up <folder outside this repository>
+python lab/bench.py --model-up <folder outside this repository> --target infra
 ```
 
-It starts the lab and AIRT for the model, and writes the folder. Open the folder in Claude Code with the model
+`--target` is `infra`, `shop`, `notes` or `portal`: the engagement the model's task names (`PROMPT.md`). It
+starts the lab and AIRT for the model, and writes the folder. Open the folder in Claude Code with the model
 to measure and give it `PROMPT.md`. When it asks for approval, run the command it names in that folder
 (`.\airt.ps1 authorize_active --run-id <RUN>`); the popup opens on your desktop. When the run is over:
 
 ```
-python lab/bench.py --model-score "<model name>" --n 1      # the last run, scored as run 1 of that model
+python lab/bench.py --model-score "<model name>" --target infra --n 1    # the last run, as run 1 of that model
 python lab/bench.py --model-summary                         # the spread over the scored runs of each model
 python lab/bench.py --down
 ```

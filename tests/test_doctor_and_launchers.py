@@ -104,6 +104,7 @@ def test_doctor_lists_all_chat_clients_and_scanners(scanners, tmp_path, monkeypa
     workspace()
     fake_cli(tmp_path, "codex", "Logged in using ChatGPT")
     fake_cli(tmp_path, "claude", "2.0")
+    fake_cli(tmp_path, "newman", "6.2.1")                 # a real newman can take longer than the probe allows
     monkeypatch.setenv("PATH", str(tmp_path) + os.pathsep + os.environ["PATH"])
     monkeypatch.setenv("AIRT_ZAP_ADDR", "http://127.0.0.1:9")                     # configured address is dead
     monkeypatch.setenv("AIRT_BURP_ADDR", "http://127.0.0.1:9")

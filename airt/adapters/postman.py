@@ -37,7 +37,7 @@ class PostmanAdapter(Adapter):
         if not exe:
             return False, "newman not installed; npm i -g newman. A Postman collection is needed."
         try:
-            r = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=10)
+            r = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=30)
         except Exception as e:
             return False, f"newman probe failed ({type(e).__name__})"
         if r.returncode != 0:
