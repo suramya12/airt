@@ -7,7 +7,7 @@
 *{box-sizing:border-box}body{margin:0}button,input,select,textarea{font:inherit;color:inherit}button,input,select,textarea{border:1px solid var(--line);border-radius:5px;background:white;padding:.52rem .72rem}button{cursor:pointer;font-weight:600}button:hover{border-color:var(--teal)}button:disabled{opacity:.55;cursor:default}button.primary{background:var(--teal);border-color:var(--teal);color:white}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid #4eaea2;outline-offset:2px}h1,h2,h3,p{margin:0}h1{font-size:clamp(1.55rem,2.8vw,2.2rem);letter-spacing:-.04em}h2{font-size:1.15rem}h3,label{font-weight:650;font-size:.9rem}header{border-bottom:1px solid var(--line);background:white;padding:1rem clamp(1rem,4vw,4rem);display:flex;align-items:center;gap:1rem}header strong{font:700 1.3rem "IBM Plex Mono",Consolas,monospace;letter-spacing:.09em}header span{color:var(--dim);font-size:.9rem;flex:1}main{max-width:90rem;margin:auto;display:grid;grid-template-columns:minmax(0,1fr) minmax(17rem,23rem);padding:2.2rem clamp(1rem,4vw,4rem);gap:clamp(1rem,4vw,4rem)}section,aside,form,fieldset{min-width:0}aside{border-left:1px solid var(--line);padding-left:1.5rem}aside h2{margin-bottom:.9rem}label{display:block;margin:.8rem 0 .3rem}input,select,textarea{width:100%;min-width:0}textarea{resize:vertical;min-height:4.5rem}.bar{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;margin-top:.75rem}.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.5rem}.break{border-top:1px solid var(--line);margin-top:1.5rem;padding-top:1.5rem}#thread{min-height:14rem;max-height:58vh;overflow:auto;margin:1.5rem 0;padding:0 .5rem 0 0}article,details{padding:.8rem 0;border-bottom:1px solid var(--line)}article p,.note,pre{white-space:pre-wrap;overflow-wrap:anywhere}article h3{color:var(--teal);margin-bottom:.25rem}summary{cursor:pointer;font-weight:600}pre,code{font: .85rem/1.5 "IBM Plex Mono",Consolas,monospace}pre{max-height:18rem;overflow:auto}.note,.muted{color:var(--dim);font-size:.9rem}.note{margin-top:.7rem}.error{color:#9a301f}img{max-width:100%;height:auto}.empty{padding:2rem 0;color:var(--dim)}dialog{color:var(--ink);border:1px solid var(--line);border-radius:9px;background:#fff;width:min(31rem,94vw);padding:1.6rem;box-shadow:0 16px 72px #192e3328}dialog::backdrop{background:#263d4170}dialog h2{font-size:1.55rem;letter-spacing:-.03em}fieldset{padding:0;border:0;margin:.5rem 0}fieldset label:first-child{margin-top:.4rem}#budget,#runSummary{font-variant-numeric:tabular-nums}.raw{max-height:14rem;overflow:auto}button.link{background:transparent;border:0;padding:.35rem;color:var(--teal)}[hidden]{display:none!important}
 @media(max-width:740px){main{grid-template-columns:1fr;padding-top:1.4rem}aside{border-left:0;border-top:1px solid var(--line);padding:1.2rem 0 0}#thread{min-height:8rem;max-height:45vh}header{gap:.7rem}header span{overflow-wrap:anywhere}}
 #pilotLog,#activityLog,#findingsList{max-height:14rem;overflow:auto;margin-top:.5rem}#pilotLog p,#activityLog p,#findingsList p{font:.8rem/1.45 "IBM Plex Mono",Consolas,monospace;overflow-wrap:anywhere;border-bottom:1px solid var(--line);padding:.2rem 0}#pilotCounters{font-variant-numeric:tabular-nums}
-.budget-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(7rem,1fr));gap:.5rem}input[type=checkbox]{width:auto}.sub{margin-top:1.2rem}.bar label{display:flex;gap:.3rem;align-items:center;margin:0;font-weight:500}#activityBudget{font-variant-numeric:tabular-nums}.tool-summary{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.budget-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(7rem,1fr));gap:.5rem}input[type=checkbox]{width:auto}.sub{margin-top:1.2rem}#hostList{max-height:16rem;overflow:auto;margin-top:.5rem}.hostrow{border-bottom:1px solid var(--line);padding:.2rem 0;font-size:.85rem;overflow-wrap:anywhere}.hostrow label{margin:.1rem 0;font-weight:500;font-size:.85rem}#scopeCommand{display:block;margin-top:.4rem;overflow-wrap:anywhere}.bar label{display:flex;gap:.3rem;align-items:center;margin:0;font-weight:500}#activityBudget{font-variant-numeric:tabular-nums}.tool-summary{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 </style>
 <header><strong>AIRT</strong><span id="providerTag">Local chat</span><button id="settings">Settings</button></header>
 <main>
@@ -28,6 +28,11 @@
 <div class="bar"><button id="runPause">Pause run</button><button id="runResume">Resume run</button><button id="runStop">Stop run</button></div>
 <p class="note" id="runControlNote" role="status"></p>
 <h2 class="sub">Findings</h2><div id="findingsList" aria-live="polite"></div>
+<h2 class="sub">Discovered hosts</h2><p class="note" id="hostCounts" role="status"></p>
+<div id="hostList" aria-live="polite"></div>
+<div id="scopeForm" hidden><label for="scopeRef">Reference you were given for these hosts</label><input id="scopeRef" maxlength="200" autocomplete="off">
+<div class="bar"><button id="scopeRequest" disabled>Request scope for selected hosts</button></div></div>
+<p class="note" id="scopeNote" role="status"></p><code id="scopeCommand" hidden></code>
 <h2 class="sub">Activity</h2><p class="note" id="activityBudget" role="status"></p>
 <div class="bar" id="activityFilters"><label><input type="checkbox" data-group="requests" checked> Requests</label><label><input type="checkbox" data-group="blocked" checked> Blocked</label><label><input type="checkbox" data-group="findings" checked> Findings</label><label><input type="checkbox" data-group="approvals" checked> Approvals</label><label><input type="checkbox" data-group="other"> Other</label></div>
 <div id="activityLog" role="log"></div></div>
@@ -74,7 +79,9 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const token = sessionStorage.getItem("airt-token");
-let state, chatId = "", chatRun = "", modelList = [], live = null, busy = false, pilotTimer = null, pilotNext = 0, activityTimer = null, activityAfter = 0, findingsTimer = null, stopTimer = null;
+let state, chatId = "", chatRun = "", modelList = [], live = null, busy = false, pilotTimer = null, pilotNext = 0, activityTimer = null, activityAfter = 0, findingsTimer = null, hostsTimer = null, stopTimer = null;
+const scopePicks = new Map();
+let selectableHosts = [];
 function el(tag, text, cls) {
   const n = document.createElement(tag);
   if (text != null) n.textContent = text;
@@ -230,7 +237,7 @@ async function selectChat(id) {
   if (!$("thread").children.length) $("thread").append(el("p","Ask about a finding, checklist row, or evidence ID.","empty"));
   budget(records); await runSpend(); await summary(); lock(busy);
   resetPilot(); await pilotPoll();
-  resetConsole(); await Promise.all([activityPoll(), findingsPoll()]);
+  resetConsole(); await Promise.all([activityPoll(), findingsPoll(), hostsPoll()]);
 }
 async function createChat() {
   const c = await api("/sessions",{run_id:$("run").value}); await refresh(); await selectChat(c.id);
@@ -342,8 +349,10 @@ function later(fn, ms) {
 }
 function consoleRun() { return chatId ? chatRun : $("run").value; }
 function resetConsole() {
-  clearTimeout(activityTimer); clearTimeout(findingsTimer); activityAfter = 0;
+  clearTimeout(activityTimer); clearTimeout(findingsTimer); clearTimeout(hostsTimer); activityAfter = 0;
   $("activityLog").replaceChildren(); $("findingsList").replaceChildren();
+  scopePicks.clear(); selectableHosts = []; $("hostList").replaceChildren(); $("hostCounts").textContent = "";
+  $("scopeForm").hidden = true; $("scopeNote").textContent = ""; $("scopeCommand").hidden = true; $("scopeCommand").textContent = "";
   $("activityBudget").textContent = ""; $("runControlNote").textContent = "";
   $("consoleBox").hidden = !consoleRun();
 }
@@ -374,9 +383,49 @@ async function findingsPoll() {
     x.severity + " · " + x.title + " · " + x.status + " · " + x.urls + (x.urls === 1 ? " URL" : " URLs"))) : [el("p", "No findings yet.", "muted")]));
   clearTimeout(findingsTimer); findingsTimer = later(findingsPoll, 10000);
 }
+function pickedHosts() { return selectableHosts.filter(h => scopePicks.get(h)); }
+function updateScopeButton() { $("scopeRequest").disabled = !pickedHosts().length; }
+function hostRow(h) {
+  const row = el("div", null, "hostrow"), selectable = h.state === "discovered_unapproved" && h.host;
+  const words = {in_scope: "in scope", discovered_unapproved: "discovered, not approved", out_of_scope: "out of scope"};
+  const text = (h.host || h.addresses[0] || "unnamed address") + " · " + (words[h.state] || h.state) + " · " + (h.source || "source unknown") +
+    (h.addresses.length ? " · " + h.addresses.join(", ") : "") + (h.evidence.length ? " · evidence " + h.evidence.join(", ") : "") +
+    (h.third_party.length ? " · third party: " + h.third_party.join(", ") : "");
+  if (!selectable) { row.textContent = text; return row; }
+  if (!scopePicks.has(h.host)) scopePicks.set(h.host, !h.third_party.length);
+  const label = el("label"), box = document.createElement("input");
+  box.type = "checkbox"; box.checked = scopePicks.get(h.host);
+  box.addEventListener("change", () => { scopePicks.set(h.host, box.checked); updateScopeButton(); });
+  label.append(box, document.createTextNode(" " + text)); row.append(label);
+  return row;
+}
+function showHosts(v) {
+  const c = v.counts;
+  $("hostCounts").textContent = (c.in_scope || 0) + " in scope · " + (c.discovered_unapproved || 0) + " discovered, not approved · " + (c.out_of_scope || 0) + " out of scope";
+  selectableHosts = v.hosts.filter(h => h.state === "discovered_unapproved" && h.host).map(h => h.host);
+  $("hostList").replaceChildren(...(v.hosts.length ? v.hosts.map(hostRow) : [el("p", "No hosts discovered yet.", "muted")]));
+  $("scopeForm").hidden = !selectableHosts.length;
+  updateScopeButton();
+}
+async function hostsPoll() {
+  clearTimeout(hostsTimer);
+  if (!consoleRun() || document.hidden) return;
+  const run = consoleRun(), v = await api("/inventory?run_id=" + encodeURIComponent(run));
+  if (run !== consoleRun()) return;
+  showHosts(v);
+  clearTimeout(hostsTimer); hostsTimer = later(hostsPoll, 15000);
+}
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) { clearTimeout(activityTimer); clearTimeout(findingsTimer); }
-  else { activityPoll().catch(reportError); findingsPoll().catch(reportError); }
+  if (document.hidden) { clearTimeout(activityTimer); clearTimeout(findingsTimer); clearTimeout(hostsTimer); }
+  else { activityPoll().catch(reportError); findingsPoll().catch(reportError); hostsPoll().catch(reportError); }
+});
+on("scopeRequest", "click", async () => {
+  const hosts = pickedHosts(), ref = $("scopeRef").value.trim();
+  if (!hosts.length) return;
+  if (!ref) { message("scopeNote", "Enter the reference you were given for these hosts.", true); return; }
+  const r = await api("/scope/request", {run_id: consoleRun(), hosts, authorization_ref: ref});
+  message("scopeNote", "Scope request " + r.amendment_id + " recorded. To approve it, run this in your terminal:");
+  $("scopeCommand").textContent = r.command; $("scopeCommand").hidden = false;
 });
 async function runControl(name) {
   const r = await api("/run/" + name, {run_id: consoleRun()});
@@ -386,7 +435,7 @@ async function runControl(name) {
 function disarmStop() { clearTimeout(stopTimer); stopTimer = null; $("runStop").textContent = "Stop run"; }
 on("run", "change", async () => {
   lock(busy);
-  if (!chatId) { resetConsole(); await Promise.all([activityPoll(), findingsPoll()]); }
+  if (!chatId) { resetConsole(); await Promise.all([activityPoll(), findingsPoll(), hostsPoll()]); }
 });
 on("viewReport", "click", async () => {
   const run = consoleRun(), t = await api("/report/ticket", {run_id: run});
