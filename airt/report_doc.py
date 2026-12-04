@@ -228,6 +228,7 @@ def build_html(d: dict, ctx: dict, pngs: dict) -> str:
     b = [f"<div class='title-page'><h1>Security assessment report</h1><p style='font-size:14pt'>{_e(h['engagement'])}</p>"
          f"<p><span class='badge {'final' if final else 'draft'}'>{mode}</span></p>"
          + _kv_table((("Authorization reference", h["authorization_ref"]), ("Environment", h["environment"]),
+                      *((("Assessor", h["assessor"]),) if h.get("assessor") else ()),
                       ("Origins", ", ".join(h["origins"])), ("Run", h["run_id"]), ("Started", h["started_at"]),
                       ("Report generated", d["generated_at"]), ("AIRT version", h["airt_version"])))
          + "</div>"]

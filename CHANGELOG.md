@@ -10,6 +10,10 @@ release keeps the same limits: scope from the manifest, a run-level approval for
   model can adapt them instead of writing every payload from scratch. It needs model-written requests enabled for
   the run, sends no traffic and logs counts only. The entries are imported by `scripts/import_payloads.py` from two
   MIT-licensed public repositories at pinned commits, with destructive and external-host entries removed.
+- **Console basics.** The local page (`airt ui`) gets an assessor name (stored in the manifest, shown in the report header), Minimal, Medium and Maximum effort presets, a findings list, run-level pause, resume and stop, and a read-only activity viewer fed from the event log. None of it can approve anything.
+- **Three CWE numbers were missing from the class lists.** CWE-1392 and CWE-1393 (default credentials) and
+  CWE-530 (a backup file left in reach) now map to `default_credentials` and `exposed_files`. A finding filed
+  under one of them did not count toward its coverage cell, and the lab scorer counted it as a false positive.
 
 ## 2.1.0 (2026-12-04)
 

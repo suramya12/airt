@@ -86,6 +86,7 @@ class Scope:
         self.engagement_id = str(data["engagement_id"])
         self.environment = str(data["environment"])
         self.authorization_ref = str(data["authorization_ref"])
+        self.assessor = str(data["assessor"]).strip() if data.get("assessor") else ""     # optional; shown in the report
         self.origins = self._origins(data["origins"], "origins")
         self.idps = self._origins(data.get("identity_providers") or [], "identity_providers")
         # Identity-provider origins the analyst authorized for browser_login only (never for testing traffic).

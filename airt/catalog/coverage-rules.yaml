@@ -556,7 +556,7 @@ classes:
   default_credentials:
     name: "Default credentials"
     min_families: 2
-    cwe: [798, 521]
+    cwe: [798, 521, 1392, 1393]
     wstg: [WSTG-ATHN-02]
     families:
       - {id: vendor_defaults, name: "Vendor defaults"}
@@ -602,7 +602,7 @@ classes:
   exposed_files:
     name: "Exposed files"
     min_families: 3
-    cwe: [538, 548, 552]
+    cwe: [538, 548, 552, 530]
     wstg: [WSTG-CONF-04]
     families:
       - {id: vcs_metadata, name: "Source-control metadata"}

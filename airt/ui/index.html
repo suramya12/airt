@@ -6,8 +6,8 @@
 :root{color-scheme:light;--ink:#192e33;--dim:#51666a;--line:#c9d5d3;--teal:#00665d;--paper:#f6f8f6;font:16px/1.5 "Inter","Segoe UI",sans-serif;color:var(--ink);background:var(--paper)}
 *{box-sizing:border-box}body{margin:0}button,input,select,textarea{font:inherit;color:inherit}button,input,select,textarea{border:1px solid var(--line);border-radius:5px;background:white;padding:.52rem .72rem}button{cursor:pointer;font-weight:600}button:hover{border-color:var(--teal)}button:disabled{opacity:.55;cursor:default}button.primary{background:var(--teal);border-color:var(--teal);color:white}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid #4eaea2;outline-offset:2px}h1,h2,h3,p{margin:0}h1{font-size:clamp(1.55rem,2.8vw,2.2rem);letter-spacing:-.04em}h2{font-size:1.15rem}h3,label{font-weight:650;font-size:.9rem}header{border-bottom:1px solid var(--line);background:white;padding:1rem clamp(1rem,4vw,4rem);display:flex;align-items:center;gap:1rem}header strong{font:700 1.3rem "IBM Plex Mono",Consolas,monospace;letter-spacing:.09em}header span{color:var(--dim);font-size:.9rem;flex:1}main{max-width:90rem;margin:auto;display:grid;grid-template-columns:minmax(0,1fr) minmax(17rem,23rem);padding:2.2rem clamp(1rem,4vw,4rem);gap:clamp(1rem,4vw,4rem)}section,aside,form,fieldset{min-width:0}aside{border-left:1px solid var(--line);padding-left:1.5rem}aside h2{margin-bottom:.9rem}label{display:block;margin:.8rem 0 .3rem}input,select,textarea{width:100%;min-width:0}textarea{resize:vertical;min-height:4.5rem}.bar{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;margin-top:.75rem}.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.5rem}.break{border-top:1px solid var(--line);margin-top:1.5rem;padding-top:1.5rem}#thread{min-height:14rem;max-height:58vh;overflow:auto;margin:1.5rem 0;padding:0 .5rem 0 0}article,details{padding:.8rem 0;border-bottom:1px solid var(--line)}article p,.note,pre{white-space:pre-wrap;overflow-wrap:anywhere}article h3{color:var(--teal);margin-bottom:.25rem}summary{cursor:pointer;font-weight:600}pre,code{font: .85rem/1.5 "IBM Plex Mono",Consolas,monospace}pre{max-height:18rem;overflow:auto}.note,.muted{color:var(--dim);font-size:.9rem}.note{margin-top:.7rem}.error{color:#9a301f}img{max-width:100%;height:auto}.empty{padding:2rem 0;color:var(--dim)}dialog{color:var(--ink);border:1px solid var(--line);border-radius:9px;background:#fff;width:min(31rem,94vw);padding:1.6rem;box-shadow:0 16px 72px #192e3328}dialog::backdrop{background:#263d4170}dialog h2{font-size:1.55rem;letter-spacing:-.03em}fieldset{padding:0;border:0;margin:.5rem 0}fieldset label:first-child{margin-top:.4rem}#budget,#runSummary{font-variant-numeric:tabular-nums}.raw{max-height:14rem;overflow:auto}button.link{background:transparent;border:0;padding:.35rem;color:var(--teal)}[hidden]{display:none!important}
 @media(max-width:740px){main{grid-template-columns:1fr;padding-top:1.4rem}aside{border-left:0;border-top:1px solid var(--line);padding:1.2rem 0 0}#thread{min-height:8rem;max-height:45vh}header{gap:.7rem}header span{overflow-wrap:anywhere}}
-#pilotLog{max-height:14rem;overflow:auto;margin-top:.5rem}#pilotLog p{font:.8rem/1.45 "IBM Plex Mono",Consolas,monospace;overflow-wrap:anywhere;border-bottom:1px solid var(--line);padding:.2rem 0}#pilotCounters{font-variant-numeric:tabular-nums}
-.budget-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(7rem,1fr));gap:.5rem}input[type=checkbox]{width:auto}.tool-summary{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#pilotLog,#activityLog,#findingsList{max-height:14rem;overflow:auto;margin-top:.5rem}#pilotLog p,#activityLog p,#findingsList p{font:.8rem/1.45 "IBM Plex Mono",Consolas,monospace;overflow-wrap:anywhere;border-bottom:1px solid var(--line);padding:.2rem 0}#pilotCounters{font-variant-numeric:tabular-nums}
+.budget-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(7rem,1fr));gap:.5rem}input[type=checkbox]{width:auto}.sub{margin-top:1.2rem}.bar label{display:flex;gap:.3rem;align-items:center;margin:0;font-weight:500}#activityBudget{font-variant-numeric:tabular-nums}.tool-summary{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 </style>
 <header><strong>AIRT</strong><span id="providerTag">Local chat</span><button id="settings">Settings</button></header>
 <main>
@@ -24,6 +24,13 @@
 <div class="bar" id="actions"><button id="checkApproval">Check approval</button><button data-op="status">Status</button><button data-op="waiting">Waiting</button><button data-op="build_report">Build report</button><button data-op="open_folder">Open report folder</button></div>
 <p class="note" id="approvalStatus" role="status" hidden></p>
 <pre class="raw" id="panel"></pre></div>
+<div class="break" id="consoleBox" hidden><h2>Run control</h2>
+<div class="bar"><button id="runPause">Pause run</button><button id="runResume">Resume run</button><button id="runStop">Stop run</button></div>
+<p class="note" id="runControlNote" role="status"></p>
+<h2 class="sub">Findings</h2><div id="findingsList" aria-live="polite"></div>
+<h2 class="sub">Activity</h2><p class="note" id="activityBudget" role="status"></p>
+<div class="bar" id="activityFilters"><label><input type="checkbox" data-group="requests" checked> Requests</label><label><input type="checkbox" data-group="blocked" checked> Blocked</label><label><input type="checkbox" data-group="findings" checked> Findings</label><label><input type="checkbox" data-group="approvals" checked> Approvals</label><label><input type="checkbox" data-group="other"> Other</label></div>
+<div id="activityLog" role="log"></div></div>
 <div class="break" id="pilotBox" hidden><h2>Pilot</h2>
 <p class="note">AIRT drives the test loop in code. The model only answers small JSON jobs. Approve the run first.</p>
 <div class="bar"><button class="primary" id="pilotStart">Start pilot</button><button id="pilotPause">Pause</button><button id="pilotStop">Stop</button></div>
@@ -34,13 +41,16 @@
 <label for="origins">Authorized target origins (one per line)</label><textarea id="origins" required placeholder="https://app.example"></textarea>
 <label for="authorizationRef">Authorization reference</label><input id="authorizationRef" required>
 <label for="environment">Environment</label><input id="environment" required placeholder="Staging">
+<label for="assessor">Assessor name</label><input id="assessor" maxlength="120" autocomplete="name">
+<label for="effort">Effort</label><select id="effort"><option value="minimal">Minimal</option><option value="medium" selected>Medium</option><option value="maximum">Maximum</option><option value="custom">Custom</option></select>
+<p class="note" id="effortNote"></p>
 <details><summary>Project, credentials, and checklist</summary>
 <label for="project">Project</label><input id="project" placeholder="local">
 <label for="credentialProfile">Credential profile</label><input id="credentialProfile" placeholder="none">
 <label for="accountAlias">Account alias for the named profile</label><input id="accountAlias">
 <label for="checklistPath">Local checklist path</label><input id="checklistPath" placeholder="Bundled WSTG black-box checklist">
 </details>
-<fieldset><legend>Budgets</legend><div class="budget-fields">
+<fieldset id="budgetFields"><legend>Budgets</legend><div class="budget-fields">
 <div><label for="requestBudget">Requests</label><input id="requestBudget" type="number" min="1" value="5000" required></div>
 <div><label for="minuteBudget">Minutes</label><input id="minuteBudget" type="number" min="1" value="240" required></div>
 <div><label for="concurrencyBudget">Concurrency</label><input id="concurrencyBudget" type="number" min="1" value="2" required></div>
@@ -64,7 +74,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const token = sessionStorage.getItem("airt-token");
-let state, chatId = "", chatRun = "", modelList = [], live = null, busy = false, pilotTimer = null, pilotNext = 0;
+let state, chatId = "", chatRun = "", modelList = [], live = null, busy = false, pilotTimer = null, pilotNext = 0, activityTimer = null, activityAfter = 0, findingsTimer = null, stopTimer = null;
 function el(tag, text, cls) {
   const n = document.createElement(tag);
   if (text != null) n.textContent = text;
@@ -220,6 +230,7 @@ async function selectChat(id) {
   if (!$("thread").children.length) $("thread").append(el("p","Ask about a finding, checklist row, or evidence ID.","empty"));
   budget(records); await runSpend(); await summary(); lock(busy);
   resetPilot(); await pilotPoll();
+  resetConsole(); await Promise.all([activityPoll(), findingsPoll()]);
 }
 async function createChat() {
   const c = await api("/sessions",{run_id:$("run").value}); await refresh(); await selectChat(c.id);
@@ -228,7 +239,14 @@ function showApproval(text) {
   $("approvalStatus").hidden = false;
   message("approvalStatus", text);
 }
+function showEffort() {
+  const effort = $("effort").value, e = state.efforts[effort];
+  $("budgetFields").hidden = $("budgetFields").disabled = effort !== "custom";
+  $("effortNote").textContent = e ? e.max_requests.toLocaleString() + " requests, " + e.max_minutes + " minutes, concurrency " + e.max_concurrency : "";
+}
+on("effort", "change", showEffort);
 on("newEngagement", "click", () => {
+  showEffort();
   $("intakeNote").hidden = true;
   $("intakeDialog").showModal();
   $("origins").focus();
@@ -240,7 +258,16 @@ on("intakeForm", "submit", async () => {
   submit.disabled = true;
   $("intakeNote").hidden = true;
   try {
+    const effort = $("effort").value;
+    const budgets = effort !== "custom" ? {} : {
+      max_requests: Number($("requestBudget").value),
+      max_minutes: Number($("minuteBudget").value),
+      max_concurrency: Number($("concurrencyBudget").value)
+    };
     const run = await api("/intake", {
+      ...budgets,
+      effort,
+      assessor: $("assessor").value,
       origins: $("origins").value.split(/\r?\n/).map(value => value.trim()).filter(Boolean),
       authorization_ref: $("authorizationRef").value,
       environment: $("environment").value,
@@ -249,13 +276,10 @@ on("intakeForm", "submit", async () => {
       account_alias: $("accountAlias").value,
       checklist_path: $("checklistPath").value,
       active_testing: $("activeTesting").value,
-      autonomy_full: $("autonomyFull").checked,
-      max_requests: Number($("requestBudget").value),
-      max_minutes: Number($("minuteBudget").value),
-      max_concurrency: Number($("concurrencyBudget").value)
+      autonomy_full: $("autonomyFull").checked
     });
     $("intakeDialog").close();
-    $("intakeForm").reset();
+    $("intakeForm").reset(); showEffort();
     message("notice", "Created run " + run.run_id);
     await refresh();
     $("run").value = run.run_id;
@@ -304,6 +328,67 @@ async function pilotPoll() {
 on("pilotStart","click",async () => { resetPilot(); await api("/pilot/start",{run_id:chatRun}); await pilotPoll(); });
 on("pilotPause","click",async () => { await api("/pilot/pause",{run_id:chatRun}); message("notice","Run paused. The pilot stops before its next call."); });
 on("pilotStop","click",async () => { await api("/pilot/stop",{run_id:chatRun}); message("notice","Stopping the pilot after the current call."); });
+const eventGroups = [["blocked", /\.(blocked|refused)$|^finding\.out_of_scope$|^scope\.window_closed$/],
+  ["approvals", /^(authorization|decision)\.|^scope\.amend/], ["findings", /^finding\./],
+  ["requests", /^(probe\.sent|shell\.|browser\.|zap\.|burp\.|newman\.|recon\.|state_change\.sent)/]];
+const MAX_ACTIVITY_LINES = 1000, ACTIVITY_PAGE = 500;
+function eventGroup(type) { return (eventGroups.find(([, re]) => re.test(type)) || ["other"])[0]; }
+function groupShown(group) { return $("activityFilters").querySelector('[data-group="' + group + '"]').checked; }
+function applyFilters() { for (const p of $("activityLog").children) p.hidden = !groupShown(p.dataset.group); }
+for (const box of $("activityFilters").querySelectorAll("input")) box.addEventListener("change", applyFilters);
+function later(fn, ms) {
+  const t = setTimeout(() => fn().catch(e => { reportError(e); if (!document.hidden) later(fn, 5000); }), ms);
+  return t;
+}
+function resetConsole() {
+  clearTimeout(activityTimer); clearTimeout(findingsTimer); activityAfter = 0;
+  $("activityLog").replaceChildren(); $("findingsList").replaceChildren();
+  $("activityBudget").textContent = ""; $("runControlNote").textContent = "";
+  $("consoleBox").hidden = !chatRun;
+}
+async function activityPoll() {
+  clearTimeout(activityTimer);
+  if (!chatRun || document.hidden) return;
+  const run = chatRun, a = await api("/events?run_id=" + encodeURIComponent(run) + "&after=" + activityAfter + "&limit=" + ACTIVITY_PAGE);
+  if (run !== chatRun) return;
+  const log = $("activityLog"), stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 8;
+  for (const e of a.events) {
+    if (e.id <= activityAfter) continue;
+    activityAfter = e.id;
+    const group = eventGroup(e.type), p = el("p", e.ts_utc.slice(11, 19) + " " + e.type + (e.summary === e.type ? "" : " " + e.summary));
+    p.dataset.group = group; p.hidden = !groupShown(group); log.append(p);
+  }
+  while (log.children.length > MAX_ACTIVITY_LINES) log.firstChild.remove();
+  if (stick) log.scrollTop = log.scrollHeight;
+  const b = a.budget;
+  $("activityBudget").textContent = "Requests " + b.requests_used + " / " + (b.max_requests == null ? "no cap" : b.max_requests) + " · run " + a.run_status;
+  clearTimeout(activityTimer); activityTimer = later(activityPoll, a.events.length >= ACTIVITY_PAGE ? 0 : 2000);
+}
+async function findingsPoll() {
+  clearTimeout(findingsTimer);
+  if (!chatRun || document.hidden) return;
+  const run = chatRun, f = await api("/findings?run_id=" + encodeURIComponent(run));
+  if (run !== chatRun) return;
+  $("findingsList").replaceChildren(...(f.findings.length ? f.findings.map(x => el("p",
+    x.severity + " · " + x.title + " · " + x.status + " · " + x.urls + (x.urls === 1 ? " URL" : " URLs"))) : [el("p", "No findings yet.", "muted")]));
+  clearTimeout(findingsTimer); findingsTimer = later(findingsPoll, 10000);
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) { clearTimeout(activityTimer); clearTimeout(findingsTimer); }
+  else { activityPoll().catch(reportError); findingsPoll().catch(reportError); }
+});
+async function runControl(name) {
+  const r = await api("/run/" + name, {run_id: chatRun});
+  message("runControlNote", "Run " + r.status + (r.note ? ". " + r.note : ""));
+  await Promise.all([summary(), activityPoll()]);
+}
+function disarmStop() { clearTimeout(stopTimer); stopTimer = null; $("runStop").textContent = "Stop run"; }
+on("runPause", "click", () => runControl("pause"));
+on("runResume", "click", () => runControl("resume"));
+on("runStop", "click", async () => {
+  if (!stopTimer) { $("runStop").textContent = "Confirm stop"; stopTimer = setTimeout(disarmStop, 5000); return; }
+  disarmStop(); await runControl("stop");
+});
 on("settings","click",showSettings);
 on("cancel","click",() => $("wizard").close());
 $("wizard").addEventListener("close",() => { $("key").value = ""; });

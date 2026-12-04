@@ -113,6 +113,17 @@ ends with a draft report and the list of what it left open; it does not answer t
 run complete. Settings >
 Chat mode switches between Pilot and Agent (today's chat).
 
+**Console panels.** With a run selected, the side panel adds three things. None of them approves anything.
+
+- **New engagement** takes an optional assessor name (shown in the report header) and an effort: Minimal, Medium
+  (the default), Maximum or Custom. The first three use the light, standard and deep budget presets and show their
+  numbers; Custom shows the budget fields.
+- **Run control**: Pause run, Resume run and Stop run (Stop asks for a second click). **Findings** lists the run's
+  findings with severity, status and number of affected URLs, refreshed every 10 seconds.
+- **Activity** is a read-only feed of the run's event log, refreshed every 2 seconds while the tab is visible. It
+  shows requests used against the cap and has filters for Requests, Blocked, Findings, Approvals and Other. Lines are
+  built from a fixed list of fields: no headers, cookies, bodies or query strings.
+
 `.\airt.ps1 chat` gives the same built-in chat in the terminal once a provider is saved.
 
 **Claude Code (subscription).** Open the repo folder itself in Claude Code (not a parent

@@ -8,6 +8,7 @@ recorded verbatim. Open targets simply have no accounts.
 from __future__ import annotations
 
 import json
+import unicodedata
 
 import yaml
 
@@ -24,6 +25,18 @@ BUDGET_PRESETS = {
     "deep": {"budgets": {"max_requests": 20000, "max_minutes": 720, "max_concurrency": 4},
              "max_shell_commands": 2000, "model_requests": 15000},
 }
+
+
+def _assessor(v) -> str:
+    """The assessor name: plain text, trimmed, at most 120 characters, no control characters. Empty means none."""
+    if v is None:
+        return ""
+    if not isinstance(v, str):
+        raise OpError("assessor must be text", "bad_input")
+    v = v.strip()
+    if len(v) > 120 or any(unicodedata.category(c).startswith("C") for c in v):
+        raise OpError("assessor must be at most 120 characters of plain text, with no control characters", "bad_input")
+    return v
 
 
 def _as_list(v, default=None):
@@ -49,8 +62,9 @@ def _as_dict(v, default=None):
     ("path_allow", "path_deny", "identity_providers", "accounts", "credential_profile",
      "window_start", "window_end", "budgets", "journeys_allowed", "policies", "tls_verify",
      "active_testing", "build_source", "overwrite", "model_requests", "autonomy", "login_hosts",
-     "budget_preset"),
+     "budget_preset", "assessor"),
     "Write an approved engagement manifest from intake fields. authorization_ref is required. "
+    "assessor (optional) names the person running the assessment, up to 120 characters; the report shows it. "
     "autonomy=full (the analyst's choice, off by default) lets the model send its own payloads and run "
     "shell/pentest tools through AIRT's scope proxy after one run-level popup approval. "
     "model_requests=on allows only the payloads. budget_preset light (500 requests, 30 minutes, concurrency 1), "
@@ -61,7 +75,8 @@ def create_manifest(project, scope_id, origins, authorization_ref, environment,
                     credential_profile=None, window_start=None, window_end=None, budgets=None,
                     journeys_allowed=None, policies=None, tls_verify=True, active_testing="approve",
                     build_source="header", overwrite=False, model_requests="off", autonomy="off",
-                    login_hosts=None, budget_preset=None):
+                    login_hosts=None, budget_preset=None, assessor=None):
+    assessor = _assessor(assessor)
     preset = None
     if budget_preset not in (None, ""):
         preset = str(budget_preset).strip().lower()
@@ -95,6 +110,8 @@ def create_manifest(project, scope_id, origins, authorization_ref, environment,
         "tls": {"verify": _truthy(tls_verify)},
         "active_testing": at,
     }
+    if assessor:
+        manifest["assessor"] = assessor
     if _as_list(login_hosts, []):
         manifest["login_hosts"] = _as_list(login_hosts, [])
     if str(model_requests).lower() in ("on", "true", "yes", "1"):
