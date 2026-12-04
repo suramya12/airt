@@ -8,16 +8,18 @@ from pathlib import Path
 
 import pytest
 import yaml
+from playwright.sync_api import expect, sync_playwright
 
 from airt import bridge, findings, intake, ops, ui
 from airt.common import OpError, data_root
 from airt.store import Store
 
 from .test_builtin_chat import http, running
+from .test_intake_ui import StubEngine, pilot_env, progress, wait_for  # noqa: F401  (pilot_env is a fixture)
 
 BASE = {"authorization_ref": "Case 314", "environment": "test"}
 NEW_ROUTES = (("GET", "/findings?run_id=RUN-x"), ("GET", "/events?run_id=RUN-x"),
-              ("POST", "/run/pause"), ("POST", "/run/resume"), ("POST", "/run/stop"))
+              ("POST", "/run/pause"), ("POST", "/run/resume"), ("POST", "/run/stop"), ("POST", "/report/ticket"))
 
 
 def call(server, path, body=None, **kw):
@@ -321,3 +323,149 @@ def test_page_csp_has_no_unsafe_inline_and_page_loads(workspace):
         css = re.search(r"<style>(.*?)</style>", page, re.S)[1]
         assert ui._hash(js) in csp and ui._hash(css) in csp
         assert "innerHTML" not in js
+
+
+# ---------------------------------------------------------------- in-page report view
+REPORT_HEADERS = {"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
+                  "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store"}
+
+
+def view(server, path, headers=None):
+    """GET without the Bearer header, as a new browser tab does."""
+    with closing(HTTPConnection(server.host, timeout=5)) as conn:
+        conn.request("GET", path, headers=headers or {})
+        response = conn.getresponse()
+        return response.status, response.read(), response
+
+
+def built_run(server, ws, **extra):
+    run_id = make_run(server, ws, **extra)["run_id"]
+    ops.call("build_report", {"run_id": run_id, "formats": "html"})
+    return run_id
+
+
+def test_report_ticket_needs_a_built_report(workspace):
+    ws = workspace()
+    with running(ui.LocalServer()) as server:
+        run_id = make_run(server, ws)["run_id"]
+        status, out = call(server, "/report/ticket", {"run_id": run_id})
+        assert status == 404 and out["code"] == "not_found" and "Build the report" in out["error"]
+        assert server.tickets == {}
+        for body in ({"run_id": "RUN-nope"}, {"run_id": "../x"}, {}):
+            assert call(server, "/report/ticket", body)[0] == 400
+
+
+def test_report_ticket_serves_the_report_once_with_a_sealed_policy(workspace):
+    ws = workspace()
+    with running(ui.LocalServer()) as server:
+        first = built_run(server, ws, assessor="Ada Lovelace")
+        second = built_run(server, ws, assessor="Grace Hopper")
+        t1 = call(server, "/report/ticket", {"run_id": first})[1]["ticket"]
+        t2 = call(server, "/report/ticket", {"run_id": second})[1]["ticket"]
+        assert t1 != t2 and re.fullmatch(r"[A-Za-z0-9_-]{43}", t1)
+        status, body, response = view(server, "/report/view/" + t1)           # no Authorization header
+        assert status == 200 and response.getheader("Content-Type") == "text/html; charset=utf-8"
+        for name, value in REPORT_HEADERS.items():
+            assert response.getheader(name) == value, name
+        assert b"Ada Lovelace" in body and b"Grace Hopper" not in body       # bound to the run it was issued for
+        assert body == (data_root() / "exports" / first / "report.html").read_bytes()
+        status, body, response = view(server, "/report/view/" + t1)           # single use
+        assert status == 404 and b"Ada Lovelace" not in body
+        assert response.getheader("Content-Security-Policy") == server.csp
+        assert b"Grace Hopper" in view(server, "/report/view/" + t2)[1]
+        assert view(server, "/report/view/" + "A" * 43)[0] == 404            # well formed, unknown
+
+
+def test_report_ticket_expires_and_is_refused_on_odd_requests(workspace, monkeypatch):
+    ws = workspace()
+    clock = [1000.0]
+    monkeypatch.setattr(ui, "_now", lambda: clock[0])
+    with running(ui.LocalServer()) as server:
+        run_id = built_run(server, ws)
+        old = call(server, "/report/ticket", {"run_id": run_id})[1]["ticket"]
+        clock[0] += ui.TICKET_TTL + 1
+        assert view(server, "/report/view/" + old)[0] == 404
+        ticket = call(server, "/report/ticket", {"run_id": run_id})[1]["ticket"]
+        path = "/report/view/" + ticket
+        assert view(server, path + "/extra")[0] == 401
+        assert view(server, path + "?x=1")[0] == 401
+        assert view(server, "/report/view/" + ticket[:-1])[0] == 401
+        assert view(server, "/report/view/../state")[0] == 401
+        assert view(server, path, {"Host": "evil.example"})[0] == 403
+        assert view(server, path, {"Origin": "https://elsewhere.example"})[0] == 403
+        assert http(server, path, {"run_id": run_id})[0] != 200                # POST is not a view
+        clock[0] += ui.TICKET_TTL - 1
+        assert view(server, path)[0] == 200                                    # refusals did not spend it
+
+
+def test_report_tickets_are_capped(workspace):
+    ws = workspace()
+    with running(ui.LocalServer()) as server:
+        run_id = built_run(server, ws)
+        issued = [call(server, "/report/ticket", {"run_id": run_id})[1]["ticket"] for _ in range(ui.MAX_TICKETS + 1)]
+        assert len(server.tickets) == ui.MAX_TICKETS == 20
+        assert view(server, "/report/view/" + issued[0])[0] == 404
+        assert view(server, "/report/view/" + issued[-1])[0] == 200
+
+
+def test_report_page_has_a_view_button():
+    page = Path(ui.__file__).with_name("index.html").read_text(encoding="utf-8")
+    assert 'id="viewReport"' in page and 'window.open("/report/view/" + encodeURIComponent(t.ticket), "_blank", "noopener")' in page
+
+
+# ---------------------------------------------------------------- stop run also stops the pilot
+def test_run_stop_stops_a_running_pilot(pilot_env):  # noqa: F811
+    ws, _ = pilot_env
+    with running(ui.LocalServer()) as server:
+        run_id = make_run(server, ws)["run_id"]
+        assert call(server, "/pilot/start", {"run_id": run_id})[0] == 200
+        wait_for(lambda: progress(server, run_id)["running"])
+        status, out = call(server, "/run/stop", {"run_id": run_id})
+        assert status == 200 and out["status"] == "stopped"
+        done = wait_for(lambda: (lambda v: v if v["summary"] else None)(progress(server, run_id)))
+        assert done["summary"]["stopped"] == "cancelled" and done["running"] is False
+        assert run_status(run_id) == "stopped"
+        assert call(server, "/run/stop", {"run_id": run_id})[0] == 200          # nothing to stop the second time
+
+
+# ---------------------------------------------------------------- word report
+def test_docx_title_table_shows_the_assessor(workspace):
+    docx = pytest.importorskip("docx")
+    ws = workspace()
+    with running(ui.LocalServer()) as server:
+        named = make_run(server, ws, assessor="Ada Lovelace")["run_id"]
+        plain = make_run(server, ws)["run_id"]
+        cells = {}
+        for run_id in (named, plain):
+            ops.call("build_report", {"run_id": run_id, "formats": "docx"})
+            doc = docx.Document(str(data_root() / "exports" / run_id / "report.docx"))
+            cells[run_id] = [[c.text for c in row.cells] for t in doc.tables for row in t.rows]
+        assert ["Assessor", "Ada Lovelace"] in cells[named]
+        assert not any(row[0] == "Assessor" for row in cells[plain])
+
+
+# ---------------------------------------------------------------- console panels without a chat
+def test_browser_console_panels_follow_the_run_select_without_a_chat(workspace):
+    ws = workspace()
+    with running(ui.LocalServer()) as server, sync_playwright() as pw:
+        run_id = make_run(server, ws)["run_id"]
+        emit(run_id, "probe.sent", {"method": "GET", "url": ws.target + "/browser-check", "status": 200})
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page(viewport={"width": 1100, "height": 800})
+            page.goto(f"http://{server.host}/#{server.token}")
+            page.get_by_role("button", name="Close", exact=True).click()
+            expect(page.locator("#consoleBox")).to_be_hidden()                  # no run chosen, no chat open
+            page.locator("#run").select_option(run_id)
+            expect(page.locator("#consoleBox")).to_be_visible()
+            expect(page.get_by_role("heading", name="Run control")).to_be_visible()
+            expect(page.locator("#activityLog")).to_contain_text(f"GET {ws.target}/browser-check 200")
+            expect(page.locator("#activityBudget")).to_contain_text("Requests 0 / 5000")
+            page.get_by_role("button", name="Pause run").click()
+            expect(page.locator("#runControlNote")).to_contain_text("Run paused")
+            assert run_status(run_id) == "paused"
+            expect(page.get_by_role("button", name="View report")).to_be_enabled()
+            page.locator("#run").select_option("")
+            expect(page.locator("#consoleBox")).to_be_hidden()
+        finally:
+            browser.close()

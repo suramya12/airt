@@ -124,6 +124,10 @@ Chat mode switches between Pilot and Agent (today's chat).
   shows requests used against the cap and has filters for Requests, Blocked, Findings, Approvals and Other. Lines are
   built from a fixed list of fields: no headers, cookies, bodies or query strings.
 
+The panels follow the run chosen in "Run for a new chat" when no chat is open, so you can watch and control a run
+without a chat. **View report** (next to Build report) opens the built `report.html` in a new tab through a one-use
+link that lasts 60 seconds; the report page runs sealed, with no scripts and no network. Stop run also stops a pilot.
+
 `.\airt.ps1 chat` gives the same built-in chat in the terminal once a provider is saved.
 
 **Claude Code (subscription).** Open the repo folder itself in Claude Code (not a parent

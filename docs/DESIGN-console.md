@@ -1,6 +1,6 @@
 # Console and attack-path mode: design
 
-Status: design agreed with the maintainer on 2026-12-05. Part 1 is built except its two "later" items; parts 2 to 4 are not built.
+Status: design agreed with the maintainer on 2026-12-05. Part 1 is built except opening the console when AIRT starts; parts 2 to 4 are not built.
 This file states what each part does, its bounds, and how it is accepted. It holds no test content.
 
 ## Goal
@@ -33,7 +33,7 @@ comes back to a report that shows how far an attacker could get and why each ste
 - Findings list for the selected run.
 - Run-level pause, resume and stop, wired to the existing operations.
 - Activity viewer: a read-only feed of the run's event log, with the budget used.
-- Later in this part: in-page report view, opening the console when AIRT starts.
+- In-page report view: built. Later in this part: opening the console when AIRT starts (still open).
 
 ## Part 2: recon, select, go
 
