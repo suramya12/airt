@@ -559,6 +559,7 @@ def build_docx(d: dict, ctx: dict, pngs: dict, path) -> None:
     run.font.color.rgb = RGBColor.from_string("2E7D32" if final else "EF6C00")
     _docx_table(doc, ("Field", "Value"), [
         ("Authorization reference", h["authorization_ref"]), ("Environment", h["environment"]),
+        *((("Assessor", h["assessor"]),) if h.get("assessor") else ()),
         ("Origins", ", ".join(h["origins"])), ("Run", h["run_id"]), ("Started", h["started_at"]),
         ("Report generated", d["generated_at"]), ("AIRT version", h["airt_version"])])
     if d["fixture_warning"]:

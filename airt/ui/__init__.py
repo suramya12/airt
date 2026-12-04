@@ -10,6 +10,7 @@ import sqlite3
 import subprocess
 import sys
 import threading
+import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -41,6 +42,9 @@ MAX_PILOT_EVENTS = 1000
 INTAKE_BUDGETS = {"max_requests": 5000, "max_minutes": 240, "max_concurrency": 2}
 EFFORTS = {"minimal": "light", "medium": "standard", "maximum": "deep"}        # page label -> intake budget preset
 # The only operations the run controls can reach. A path picks its operation from this table, never from the body.
+TICKET_TTL, MAX_TICKETS = 60, 20                  # report view tickets: seconds to live, how many are kept
+TICKET_PATH = re.compile(r"/report/view/[A-Za-z0-9_-]{43}")
+REPORT_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox"
 RUN_CONTROLS = {"/run/pause": "pause", "/run/resume": "resume", "/run/stop": "stop"}
 EVENTS_DEFAULT, EVENTS_MAX = 100, 500
 # Payload keys the activity viewer may show, and the event types whose payload it summarises. Anything else shows
@@ -50,6 +54,10 @@ EVENT_KEYS = ("method", "url", "status", "code", "reason", "kind", "verdict", "f
 EVENT_BARE_KEYS = ("method", "url", "status")      # shown as plain values, so a request reads "GET <url> 200"
 EVENT_SUMMARY_TYPES = ("probe.", "scope.", "finding.", "coverage.", "authorization.", "decision.", "run.", "row.",
                        "shell.", "browser.", "recon.", "worker.", "state_change.", "report.", "zap.", "burp.", "newman.")
+
+
+def _now():
+    return time.monotonic()
 
 
 def _hash(text):
@@ -222,6 +230,11 @@ def _run_status(run_id):
         store.close()
 
 
+def _report_path(run_id):
+    """The built report of a run. The run id was matched against RUN_ID, so it cannot leave the exports folder."""
+    return data_root() / "exports" / run_id / "report.html"
+
+
 def _pilot_run_id(body):
     run_id = body.get("run_id")
     if not isinstance(run_id, str) or not chat.RUN_ID.fullmatch(run_id) or run_id not in chat.runs():
@@ -322,6 +335,7 @@ class LocalServer(ThreadingHTTPServer):
         self.token = secrets.token_urlsafe(32)
         self.lock = threading.RLock()
         self.pilots = {}
+        self.tickets = {}                      # report view ticket -> (run id, expiry); oldest first
         self.page = Path(__file__).with_name("index.html").read_text(encoding="utf-8")
         js = re.search(r"<script>(.*?)</script>", self.page, re.S)[1]
         css = re.search(r"<style>(.*?)</style>", self.page, re.S)[1]
@@ -364,6 +378,8 @@ class Handler(BaseHTTPRequestHandler):
                 or origins not in ([], ["http://" + self.server.host])):
             self.respond(403, {"error": "Local origin required."})
             return False
+        if self.command == "GET" and TICKET_PATH.fullmatch(self.path):
+            return True                              # a new tab cannot send the Bearer header: the ticket is the credential
         auth = self.headers.get_all("Authorization", [])
         if len(auth) == 1 and hmac.compare_digest(auth[0].encode(), ("Bearer " + self.server.token).encode()):
             return True
@@ -384,6 +400,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             if not post:
+                if TICKET_PATH.fullmatch(self.path):
+                    self.serve_report(self.path.rsplit("/", 1)[1])
+                    return
                 if self.path in ("/app", "/"):
                     self.respond(200, self.server.page, "text/html; charset=utf-8")
                     return
@@ -477,7 +496,11 @@ class Handler(BaseHTTPRequestHandler):
             ok, result = bridge.invoke(RUN_CONTROLS[self.path], {"run_id": run_id})
             if not ok:
                 raise OpError(result["error"], result["code"])
+            if self.path == "/run/stop":
+                self.pilot_action("stop", body)      # a pilot running in this server stops with the run
             return result
+        if self.path == "/report/ticket":
+            return self.report_ticket(_pilot_run_id(body))
         if self.path == "/panel":
             run_id = chat.transcript(body["id"])[0]["run_id"]
             action = body.get("action", "status")
@@ -497,6 +520,42 @@ class Handler(BaseHTTPRequestHandler):
                 return {**result, "approval_command": _approval_command(run_id)}
             return result
         raise OpError("Unknown route.", "not_found")
+
+    def report_ticket(self, run_id):
+        if not _report_path(run_id).is_file():
+            raise OpError("Build the report first.", "not_found")
+        tickets, now = self.server.tickets, _now()
+        for old in [t for t, (_, expires) in tickets.items() if expires <= now]:
+            del tickets[old]
+        while len(tickets) >= MAX_TICKETS:
+            del tickets[next(iter(tickets))]
+        ticket = secrets.token_urlsafe(32)
+        tickets[ticket] = (run_id, now + TICKET_TTL)
+        return {"ticket": ticket}
+
+    def serve_report(self, ticket):
+        """The one route without the Bearer header. The ticket is single use, short lived and tied to one run."""
+        with self.server.lock:
+            run_id, expires = self.server.tickets.pop(ticket, (None, 0))
+        data = None
+        if run_id and expires > _now():
+            try:
+                data = _report_path(run_id).read_bytes()
+            except OSError:
+                pass
+        if data is None:
+            self.respond(404, "This report link is not valid. Open the report again from the console.",
+                         "text/plain; charset=utf-8")
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Security-Policy", REPORT_CSP)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
 
     def pilot_progress(self, query):
         run_id = (query.get("run_id") or [""])[0]

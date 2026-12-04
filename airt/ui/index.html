@@ -21,7 +21,7 @@
 <label for="run">Run for a new chat</label><div class="row"><select id="run"></select><button id="newChat">New chat</button></div>
 <div class="bar"><button id="newEngagement">New engagement</button></div>
 <div class="break"><h2>Run evidence</h2><p class="note" id="runSummary">Choose a run to see its status and coverage.</p>
-<div class="bar" id="actions"><button id="checkApproval">Check approval</button><button data-op="status">Status</button><button data-op="waiting">Waiting</button><button data-op="build_report">Build report</button><button data-op="open_folder">Open report folder</button></div>
+<div class="bar" id="actions"><button id="checkApproval">Check approval</button><button data-op="status">Status</button><button data-op="waiting">Waiting</button><button data-op="build_report">Build report</button><button id="viewReport">View report</button><button data-op="open_folder">Open report folder</button></div>
 <p class="note" id="approvalStatus" role="status" hidden></p>
 <pre class="raw" id="panel"></pre></div>
 <div class="break" id="consoleBox" hidden><h2>Run control</h2>
@@ -107,7 +107,7 @@ function option(id, label) { const o = el("option", label); o.value = id; return
 function lock(on) {
   busy = on;
   for (const id of ["send","question","settings","newChat","newEngagement","historyList","run"]) $(id).disabled = on;
-  for (const b of $("actions").children) b.disabled = on || !chatRun;
+  for (const b of $("actions").children) b.disabled = on || !(b.id === "viewReport" ? consoleRun() : chatRun);
 }
 function settingsFields() {
   return {provider: $("provider").value, base_url: $("base").value, model: $("model").value, key: $("key").value};
@@ -340,17 +340,18 @@ function later(fn, ms) {
   const t = setTimeout(() => fn().catch(e => { reportError(e); if (!document.hidden) later(fn, 5000); }), ms);
   return t;
 }
+function consoleRun() { return chatId ? chatRun : $("run").value; }
 function resetConsole() {
   clearTimeout(activityTimer); clearTimeout(findingsTimer); activityAfter = 0;
   $("activityLog").replaceChildren(); $("findingsList").replaceChildren();
   $("activityBudget").textContent = ""; $("runControlNote").textContent = "";
-  $("consoleBox").hidden = !chatRun;
+  $("consoleBox").hidden = !consoleRun();
 }
 async function activityPoll() {
   clearTimeout(activityTimer);
-  if (!chatRun || document.hidden) return;
-  const run = chatRun, a = await api("/events?run_id=" + encodeURIComponent(run) + "&after=" + activityAfter + "&limit=" + ACTIVITY_PAGE);
-  if (run !== chatRun) return;
+  if (!consoleRun() || document.hidden) return;
+  const run = consoleRun(), a = await api("/events?run_id=" + encodeURIComponent(run) + "&after=" + activityAfter + "&limit=" + ACTIVITY_PAGE);
+  if (run !== consoleRun()) return;
   const log = $("activityLog"), stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 8;
   for (const e of a.events) {
     if (e.id <= activityAfter) continue;
@@ -366,9 +367,9 @@ async function activityPoll() {
 }
 async function findingsPoll() {
   clearTimeout(findingsTimer);
-  if (!chatRun || document.hidden) return;
-  const run = chatRun, f = await api("/findings?run_id=" + encodeURIComponent(run));
-  if (run !== chatRun) return;
+  if (!consoleRun() || document.hidden) return;
+  const run = consoleRun(), f = await api("/findings?run_id=" + encodeURIComponent(run));
+  if (run !== consoleRun()) return;
   $("findingsList").replaceChildren(...(f.findings.length ? f.findings.map(x => el("p",
     x.severity + " · " + x.title + " · " + x.status + " · " + x.urls + (x.urls === 1 ? " URL" : " URLs"))) : [el("p", "No findings yet.", "muted")]));
   clearTimeout(findingsTimer); findingsTimer = later(findingsPoll, 10000);
@@ -378,11 +379,19 @@ document.addEventListener("visibilitychange", () => {
   else { activityPoll().catch(reportError); findingsPoll().catch(reportError); }
 });
 async function runControl(name) {
-  const r = await api("/run/" + name, {run_id: chatRun});
+  const r = await api("/run/" + name, {run_id: consoleRun()});
   message("runControlNote", "Run " + r.status + (r.note ? ". " + r.note : ""));
   await Promise.all([summary(), activityPoll()]);
 }
 function disarmStop() { clearTimeout(stopTimer); stopTimer = null; $("runStop").textContent = "Stop run"; }
+on("run", "change", async () => {
+  lock(busy);
+  if (!chatId) { resetConsole(); await Promise.all([activityPoll(), findingsPoll()]); }
+});
+on("viewReport", "click", async () => {
+  const run = consoleRun(), t = await api("/report/ticket", {run_id: run});
+  window.open("/report/view/" + encodeURIComponent(t.ticket), "_blank", "noopener");
+});
 on("runPause", "click", () => runControl("pause"));
 on("runResume", "click", () => runControl("resume"));
 on("runStop", "click", async () => {
