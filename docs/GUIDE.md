@@ -69,6 +69,8 @@ sends it back to work while a run is incomplete.
   `config.yaml`, the transcript, or the log. Ollama and LM Studio need no key.
 - The page listens on `127.0.0.1` only, on a random port, with a one-time token in the URL. It
   checks Host and Origin, so other sites and other machines can't drive it.
+- A chat bound to a run refuses tool arguments that refer to another run. The exceptions read an earlier run of
+  the same client: `plan_retest`, `compare_runs` and a retest report from `build_report`.
 - Approvals are still yours: the page shows the `authorize_active` command to copy into your own
   terminal, and the popup does the rest. The page has no approve button.
 - Optional spend caps in `config.yaml`: `chat.max_usd`, `chat.max_tokens_per_session` (per chat), and
@@ -186,6 +188,8 @@ Hard stops hold in every mode: out-of-scope hosts and paths, redirects that leav
 engagement window, request and command budgets, pause and stop, and a "yes" in chat never
 counts as approval.
 
+Send an approved `state_changing` request without `follow_redirects`. AIRT reports the redirect in the result.
+
 ## Signing in yourself (SSO/MFA)
 
 When a login cannot be scripted, you do it and AIRT keeps the session. Run, in your own terminal:
@@ -201,6 +205,12 @@ or press Enter in the terminal. AIRT saves the cookies for in-scope origins as t
 prints cookie names, domains, flags and expiry, never values. The model then uses `session="manual:admin"` with
 `send_request` and `browser_screenshot`. The model cannot run `browser_login`. It can call `request_browser_login`,
 which only lists the request under `waiting` (`login_requests`) and gives you the command.
+
+The target origins keep their usual path rules, even if you also list them under `login_hosts`. Requests to
+login-only origins count toward the same run request budget as requests to target origins.
+
+`send_request` sends a host-only cookie to its exact host. Cookies with a Domain attribute can also reach matching
+subdomains. Use the exact session name shown by `session_list`. Names in the same run must differ by more than case.
 
 ## Opt-in extras of autonomous mode
 
@@ -232,6 +242,7 @@ autonomy: {mode: full, import_sessions: true, share_traces: true}
   scope-checked and merged when duplicated.
 - **Model findings** land there through `propose_finding`, with evidence IDs. `validate_finding`
   marks them `validated` only after AIRT replays the proof request and a control.
+  `triage_finding` requires evidence from a successful validation to promote a finding to `validated`.
   `triage_finding` and `recheck_scanner_findings` mark false positives, for example scanner
   leads on URLs that return the site's 404 page.
 - **Your verdict**: `review_finding --finding-id F-... --decision confirmed|false_positive`.

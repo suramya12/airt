@@ -53,12 +53,17 @@ untested.
 ## Rules that always hold
 
 - An exclusion wins over an inclusion.
+- A trailing slash on a path rule changes nothing: `/settings` and `/settings/` are the same rule. `path_allow`
+  matches whole path segments (the settings page and its children, not `/settingsfoo`). `path_deny` matches by
+  plain prefix, so it also blocks `/settingsfoo`: a deny errs wide, an allow errs narrow.
+- `send_request` and the shell proxy count `max_minutes` from run creation. The deadline applies to each
+  request and each new proxy connection.
 - A range holds at most 65,536 addresses per entry, and a scan takes at most 256 addresses per call.
 - Loopback, link-local, multicast, cloud metadata, private (10/8, 172.16/12, 192.168/16, carrier NAT, unique
   local IPv6) and reserved addresses are refused unless the manifest lists the address or its range. A host name
   that resolves to one is refused the same way, so a target's DNS cannot point AIRT at your own network. To test
   an internal host, list its address in `network.addresses`.
-- An IPv4 address written as IPv6 (`::ffff:203.0.113.5`) is treated as that IPv4 address in every rule.
+- AIRT converts IPv4-mapped IPv6 addresses and CIDR ranges to IPv4 in scope rules and target checks.
 - An address that belongs to a CDN, a cloud load balancer or shared hosting is not port-scanned unless it is in
   `shared_addresses`. Web requests to the approved host name stay allowed.
 - An address in a public cloud (AWS, Google) can be the client's own machine or a shared front end. When only a

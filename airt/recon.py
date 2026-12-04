@@ -960,11 +960,18 @@ def discover_content(run_id, url, address=None):
     with Ctx(run_id) as ctx:
         ctx.power("content_discovery")
         t, port, sp, prefix, virtual = _web_base(ctx, url, address)
+        origin = f"{sp.scheme}://{sp.netloc}"
+        filename = f"airt-{secrets.token_hex(6)}.txt"
+        baseline = prefix + filename
+        if not ctx.scope.check_url(origin + baseline)[0]:
+            baseline = sp.path.rstrip("/") + "/" + filename
+            if not ctx.scope.check_url(origin + baseline)[0]:
+                raise OpError("no in-scope content discovery baseline could be built", "out_of_scope")
         entries = [e for e in assets.recon_catalog().get("content") or []
-                   if ctx.scope.check_url(f"{sp.scheme}://{sp.netloc}{prefix}{e['path']}")[0]]
+                   if ctx.scope.check_url(origin + prefix + e["path"])[0]]
         netgate.charge(ctx.store, run_id, ctx.scope, sp.hostname, len(entries) + 1)
         ctx.spend(len(entries) + 1)
-        batch = probes(ctx, [request(t, port, sp.scheme, f"{prefix}airt-{secrets.token_hex(6)}.txt",
+        batch = probes(ctx, [request(t, port, sp.scheme, baseline,
                                      host=sp.hostname, stop={"on_no_answer": True})]
                        + [request(t, port, sp.scheme, prefix + e["path"], host=sp.hostname, find=[e["match"]])
                           for e in entries])
@@ -987,6 +994,8 @@ def discover_content(run_id, url, address=None):
                        "address": t.address, "virtual_host": virtual,
                        "paths_checked": checked, "not_found_baseline": {"status": canary["status"],
                                                                         "length": canary["length"]}, "hits": hits}
+        if not ctx.scope.check_url(observation["base"])[0]:
+            observation["requested_base"] = origin + sp.path
         from . import coverage
         with ctx.store.tx():
             rec = ctx.save("discover_content", observation, batch.raw, covers, batch.facts)
@@ -1455,7 +1464,7 @@ def _control_content(ctx: Ctx, obs: dict, matched: list[str]) -> tuple:
     ctx.power("content_discovery")
     base = str(obs["base"])
     sp = urlsplit(base)
-    ok, why = ctx.scope.check_url(base)
+    ok, why = ctx.scope.check_url(obs.get("requested_base", base))
     if not ok or not sp.hostname:
         raise netgate.refuse(ctx.store, ctx.run_id, f"{base[:120]} is out of scope ({why})", kind="web")
     port = sp.port or (443 if sp.scheme == "https" else 80)
@@ -1472,6 +1481,9 @@ def _control_content(ctx: Ctx, obs: dict, matched: list[str]) -> tuple:
         folder, _, leaf = h["path"].rstrip("/").rpartition("/")
         ext = ("." + leaf.rsplit(".", 1)[1]) if "." in leaf.strip(".") else ""
         sibling = f"{folder}/{_made_up()}{ext}{tail}"
+        ok, why = ctx.scope.check_url(f"{sp.scheme}://{sp.netloc}{sibling}")
+        if not ok:
+            raise OpError(f"no in-scope content control URL for {h['path']}: {why}", "out_of_scope")
         entry = by_path.get(h["path"]) or {}
         siblings.append((h, sibling))
         jobs.append(request(t, port, sp.scheme, sibling, host=sp.hostname, find=[entry.get("match") or "(?!)"]))

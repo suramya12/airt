@@ -10,7 +10,7 @@ path_deny: []
 identity_providers: []
 accounts: {}
 window: {start: "2026-01-01T00:00:00Z", end: "2035-12-31T23:59:59Z"}
-budgets: {max_requests: 3000, max_concurrency: 2, max_minutes: 90}
+budgets: {max_requests: 3000, max_concurrency: 2, max_minutes: 240}
 journeys_allowed: []
 policies: {}
 tls: {verify: false}

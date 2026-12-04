@@ -62,7 +62,7 @@ class LoginScope:
 
     def gate(self, url: str):
         ok, reason = self._scope.gate(url)
-        if ok:
+        if ok or self._scope.has_origin(url):
             return ok, reason
         try:
             if urlsplit(url).username or urlsplit(url).password:
@@ -70,8 +70,8 @@ class LoginScope:
         except ValueError:
             return ok, reason
         if origin_of(url) in self._scope.login_hosts:
-            win, why = self._scope.check_window()
-            return (True, "login host") if win else (False, why)
+            allowed, why = self._scope._charge_request()
+            return (True, "login host") if allowed else (False, why)
         return ok, reason
 
 
@@ -159,6 +159,9 @@ def login_session(run_id, name, url, *, headless=False, wait=None, timeout_s=LOG
         finally:
             bs.close()
             shutil.rmtree(bs.profile_dir(purpose), ignore_errors=True)    # no cookies left in the data folder
+            used = scope.requests_used - run["requests_used"]
+            if used:
+                store.conn.execute("UPDATE runs SET requests_used=requests_used+? WHERE run_id=?", (used, run_id))
         if not cookies:
             raise OpError("the window ended without any in-scope cookie; no session was saved", "login_failed")
         jar_name = f"manual:{name}"

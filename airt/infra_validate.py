@@ -145,7 +145,8 @@ def _narrow(observation: dict, target: str | None) -> tuple[str, dict, dict | No
             args["ports"] = ",".join(str(p) for p in ports)
         return op_, args, None
     if op_ in ("discover_content", "scan_templates"):
-        args = {"url": observation["base"] if op_ == "discover_content" else observation["base"] + "/"}
+        args = {"url": observation.get("requested_base", observation["base"]) if op_ == "discover_content"
+                else observation["base"] + "/"}
         if observation.get("virtual_host"):                # a name without a DNS record: ask the same server again
             args["address"] = observation["address"]
         return op_, args, None

@@ -37,6 +37,7 @@ the last three rows are in `airt/catalog/recon.yaml`.
    - `tested_clean` needs the floor; one family short answers `depth_not_met` and names the missing ones.
    - `vulnerable` needs a finding of this run and its evidence.
    - `not_applicable` and `blocked` need a reason. The report lists them as closed and untested.
+   - A request evidence file with a changed hash stops the coverage record with `evidence_tampered`.
 4. A cell on a host whose recon is not complete cannot be closed (`recon_incomplete`).
 5. In a run whose manifest does not ask for port scanning, no host is mapped, so a cell on a host or a service
    cannot be closed as `tested_clean` or `not_applicable` (`recon_not_requested`). Close it as `blocked` with

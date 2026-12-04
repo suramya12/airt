@@ -138,7 +138,7 @@ def run_shell(run_id, command=None, purpose=None, timeout_s=None, row_id=None, s
     try:
         run = store.get_run(run_id)
         eng = store.get_engagement(run["engagement_id"])
-        scope = load_manifest(eng["manifest_path"])
+        scope = load_manifest(eng["manifest_path"], run_started_at=run["created_at"])
         if not scope.autonomous:
             raise OpError("shell commands need autonomous mode; the analyst must set `autonomy: full` in the "
                           "manifest (a new run then needs approval)", "autonomy_off")

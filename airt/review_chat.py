@@ -5,9 +5,10 @@ import re
 import uuid
 from contextlib import closing, contextmanager
 
-from . import bridge, ops, redact, review_skills
+from . import batch, bridge, handoff, ops, redact, review_skills
 from .common import OpError, data_root, load_config, now_iso
 from .providers.client import Provider, number, rate_limited
+from .review import id_list
 from .store import Store
 
 RUN_ID = re.compile(r"RUN-[A-Za-z0-9-]{1,80}\Z")
@@ -90,18 +91,85 @@ def model_label(config):
     return f"{config.get('provider', '?')}/{config.get('model', '?')}"
 
 
+_FINDING_RUN = "SELECT run_id FROM findings WHERE id=?"
+_EVIDENCE_RUN = "SELECT run_id FROM evidence WHERE id=?"
+_ID_OWNER = {
+    "finding_id": _FINDING_RUN,
+    "chained_from": _FINDING_RUN,
+    "evidence_id": _EVIDENCE_RUN,
+    "evidence_ids": _EVIDENCE_RUN,
+    "before_evidence_id": _EVIDENCE_RUN,
+    "control_evidence_id": _EVIDENCE_RUN,
+    "instance_id": "SELECT f.run_id FROM finding_instances i JOIN findings f ON f.id=i.finding_id WHERE i.id=?",
+    "retest_id": "SELECT retest_run_id FROM retests WHERE id=?",
+}
+_RUN_ARGS = ("run_id", "run_a", "run_b", "retest_run_id", "retest_of")
+_WRONG_RUN = "Select the run in a new chat. Requested data is unavailable in this run."
+# Operations built to read a second run. Each checks the link itself: a retest plan needs the finding's URLs in the
+# retest run's scope, a comparison needs the same client, a retest report lists only this run's retests.
+_CROSS_RUN = {"plan_retest": ("finding_id",), "compare_runs": ("run_a", "run_b"), "build_report": ("retest_of",)}
+
+
+def _objects(value):
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return []                            # the operation reports malformed input
+    return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
+
+
+def _check_run_args(store, run_id, args, name=""):
+    other = _CROSS_RUN.get(name, ())
+    if name == "compare_runs" and run_id not in (args.get("run_a"), args.get("run_b")):
+        raise OpError(_WRONG_RUN, "wrong_run")           # one side of a comparison is always this chat's run
+    for key in _RUN_ARGS:
+        if key not in other and args.get(key) not in (None, "", run_id):
+            raise OpError(_WRONG_RUN, "wrong_run")
+    for key, sql in _ID_OWNER.items():
+        value = args.get(key)
+        if value in (None, "") or key in other:
+            continue
+        ids = id_list(value, key) if key in ("evidence_ids", "chained_from") else [str(value).strip()]
+        for value_id in ids:
+            row = store.conn.execute(sql, (value_id,)).fetchone()
+            if row and row[0] != run_id:
+                raise OpError(_WRONG_RUN, "wrong_run")
+    if args.get("handoff_id"):
+        meta, _ = handoff._find(store, args["handoff_id"])
+        if meta["run_id"] != run_id:
+            raise OpError(_WRONG_RUN, "wrong_run")
+    for key in ("matrix", "screenshots"):
+        for item in _objects(args.get(key)):
+            value_id = item.get("evidence_id")
+            if value_id:
+                row = store.conn.execute(_EVIDENCE_RUN, (str(value_id).strip(),)).fetchone()
+                if row and row[0] != run_id:
+                    raise OpError(_WRONG_RUN, "wrong_run")
+
+
 def review_op(run_id, name, args):
     """Run one model-callable op for a chat. A chat bound to a run cannot reach another run's data;
     every guardrail (scope, run approval popup, budgets, redaction, audit log) is enforced by the op itself."""
     if name not in ops.model_callable_ops():
         raise OpError("Operation is not available to the model.", "not_model_callable")
     accepts_run = "run_id" in ops.OPS[name].required or "run_id" in ops.OPS[name].optional
-    if name == "get_evidence" and run_id:
-        evidence_record(run_id, args.get("evidence_id"))
-    elif run_id and accepts_run:
-        if args.get("run_id", run_id) != run_id:
-            raise OpError("Select the run in a new chat.", "wrong_run")
-        args = {**args, "run_id": run_id}
+    if run_id:
+        if accepts_run and args.get("run_id", run_id) != run_id:
+            raise OpError(_WRONG_RUN, "wrong_run")
+        if set(args).intersection((*_RUN_ARGS, *_ID_OWNER, "handoff_id", "items", "cells", "screenshots", "args_file")):
+            with closing(Store(data_root())) as store:
+                _check_run_args(store, run_id, args, name)
+                if name == "send_requests" and args.get("args_file"):
+                    args = {**args, "items": batch._items(store, run_id, args.get("items"), args["args_file"])}
+                    del args["args_file"]
+                for key in ("items", "cells"):
+                    for item in _objects(args.get(key)):
+                        _check_run_args(store, run_id, item)
+        if name == "get_evidence":
+            evidence_record(run_id, args.get("evidence_id"))
+        if accepts_run:
+            args = {**args, "run_id": run_id}
     ok, payload = bridge.invoke(name, args)
     if ok and name == "get_evidence":
         payload.pop("path", None)

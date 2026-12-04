@@ -47,10 +47,34 @@ def _name_from_file(p: Path) -> str:
     return p.stem[2:].replace("%3A", ":")
 
 
+def _check_case(path: Path, name: str) -> None:
+    collision = None
+    for existing in path.parent.glob("[st]_*.json"):
+        if existing.name == path.name:
+            return
+        saved = TOKEN_PREFIX + existing.stem[2:] if existing.name.startswith("t_") else _name_from_file(existing)
+        if saved.casefold() == name.casefold():
+            collision = saved
+    if collision is not None:
+        raise OpError(f"session '{name}' differs only in case from existing session '{collision}'", "bad_input")
+
+
+def _save_jar(store: Store, path: Path, name: str, data) -> None:
+    with store.tx():
+        _check_case(path, name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data), encoding="utf-8")
+        os.replace(tmp, path)
+
+
 class Jar:
     def __init__(self, store: Store, run_id: str, name: str):
         self.name, self.path = name, _file(store, run_id, name)
-        self.jar = http.cookiejar.CookieJar()
+        self._store = store
+        _check_case(self.path, name)
+        self.jar = http.cookiejar.CookieJar(http.cookiejar.DefaultCookiePolicy(
+            strict_ns_domain=http.cookiejar.DefaultCookiePolicy.DomainStrictNonDomain))
         if self.path.is_file():
             try:
                 for rec in json.loads(self.path.read_text(encoding="utf-8")):
@@ -74,10 +98,7 @@ class Jar:
             rec = {k: getattr(c, k) for k in _FIELDS}
             rec["rest"] = dict(getattr(c, "_rest", {}) or {})
             recs.append(rec)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(recs), encoding="utf-8")
-        os.replace(tmp, self.path)
+        _save_jar(self._store, self.path, self.name, recs)
 
     def describe(self) -> dict:
         cookies = []
@@ -129,6 +150,8 @@ class TokenJar:
                 or set(short) <= {"."}:
             raise OpError("a token jar is named token:<name> (letters, digits, _ . -)", "bad_input")
         self.path = _token_file(store, run_id, self.name)
+        self._store = store
+        _check_case(self.path, self.name)
         self.data: dict = {}
         if self.path.is_file():
             try:
@@ -162,10 +185,7 @@ class TokenJar:
     def store_value(self, value: str, header: str, scheme: str, origin: str = "") -> None:
         self.data = {"value": value, "header": header, "scheme": scheme, "origin": origin, "captured_at": _now()}
         self.register()
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.data), encoding="utf-8")
-        os.replace(tmp, self.path)
+        _save_jar(self._store, self.path, self.name, self.data)
 
     def describe(self) -> dict:
         digest = hashlib.sha256(str(self.data.get("value", "")).encode()).hexdigest()[:8]

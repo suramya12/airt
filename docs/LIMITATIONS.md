@@ -70,3 +70,25 @@ What AIRT does not do, and what is not verified yet. [Back to the README](../REA
   the nightly lab workflow have not run there yet, and nothing has run on macOS.
 - The guard hook has been tested as a process. A refusal has not been watched inside a running Claude Code
   session, and nothing was run inside Codex.
+
+## Open gaps from the 2.1.0 code review
+
+A review of AIRT's own checks found seventeen gaps. Ten are closed, each with regression tests
+(`tests/test_hardening.py`, see the changelog). These seven are open:
+
+- **A host name that resolves to an excluded address.** `send_request`, the browser and the shell proxy check a
+  URL's host name against the manifest. They do not check the address it resolves to against the manifest's
+  excluded addresses. The recon operations do: they pin each name to a checked address.
+- **Budgets under parallel use.** The request budget is checked first and charged afterwards. Two operations
+  running at once can both pass the check on the last request, and a request that fails while its response is
+  read is logged but not charged.
+- **Redirects in the browser.** AIRT walks a redirect chain with its own requests, then lets Chromium follow it. A
+  server that answers Chromium differently can lead it to a hop AIRT did not check.
+- **Live newman runs.** `newman_run` starts newman on the collection as written. A request in it to a host outside
+  the manifest is sent; AIRT drops that result when it imports the report. Read a collection before you run it.
+- **HTTPS through the shell proxy.** One tunnel counts as one request, however many requests pass through it, and
+  a tunnel that is open when the window ends stays open. The sealed runner has the same limit.
+- **The same path on two origins.** A coverage surface is keyed by method and path, not by origin. With two
+  origins in scope, one surface stands for both and evidence from one origin can close it.
+- **The same screenshot in two runs.** An image's evidence ID comes from its bytes. When two runs store the same
+  image, the record moves to the second run and the first run's citation points at it.

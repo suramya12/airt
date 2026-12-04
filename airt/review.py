@@ -542,10 +542,9 @@ def triage_finding(finding_id, verdict, evidence_ids=None, note=""):
         ids = id_list(evidence_ids)
         _own_evidence(store, f["run_id"], ids)
         note = _text(note, "note", 2000)
-        validation = _jlist(f["validation_evidence"])
         if verdict == "false_positive":
             status, msg = "model_false_positive", note
-        elif f["review_status"] == "validated" or set(ids) & set(validation):
+        elif f["review_status"] == "validated" or _has_successful_replay(store, f, ids):
             status, msg = "validated", note
         else:
             status = "proposed"
@@ -561,6 +560,20 @@ def triage_finding(finding_id, verdict, evidence_ids=None, note=""):
                 "validated": status == "validated", "note": msg}
     finally:
         store.close()
+
+
+def _has_successful_replay(store: Store, finding, ids: list[str]) -> bool:
+    cited = set(ids).intersection(_jlist(finding["validation_evidence"]))
+    if not cited:
+        return False
+    # Older validation records also list failed attempts. A successful event or a validated instance is proof.
+    for row in store.conn.execute("SELECT payload_json FROM events WHERE run_id=? AND type='finding.validated' "
+                                  "AND json_extract(payload_json, '$.finding_id')=?",
+                                  (finding["run_id"], finding["id"])):
+        if cited.intersection(json.loads(row["payload_json"]).get("evidence") or []):
+            return True
+    return any(i["status"] == "validated" and cited.intersection(i["validation_evidence"])
+               for i in findings.list_instances(store, finding["id"]))
 
 
 # ------------------------------------------------------------------ review_finding (human only)

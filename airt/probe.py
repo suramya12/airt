@@ -333,7 +333,7 @@ def perform(store: Store, run_id, method, url, headers=None, body=None, row_id=N
         primed = _prime(store, run_id, sessions.check_name(session), str(url), prime_url)
     run = store.get_run(run_id)
     eng = store.get_engagement(run["engagement_id"])
-    scope = load_manifest(eng["manifest_path"])
+    scope = load_manifest(eng["manifest_path"], run_started_at=run["created_at"])
     mr = scope.model_requests
     if not mr["enabled"]:
         raise OpError("model-written requests are off for this engagement; the analyst must set "
@@ -578,7 +578,7 @@ def _save_body(store: Store, run_id: str, evidence_id: str, text: str, capture_t
     "in the result says when a failing POST may still have signed in. state_changing true (with finding_id) marks "
     "a transfer or account or user change: it needs the analyst's approved decision for that exact request "
     "(request_state_change first), is allowed once, and records the undo request; before_evidence_id cites your "
-    "earlier read.",
+    "earlier read. state_changing and follow_redirects cannot be used together.",
     exposure="active")
 def send_request(run_id, method, url, headers=None, body=None, row_id=None, purpose=None, match=None,
                  body_offset=None, body_length=None, follow_redirects=False, session=None,
@@ -592,6 +592,8 @@ def send_request(run_id, method, url, headers=None, body=None, row_id=None, purp
     try:
         approved = None
         if _truthy(state_changing):
+            if _truthy(follow_redirects):
+                raise OpError("follow_redirects cannot be used with state_changing true", "bad_input")
             fid = str(finding_id or "").strip()
             if not fid:
                 raise OpError("state_changing needs finding_id (the finding this request proves)", "bad_input")

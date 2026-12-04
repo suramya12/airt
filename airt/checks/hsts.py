@@ -32,9 +32,10 @@ def run(env: CheckEnv) -> dict:
     mctx.reset()
     if not hsts:
         return result(env, "fail", "Strict-Transport-Security header is absent", obs, route, build)
-    m = re.search(r"max-age\s*=\s*\"?(\d+)", hsts, re.I)
+    parts = [d.strip() for d in hsts.split(";")]                # whole directives: "not-max-age=60" is not max-age
+    m = next(filter(None, (re.fullmatch(r"max-age\s*=\s*\"?(\d+)\"?", d, re.I) for d in parts)), None)
     age = int(m.group(1)) if m else 0
-    has_sub = bool(re.search(r"includesubdomains", hsts, re.I))
+    has_sub = any(d.lower() == "includesubdomains" for d in parts)
     obs.update({"max_age": age, "include_subdomains": has_sub})
     if age < min_age:
         return result(env, "fail", f"max-age {age} is below the policy minimum {min_age}", obs, route, build)

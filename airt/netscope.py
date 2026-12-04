@@ -114,6 +114,10 @@ def _networks(values: Iterable, what: str) -> list[Network]:
             net = ipaddress.ip_network(str(v).strip(), strict=False)
         except ValueError:
             raise _bad(f"{what} entry '{str(v)[:60]}' is not an address or CIDR range")
+        if isinstance(net, ipaddress.IPv6Network) and net.prefixlen >= 96:
+            mapped = net.network_address.ipv4_mapped
+            if mapped is not None:
+                net = ipaddress.IPv4Network((mapped, net.prefixlen - 96))
         if net.num_addresses > MAX_RANGE:
             raise _bad(f"{what} entry {net} holds more than {MAX_RANGE} addresses; split it into /16 or smaller")
         out.append(net)

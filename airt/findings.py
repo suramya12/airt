@@ -16,7 +16,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 import yaml
 
-from .common import now_iso
+from .common import OpError, now_iso
 from .redact import scrub
 from .store import Store
 
@@ -224,12 +224,17 @@ def _loc(url: str) -> str:
 def evidence_request(store: Store, evidence_id: str) -> dict | None:
     """{adapter, method, url} of a send_request/run_shell evidence, else None (also for unreadable files)."""
     from . import evidence as evidence_store
-    r = store.conn.execute("SELECT path,kind,adapter FROM evidence WHERE id=?", (evidence_id,)).fetchone()
+    r = store.conn.execute("SELECT path,sha256,kind,adapter FROM evidence WHERE id=?", (evidence_id,)).fetchone()
     if not r or r["kind"] != "json" or r["adapter"] == "attach_artifact":
         return None
+    raw, state = evidence_store.checked_bytes(store.data_root, r)
+    if state == "mismatch":
+        raise OpError(f"evidence {evidence_id} is {state}", "evidence_tampered")
+    if raw is None:
+        return None
     try:
-        doc = evidence_store.read_json(store.data_root, r["path"])
-    except (OSError, ValueError):
+        doc = json.loads(raw.decode("utf-8"))
+    except ValueError:
         return None
     obs = doc.get("observation") or {}
     if doc.get("adapter") == "send_request" and isinstance(obs.get("request"), dict) and obs["request"].get("url"):

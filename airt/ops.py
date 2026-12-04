@@ -342,7 +342,7 @@ def status(run_id):
                 "worker_ended_at": run["worker_ended_at"], "last_activity": last,
                 "inconclusive_or_failed_rows": attention,
                 "requests_used": run["requests_used"],
-                "requests_used_note": "counts model requests (send_request) and run_shell proxy traffic only; "
+                "requests_used_note": "counts model requests (send_request), run_shell proxy traffic and browser_login; "
                                       "browser and scanner traffic are not counted",
                 "browser_pages_visited": _browser_pages(store, run_id), "next_action": nxt}
     finally:

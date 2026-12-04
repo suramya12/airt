@@ -98,6 +98,9 @@ as tested: see [INFRASTRUCTURE.md](INFRASTRUCTURE.md#working-a-cell).
   a random password). A control that says "yes" rejects the finding, and so does a missing control. Each control
   leaves an evidence record with adapter `control` and the `recon.control` event
   ([INFRASTRUCTURE.md](INFRASTRUCTURE.md#proving-a-finding)).
+- **Content discovery paths.** `discover_content` checks the baseline URL against web scope before sending it.
+  If the usual baseline falls outside scope, AIRT tries a path under the approved URL. Validation keeps the
+  finding proposed if the sibling control falls outside scope.
 - **New web services.** A web service that is not an origin of the manifest is listed under `needs_approval`.
   The application classes are tested there only after a scope amendment.
 

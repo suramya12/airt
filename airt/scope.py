@@ -44,8 +44,13 @@ def _ts(v) -> datetime:
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
+def _path_matches(path: str, prefix: str) -> bool:
+    prefix = prefix.rstrip("/")
+    return path == prefix or path.startswith(prefix + "/")
+
+
 class Scope:
-    def __init__(self, data: dict, digest: str, path: Path):
+    def __init__(self, data: dict, digest: str, path: Path, *, run_started_at: str | None = None):
         if not isinstance(data, dict):
             raise OpError("manifest must be a YAML mapping", "bad_manifest")
         missing = [k for k in REQUIRED if k not in data]
@@ -108,6 +113,7 @@ class Scope:
             raise OpError(f"manifest window is invalid: {e}", "bad_manifest")
         self.net = NetScope(data.get("network"), self.origins)     # hosts, addresses, ports, recon powers
         self.requests_used = 0
+        self._run_started_at = _ts(run_started_at) if run_started_at else None
         self._t0: float | None = None
 
     @property
@@ -155,10 +161,10 @@ class Scope:
             path = "/" + path.lstrip("/")
         if not path.startswith("/"):
             path = "/" + path
-        for d in self.path_deny:
-            if path.startswith(d):
+        for d in self.path_deny:                           # a deny errs wide (plain prefix), an allow errs narrow
+            if path.startswith(d.rstrip("/") or "/"):
                 return False, f"path {path} is denied by manifest"
-        if not any(path.startswith(a) for a in self.path_allow):
+        if not any(_path_matches(path, a) for a in self.path_allow):
             return False, f"path {path} is not in path_allow"
         return True, "in scope"
 
@@ -170,8 +176,13 @@ class Scope:
             if now > self.window[1]:
                 return False, "engagement window has ended"
         mm = self.budgets.get("max_minutes")
-        if mm and self._t0 is not None and (time.monotonic() - self._t0) / 60 > float(mm):
-            return False, "max_minutes budget exhausted"
+        if mm:
+            if self._run_started_at is not None:
+                elapsed = ((now or datetime.now(timezone.utc)) - self._run_started_at).total_seconds()
+                if elapsed >= float(mm) * 60:
+                    return False, "max_minutes budget exhausted"
+            elif self._t0 is not None and (time.monotonic() - self._t0) / 60 > float(mm):
+                return False, "max_minutes budget exhausted"
         return True, "within window"
 
     def gate(self, url: str) -> tuple[bool, str]:
@@ -179,6 +190,9 @@ class Scope:
         ok, reason = self.check_url(url)
         if not ok or url == "about:blank" or url.startswith("data:"):
             return ok, reason
+        return self._charge_request()
+
+    def _charge_request(self) -> tuple[bool, str]:
         ok, reason = self.check_window()
         if not ok:
             return False, reason
@@ -191,11 +205,11 @@ class Scope:
         return True, "in scope"
 
 
-def load_manifest(path) -> Scope:
+def load_manifest(path, *, run_started_at: str | None = None) -> Scope:
     p = Path(path)
     try:
         raw = p.read_bytes()
         data = yaml.safe_load(raw)
     except (OSError, yaml.YAMLError) as e:
         raise OpError(f"cannot read manifest {p}: {e}", "bad_manifest")
-    return Scope(data, sha256_bytes(raw), p)
+    return Scope(data, sha256_bytes(raw), p, run_started_at=run_started_at)

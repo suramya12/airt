@@ -98,8 +98,10 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 | **Attack-surface section of the report** | unit; **live against the lab** (both layers, untested assets) | tests/test_report_attack_surface.py, tests/test_lab_live.py |
 | **Lab**: 8 containers, 27 planted issues, presence checks, scorer, `python lab/bench.py` | **live**: 27 of 27 present; scripted run 16 of 16 infrastructure issues, no false positive, two runs | lab/, tests/test_lab.py, docs/BENCHMARK.md |
 | **Model benchmark** (Claude Opus 5.5 and Haiku 5.5, three runs each) and a public suite | **awaiting**: the run path is built (`lab/bench.py --model-up`), no model run made yet | docs/BENCHMARK.md |
-| **CI workflow** | **live** on GitHub (Ubuntu and Windows; Python 3.11 to 3.13) | .github/workflows/ci.yml |
-| **Release and lab workflows** | **awaiting**: never run on GitHub. The release workflow refuses a tag whose commit CI did not pass; the lab workflow runs nightly and on pushes that touch the lab or recon code | .github/workflows/ |
+| **CI workflow** | **live** on GitHub (Ubuntu and Windows; Python 3.11 to 3.13). [Green run on `6dc0353`](https://github.com/suramya12/airt/actions/runs/47347029713), every job | .github/workflows/ci.yml |
+| **Lab workflow** | **live** on GitHub: nightly and on pushes that touch the lab or recon code. [Green run on `6dc0353`](https://github.com/suramya12/airt/actions/runs/47347029721) | .github/workflows/lab.yml |
+| **Release workflow** | **awaiting**: never run on GitHub (no tag yet). It refuses a tag whose commit CI did not pass | .github/workflows/release.yml |
+| **Pull request gate** | **awaiting**: `main` is not protected yet, and no closed pull request shows a failing test blocking a merge (account settings, the maintainer's step) | |
 
 ## Honest limitations
 
@@ -131,9 +133,10 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 
 The first items are the open proofs of 2.1.0 (details per package in [ROADMAP.md](ROADMAP.md)):
 
-- Push, and watch the CI, release and lab workflows run on GitHub for the first time.
-- Decide how a model-driven lab run gets its approval, then run a strong and a small model three times per
-  target, and a public benchmark suite; publish the numbers in [BENCHMARK.md](BENCHMARK.md).
+- Protect `main` so that it needs the `All checks` job, work through pull requests, and link one closed pull
+  request whose failing test blocked the merge. Then tag, and watch the release workflow run for the first time.
+- Run a strong and a small model three times per target in the lab (the analyst clicks the approval popup for
+  each run), and a public benchmark suite; publish the numbers in [BENCHMARK.md](BENCHMARK.md).
 - Click the real approval popup with the recon powers, and watch a guard refusal inside Claude Code and Codex.
 
 0. Roadmap 0.8 to 1.1 is complete: evidence integrity and HAR intake (0.8), retest history (0.9), run budgets, analyst

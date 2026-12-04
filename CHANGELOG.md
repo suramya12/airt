@@ -7,6 +7,20 @@ release keeps the same limits: scope from the manifest, one approval popup per r
 
 AIRT now tests infrastructure as well as web applications. A manifest without a `network` block works as before.
 
+- **State changes.** `send_request` refuses `follow_redirects` before consuming a state-change approval.
+- **Content scope.** `discover_content` checks the baseline and validation control paths before sending them.
+- **Path rules.** A trailing slash on `path_allow` or `path_deny` changes nothing (`/settings/` used not to
+  block `/settings/`). An allow rule matches whole path segments; a deny rule still matches by prefix.
+- **Mapped addresses.** IPv4-mapped IPv6 addresses and CIDR rules use the same IPv4 scope checks.
+- **Manual sign-in.** Login-only origins share the run request budget. Target origins keep their path restrictions.
+- **Cookie scope.** Host-only cookies in session jars stay on their own host. Domain cookies can reach subdomains.
+- **Chat scope.** A chat bound to a run refuses a finding, evidence, handoff or retest id of another run before
+  the operation starts. `plan_retest`, `compare_runs` and a retest report still read the earlier run.
+- **Duration budgets.** `send_request` and the shell proxy enforce `max_minutes` from run creation.
+- **Finding triage.** Triage requires successful replay evidence to promote a finding to `validated`.
+- **Coverage evidence.** Coverage rejects request evidence whose file no longer matches its recorded hash.
+- **Session names.** Cookie and token jars refuse case-only collisions within a run.
+- **HSTS check.** The header is read directive by directive, so `not-max-age=60` no longer counts as `max-age`.
 - **Network scope.** The manifest can list hosts, wildcards, addresses, ranges and ports, with exclusions that
   always win. Every asset is `in_scope`, `discovered_unapproved` or `out_of_scope`; a host AIRT finds that nobody
   listed gets no traffic until you approve an amendment. See `docs/SCOPE.md`.

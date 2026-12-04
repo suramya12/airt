@@ -1143,9 +1143,8 @@ def record_coverage(run_id, cells):
             if status in ("tested_clean", "vulnerable"):
                 wf_templates = _workflow_templates(store, run_id, s)
                 for ev in ids:
-                    matched = _ev_matches(store, run_id, ev, s["path_template"], note, wf_templates)
-                    if matched:
-                        break
+                    match = _ev_matches(store, run_id, ev, s["path_template"], note, wf_templates)
+                    matched = matched or match
                 if not matched and s["method"] in ("HOST", "SERVICE"):
                     raise bad(f"{status} needs the evidence id of a recon operation that covered "
                               f"{s['path_template']} (scan_ports, identify_service, audit_tls, probe_web, ...)")
