@@ -228,13 +228,16 @@ def targets(store: Store, run_id: str, scope, kind: str, target: Any, port: Any 
 def charge(store: Store, run_id: str, scope, host: str, units: int) -> int:
     """Count `units` probes against a host's noise budget (network.noise.per_host_requests). Refuses over it."""
     limit = int(scope.net.noise["per_host_requests"])
-    row = store.conn.execute("SELECT requests FROM net_usage WHERE run_id=? AND host=?", (run_id, host)).fetchone()
-    used = int(row["requests"]) if row else 0
-    if used + units > limit:
+    with store.tx():                                    # read, check and write under one lock
+        row = store.conn.execute("SELECT requests FROM net_usage WHERE run_id=? AND host=?",
+                                 (run_id, host)).fetchone()
+        used = int(row["requests"]) if row else 0
+        fits = used + units <= limit
+        if fits:
+            store.insert("net_usage", {"run_id": run_id, "host": host, "requests": used + units}, replace=True)
+    if not fits:
         raise refuse(store, run_id, f"the noise budget for {host} would be exceeded ({used} used + {units} > {limit} "
                      "probes, network.noise.per_host_requests)", "budget_exhausted", host=host)
-    with store.tx():
-        store.insert("net_usage", {"run_id": run_id, "host": host, "requests": used + units}, replace=True)
     return used + units
 
 

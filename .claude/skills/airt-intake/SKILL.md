@@ -35,8 +35,10 @@ Ask once, in one message, only for what is missing:
 - Optional: allowed paths, denied paths, assessment window, allowed journeys, identity
   providers, request/time budgets.
 
-Never ask for a password, token, or MFA code in chat. Credential **values** live in a
-profile file under `projects/<project>/credentials/`, not in the manifest and not in chat.
+Never ask for a password, token, or MFA code in chat. Profiles under
+`projects/<project>/credentials/` hold credential **references**, not values, and the manifest and chat hold none. Use `env:`
+references for secrets managed outside the kit. A `file:` reference resolves inside the kit: AIRT rejects a file
+outside it.
 
 Commands:
 - List existing approved scopes: `.\airt.ps1 list_scopes`
@@ -56,6 +58,6 @@ Recovery:
   for it; do not invent one.
 - `manifest already exists`: show it with `describe_scope`; only pass `--overwrite` if the
   analyst explicitly wants to replace it.
-- Validation error on load: the manifest was not saved (written atomically, then validated).
+- Validation error on load: the manifest was not saved. AIRT validates a temporary manifest before it atomically replaces the destination, so a failure leaves the destination untouched.
   Report the field the error names and re-collect it.
 - Never widen scope on your own: new origins or paths mean a new authorization reference.

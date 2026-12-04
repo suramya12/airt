@@ -61,12 +61,11 @@ class Ctx:
 
     def spend(self, requests: int) -> None:
         """Count requests AIRT itself sends against the run's request budget."""
-        used = int(self.store.get_run(self.run_id)["requests_used"])
         limit = self.scope.budgets.get("max_requests")
-        if limit is not None and used + requests > int(limit):
+        if not self.store.charge_requests(self.run_id, requests, limit):
+            used = int(self.store.get_run(self.run_id)["requests_used"])
             raise netgate.refuse(self.store, self.run_id, f"request budget exhausted ({used} used, {requests} more "
                                  f"needed, limit {limit})", "budget_exhausted")
-        self.store.add_requests_used(self.run_id, used + requests)
 
     def save(self, adapter: str, observation: dict, raw: str, covers: list[str],
              tool: dict | None = None) -> dict:

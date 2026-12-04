@@ -45,7 +45,7 @@ Every operation AIRT registers, generated from the code by `scripts/gen_docs.py`
 | `verify_evidence`, `get_evidence` | Rehashes evidence files and refuses (or flags in the report) any that changed | passive | None | Live (demo app) |
 | `lookup_reference` | Looks up a CWE, OWASP WSTG test, or MITRE ATT&CK technique offline | passive | None | Unit tests |
 | `burp_scan` | Starts a Burp Pro scan through its REST API | active | Burp to target directly | Fake Burp server |
-| `newman_run` | Starts newman on a Postman collection you supply | active | newman to target directly | Fixtures |
+| `newman_run` | Starts newman on a Postman collection you supply | active | newman through AIRT's scope proxy | Fixtures |
 | `request_handoff`, `submit_handoff` | Hands a GUI step to the orchestrator's computer control, then ingests the screenshots and exports | passive | Whatever the GUI tool sends | Unit tests |
 | `propose_finding`, `triage_finding`, `annotate_row`, `build_report` | Records findings, verdicts, and the report | passive | None | Unit tests |
 | `propose_findings`, `update_findings`, `split_instance` | Batch forms (up to 100 items, one result per item); moves an affected URL into its own finding | passive | None | Unit tests |

@@ -2,9 +2,11 @@
 
 AIRT is a single Python package (`airt/`) with one operation registry. Every client (Claude Code over MCP,
 Codex CLI over the launcher, the built-in `airt chat`) calls the same registered operations, and every operation
-goes through the same checks before it touches the target. The model never reaches the target any other way.
+goes through the same scope, approval and budget checks in the registry and in the operation before it touches the
+target. The model never reaches the target any other way. ZAP and Burp send their own traffic: AIRT scope-checks
+what it imports from them, and the report says so.
 
-![How AIRT is built: chat client, AIRT's typed operations with scope, approval and budget checks, the evidence log, what AIRT drives, the authorized target and the report](img/airt-architecture.svg)
+![How AIRT is built: chat client, AIRT's typed operations with scope, approval and budget checks for each operation, the evidence log, what AIRT drives (ZAP and Burp send their own traffic), the authorized target and the report](img/airt-architecture.svg)
 
 ## Components
 
@@ -128,8 +130,8 @@ flowchart LR
   F --> A["Analyst confirms findings<br/>(popup), then final report"]
 ```
 
-The stop gate is enforced three ways: the Claude Code Stop hook (`airt hook-stop`), the auto-continue loop in
-`airt chat`, and written rules for Codex (which has no blocking hook).
+The coverage stop gate is enforced three ways: the Claude Code Stop hook (`airt hook-stop`), the auto-continue loop
+in `airt chat`, and written rules for Codex. Codex has a `PreToolUse` guard but no coverage `Stop` hook.
 
 ## Trust boundaries
 
@@ -139,7 +141,7 @@ The stop gate is enforced three ways: the Claude Code Stop hook (`airt hook-stop
 | Analyst approval | `trust/provider.py` popup, bound to the manifest digest | One run-level approval per run; confirming findings; retest outcomes |
 | AIRT to target | `scope.py` on every URL and redirect hop; budgets; pause/stop | In-scope HTTP from `send_request`, the browser and the proxy |
 | Shell tools to network | `proxy.py`; with `isolation: required`, `runner.py` (internal Docker network, `--cap-drop ALL`, read-only root, uid 1000) | Only proxy-routed traffic; the sealed runner has no other route |
-| Evidence at rest | `evidence.py` (SHA-256 per file), `auditlog.py` (hash chain) | Rehash on every read; edits show as `evidence_tampered` or a broken chain |
+| Evidence at rest | `evidence.py` (SHA-256 per file), `auditlog.py` (hash chain) | AIRT stores evidence under its SHA-256 and checks the hash when evidence is retrieved, verified or exported; edits show as `evidence_tampered` or a broken chain |
 
 Scanner traffic (ZAP, Burp) goes from those tools to the target directly. AIRT keeps ZAP inside a scope context
 built from the manifest, but its proxy and budgets don't see that traffic. See [TRUST-BOUNDARY.md](TRUST-BOUNDARY.md)
@@ -150,8 +152,8 @@ for the full threat model.
 | Path | What it holds |
 |---|---|
 | `airt/ops.py`, `airt/bridge.py` | The operation registry and the model-facing tool specs |
-| `airt/catalog/` | Checks, `coverage-rules.yaml` (38 classes, families, depth floors), `toolbelt.yaml`, references |
-| `.agents/skills/`, `.claude/skills/` | Workflow skills, 38 `airt-pb-*` playbooks, 8 `airt-fw-*` framework packs (mirrored) |
+| `airt/catalog/` | Checks, `coverage-rules.yaml` (38 application and 13 infrastructure classes, families, depth floors), `toolbelt.yaml`, references |
+| `.agents/skills/`, `.claude/skills/` | Workflow skills, 50 class playbooks (`airt-pb-*`, plus the triage playbook), 8 `airt-fw-*` framework packs (mirrored) |
 | `airt/providers/` | Chat providers for `airt chat` (Anthropic, OpenAI-compatible, presets) |
 | `runner/` | The sealed runner image (Dockerfile, checksum-verified tool fetch, relay, probes) |
 | `projects/<project>/` | Your scope manifests and credential profiles |

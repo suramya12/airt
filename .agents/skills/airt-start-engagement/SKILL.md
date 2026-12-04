@@ -10,7 +10,7 @@ credential profile, and a checklist (CSV, JSON, or XLSX; any filename).
 
 Inputs (ask once, in one message, only for what is missing):
 - target URL; scope ID (manifest name); credential profile name; checklist path
-- optional: XLSX sheet name, column mapping for non-standard headers
+- optional: column mapping (`column_map`) for non-standard headers. For XLSX, start and preview use the workbook's active sheet
 
 Commands:
 1. Preview without contacting the application:

@@ -4,7 +4,10 @@ Shell commands and pentest tools run in autonomous mode get HTTP_PROXY/HTTPS_PRO
 - Plain HTTP: the full URL is checked (origin, path_allow/path_deny, window). Responses that
   redirect out of scope are passed back unchanged, but the next request to that place is refused.
 - HTTPS (CONNECT): only host:port is visible without decrypting, so the check is the origin.
-  Paths inside an allowed origin are not visible here (documented limit).
+- A host that resolves to an address the manifest excludes is refused, and the connection goes only to an
+  address that passed the check.
+  Paths inside an allowed origin are not visible here (documented limit). An open tunnel is closed once the
+  engagement window ends.
 - Upstream mode (`upstream="http://127.0.0.1:8080"`, used when Burp chaining is on): the scope check
   below still runs first; only a request that passes is handed on. CONNECT is forwarded as CONNECT to
   the upstream proxy and absolute-URI HTTP requests are forwarded to it, so the analyst sees them in
@@ -19,11 +22,12 @@ import select
 import socket
 import socketserver
 import threading
+import time
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlsplit
 
 from .common import OpError
-from .scope import origin_of
+from .scope import ExcludedAddress, checked_connect, origin_of
 
 TUNNEL_IDLE_S = 120
 
@@ -71,10 +75,11 @@ class ScopeProxy:
                 if not ok:
                     return self._deny(self.path, why)
                 try:
-                    up = socket.create_connection(proxy.upstream or (host.strip("[]"), int(port or 443)),
-                                                  timeout=15)
+                    up = proxy._dial(host.strip("[]"), int(port or 443))
                     if proxy.upstream:
                         _upstream_connect(up, self.path)
+                except ExcludedAddress as e:
+                    return self._deny(self.path, str(e))
                 except OSError as e:
                     return self._deny(self.path, f"upstream unreachable ({type(e).__name__})")
                 except OpError as e:
@@ -83,7 +88,7 @@ class ScopeProxy:
                 self.send_response(200, "Connection Established")
                 self.end_headers()
                 self.close_connection = True
-                _pipe(self.connection, up)
+                _pipe(self.connection, up, lambda: proxy.scope.check_window()[0])
 
             def _forward(self):
                 url = self.path
@@ -94,7 +99,9 @@ class ScopeProxy:
                     return self._deny(url, why)
                 p = urlsplit(url)
                 try:
-                    up = socket.create_connection(proxy.upstream or (p.hostname, p.port or 80), timeout=15)
+                    up = proxy._dial(p.hostname or "", p.port or 80)
+                except ExcludedAddress as e:
+                    return self._deny(url, str(e))
                 except OSError as e:
                     return self._deny(url, f"upstream unreachable ({type(e).__name__})")
                 proxy._record(True, self.command, url, "in scope" + (", via upstream proxy" if proxy.upstream else ""))
@@ -126,6 +133,9 @@ class ScopeProxy:
             ok, why = self.scope.check_url(url)
             if not ok:
                 return False, why
+        excluded = self.scope.excluded_address(url)
+        if excluded:
+            return False, excluded
         ok, why = self.scope.check_window()
         if not ok:
             return False, why
@@ -134,6 +144,14 @@ class ScopeProxy:
                 return False, "request budget exhausted"
             self.count += 1
         return True, "in scope"
+
+    def _dial(self, host: str, port: int) -> socket.socket:
+        """Connect to the upstream proxy, or to the target at an address the manifest does not exclude."""
+        if self.upstream:
+            return socket.create_connection(self.upstream, timeout=15)
+        if self.scope.net.ex_nets:
+            return checked_connect(self.scope)((host, port), 15)
+        return socket.create_connection((host, port), timeout=15)
 
     def _record(self, allowed, method, target, why):
         with self._lock:
@@ -167,13 +185,25 @@ def _upstream_connect(up: socket.socket, target: str) -> None:
         raise OpError(f"upstream proxy refused the tunnel ({parts[1].decode('latin-1') if len(parts) > 1 else 'no answer'})")
 
 
-def _pipe(a: socket.socket, b: socket.socket) -> None:
+def _pipe(a: socket.socket, b: socket.socket, still_open=None) -> None:
+    """Relay both ways until a side closes or idles out; with still_open, stop (checked once a second) when it says no."""
     socks = [a, b]
+    last_data = last_check = time.monotonic()
     try:
         while True:
-            r, _, x = select.select(socks, [], socks, TUNNEL_IDLE_S)
-            if x or not r:
+            r, _, x = select.select(socks, [], socks, 1.0 if still_open else TUNNEL_IDLE_S)
+            now = time.monotonic()
+            if x:
                 break
+            if still_open and now - last_check >= 1.0:
+                last_check = now
+                if not still_open():
+                    break
+            if not r:
+                if still_open and now - last_data < TUNNEL_IDLE_S:
+                    continue
+                break
+            last_data = now
             for s in r:
                 data = s.recv(65536)
                 if not data:

@@ -4,7 +4,8 @@
 
 AIRT is a tool for security testing that you are allowed to do. Use it only against systems where you have
 written authorization from the owner. The engagement manifest records that authorization; AIRT refuses anything
-outside its scope. You are responsible for what you test.
+outside its scope. ZAP and Burp send their own traffic, which does not pass AIRT's scope proxy or request budget.
+AIRT scope-checks what it imports from them, and the report says so. You are responsible for what you test.
 
 ## Reporting a vulnerability in AIRT itself
 

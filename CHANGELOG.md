@@ -1,12 +1,24 @@
 # Changelog
 
 What changed for the analyst in each release, newest first. AIRT only tests targets you are authorized to test; every
-release keeps the same limits: scope from the manifest, one approval popup per run, secrets never in results or logs.
+release keeps the same limits: scope from the manifest, a run-level approval for active work, secrets never in results or logs.
 
 ## 2.1.0 (2026-12-04)
 
 AIRT now tests infrastructure as well as web applications. A manifest without a `network` block works as before.
 
+- **Request budget.** A request is reserved against the run's `max_requests` before it is sent, in one database
+  statement. Two operations running at once cannot both take the last request, and a send that fails is charged.
+- **Excluded addresses.** A host name that resolves to an address the manifest excludes is refused by
+  `send_request`, the browser and the shell proxy. `send_request` and the proxy connect only to an address that
+  passed the check.
+- **newman.** A live `newman_run` is refused when the collection holds a request outside scope, a variable it
+  does not define, or a script that sends requests. Newman runs behind the scope proxy without following
+  redirects, and what it sends is charged to the run's request budget.
+- **Screenshots.** An image keeps one evidence record per run, so the same image in two runs no longer moves the
+  record to the second run.
+- **Browser redirects.** A redirect hop that AIRT cannot check is refused.
+- **Tunnels.** An HTTPS tunnel through the shell proxy is closed when the engagement window ends.
 - **State changes.** `send_request` refuses `follow_redirects` before consuming a state-change approval.
 - **Content scope.** `discover_content` checks the baseline and validation control paths before sending them.
 - **Path rules.** A trailing slash on `path_allow` or `path_deny` changes nothing (`/settings/` used not to
@@ -30,7 +42,7 @@ AIRT now tests infrastructure as well as web applications. A manifest without a 
 - **A firewall for every packet to a target.** dig, nmap, sslscan and the HTTP requests of `probe_web`,
   `discover_content` and `check_default_credentials` run in a gated container that allows only the approved
   addresses and ports and counts what it drops. Network tools never run on the host, and AIRT's own process
-  sends nothing to a target. The lookups at crt.sh and the cloud providers may reach only those services.
+  sends nothing to a target. The passive-discovery lookups (crt.sh, Cert Spotter, HackerTarget, AlienVault OTX) and the cloud provider lookups may reach only a fixed list of services.
 - **Powers in the popup.** The approval popup names the network scope and each recon power on its own line with a
   tick box: passive discovery, DNS, port scanning, TLS audits, web probing, content discovery, default sign-ins
   and cloud checks. An unticked power is refused. A manifest that used `audit_tls` or `probe_web` now asks for
@@ -40,7 +52,7 @@ AIRT now tests infrastructure as well as web applications. A manifest without a 
 - **Infrastructure in the coverage matrix.** Each host and open port is a surface with cells for 13 new classes
   (weak TLS, exposed data and management services, default sign-ins, known vulnerable versions, DNS faults,
   dangling names, forgotten hosts, exposed files, origin exposure, cloud storage, unnecessary services,
-  hardening), each with a playbook and a depth floor. Nothing on a host can be closed before its recon is
+  hardening), each with a playbook and a depth floor. AIRT refuses a clean or not-applicable result on a host before its recon is
   complete. See `docs/INFRASTRUCTURE.md`.
 - **Proof for infrastructure findings.** `validate_finding` runs the recon operation again, then sends a control
   of its own for each of the 13 classes: the same question where the answer must be "no" (a closed port, a
@@ -57,7 +69,7 @@ AIRT now tests infrastructure as well as web applications. A manifest without a 
 - **The inventory** lists each web application as an asset with its application cells, and each address with
   the evidence ids that looked at it.
 - **The report** gained an attack-surface section: the inventory, what was not scanned and why, what was found
-  and never approved, both layers in one findings table, and every open cell with its reason.
+  and never approved, both layers in one findings table, and the open cells with their reasons. Each list shows up to 200 rows and the totals count every entry.
 - **A guard for Claude Code and Codex.** While a run is open, the client may use AIRT's tools and a short list
   of built-in tools that cannot reach a target. Its own shell, web fetch, every tool of another MCP server and
   every tool the guard does not know are refused, and a guard that fails refuses the same. The guard's
@@ -69,7 +81,7 @@ AIRT now tests infrastructure as well as web applications. A manifest without a 
   address written as IPv6 no longer slips past an exclusion. The list of CDN, load balancer and cloud addresses
   grew from 4 providers' ranges to about 4,900 ranges and is refreshed from the providers' own lists. A gated
   container with no IPv6 target runs with IPv6 off. See `docs/SCOPE.md`.
-- **A lab and a score.** `lab/` holds three vulnerable web applications and five infrastructure targets with 24
+- **A lab and a score.** `lab/` holds three vulnerable web applications and five infrastructure targets with 27
   planted issues, their ground truth and a scorer. `python lab/bench.py` reproduces the published result: the
   scripted run finds 16 of 16 planted infrastructure issues with no false positive. Model runs are not measured
   yet. See `docs/BENCHMARK.md`.
@@ -184,7 +196,7 @@ Covers everything since 1.1.2. Pilot mode and the hints, lenses and work packets
 
 - Built-in chat for any provider (OpenRouter, Anthropic, OpenAI, Gemini, Groq, DeepSeek, Mistral, Ollama, LM Studio, or
   a custom endpoint) with the same tools and rules as Claude Code. Keys go into the OS keychain.
-- Local web page on 127.0.0.1 with a one-time token; no approve button, approvals stay in your terminal popup.
+- Local web page on 127.0.0.1 with a token made when the server starts; no approve button, approvals stay in your terminal popup.
 
 ## 0.6.0 (2026-12-02)
 

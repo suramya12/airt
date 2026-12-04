@@ -80,10 +80,12 @@ python lab/score.py --spread result-1.json result-2.json result-3.json
 ```
 
 `--target` is one of `infra`, `shop`, `notes`, `portal`. A finding counts for an issue when its class fits (from
-its CWE), its place fits (the URL path and parameter, or the host or service its evidence covers) and, where two
-issues share class and place, its words fit. `found` needs a finding that AIRT's re-check validated; a matching
-finding without that is `found_unvalidated`. A finding that matches nothing planted and nothing on the
-`tolerated` list is a false positive.
+its CWE or a class the report states), its place fits (the URL path, or the host or service its evidence covers) and
+the issue's own parameter and text constraints hold: a ground-truth parameter is compared when the
+path-matching findings name a parameter. `found` needs a finding that AIRT's re-check validated; a matching
+finding without that is `found_unvalidated`. A scored finding that matches no planted issue and nothing on
+the `tolerated` list is a false positive. A finding that matches an issue planted on a different target goes into
+`outside_target`.
 
 Three of the infrastructure issues (`INFRA-JOOMLA`, `INFRA-WP-PLUGIN`, `INFRA-WP-THEME`) are leftover files on the
 edge server whose versions no banner shows and no fixed path of content discovery reaches. Only the template

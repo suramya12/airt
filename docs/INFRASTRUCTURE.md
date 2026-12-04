@@ -38,10 +38,12 @@ the last three rows are in `airt/catalog/recon.yaml`.
    - `vulnerable` needs a finding of this run and its evidence.
    - `not_applicable` and `blocked` need a reason. The report lists them as closed and untested.
    - A request evidence file with a changed hash stops the coverage record with `evidence_tampered`.
-4. A cell on a host whose recon is not complete cannot be closed (`recon_incomplete`).
+4. AIRT refuses a `tested_clean` or `not_applicable` result on a cell of a host whose recon is not complete
+   (`recon_incomplete`). Record `blocked` work with its reason.
 5. In a run whose manifest does not ask for port scanning, no host is mapped, so a cell on a host or a service
    cannot be closed as `tested_clean` or `not_applicable` (`recon_not_requested`). Close it as `blocked` with
-   that code. The report then says that infrastructure was not tested and counts no such cell as closed.
+   that code. The report then says that infrastructure was not tested. It counts a `vulnerable` infrastructure cell
+   as closed, and it lists `blocked` and `not_applicable` cells as untested.
 
 ## Proving a finding
 

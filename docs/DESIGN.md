@@ -1,5 +1,7 @@
 # AIRT design (v0.1)
 
+Historical design note. For current paths, operations and arguments see `ARCHITECTURE.md`, `OPERATIONS.md` and `GUIDE.md`.
+
 AIRT is a deterministic assessment engine with a thin chat surface. The model interprets the
 analyst, picks registered operations, and explains evidence. Code owns scope, execution,
 approvals, state, and verdicts.
@@ -22,13 +24,13 @@ approvals, state, and verdicts.
 ```
 airt/                       Python package (3.11+)
   ops.py                    operation registry: name -> (input schema, output schema, fn)
-  cli.py                    `airt <op> --json-args` and human subcommands; prints JSON
+  cli.py                    `airt <op> --args-json` and human subcommands; prints JSON
   checklist/importer.py     CSV / JSON / XLSX -> normalized rows
   checklist/mapping.py      row -> check matching (title + aliases, never category alone)
   catalog/checks/*.yaml     versioned declarative check definitions
   catalog/taxonomy/owasp-top10-2021.yaml
   scope.py                  manifest load/validate, URL + time + budget gate
-  credentials.py            alias -> secret resolution on host (env / file / keyring refs)
+  credentials.py            alias -> secret resolution on host (env / file refs)
   redact.py                 secret registry + text/JSON redaction
   browser/adapter.py        Playwright context per engagement, router enforcing scope
   browser/journeys.py       declarative journey runner (goto/fill/click/wait/expect)
@@ -52,11 +54,12 @@ AGENTS.md                   runtime rules for the model
 `AIRT_DATA_ROOT` env or `--data-root`, else per-user: Windows `%LOCALAPPDATA%\AIRT`,
 macOS `~/Library/Application Support/AIRT`, Linux `${XDG_DATA_HOME:-~/.local/share}/airt`.
 Contains `airt.db`, `evidence/<sha256[:2]>/<sha256>.json|.png`, `profiles/<engagement>/`,
-`exports/<run_id>/`. Never inside the kit.
+`exports/<run_id>/`. Not inside the kit by default; portable setup defaults it to `.data` in the kit when no
+`data_root` is set.
 
 ## 3. Checklist import
 
-Input: any filename; `.csv`, `.json` (list of objects), `.xlsx` (+ `--sheet`).
+Input: any filename; `.csv`, `.json` (list of objects), `.xlsx` (the workbook's active sheet).
 Column mapping (project file or defaults) maps logical fields to source headers:
 `title, severity, category, cwe, status, observation`. Header match = strip + casefold.
 Defaults match the example: `Testcase Description | Severity | Owasp Top 10 Category (2021) |
@@ -121,7 +124,7 @@ accounts: {user-a: {role: user, credential_ref: "env:AIRT_DEMO_USER_A"}}
 window: {start: ISO, end: ISO}; budgets: {max_requests, max_concurrency, max_minutes}
 journeys_allowed: [sign_in, open_account, sign_out]
 policies: {session_cookie: sid, hsts: {route: /, min_max_age: 15552000},
-           cache: {route: /account, expect_no_store: true}, session_timeout_s: 120}
+           cache: {route: /account, expect_no_store: true}, session_timeout_idle_s: 120}
 tls: {verify: true}               # demo sets false (self-signed)
 ```
 Gate (`scope.check_url`) is applied by the browser router to every request including

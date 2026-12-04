@@ -229,7 +229,9 @@ class BrowserSession:
             try:
                 resp = route.fetch(url=target, method="GET", headers=probe_headers, max_redirects=0)
             except Exception:
-                return None   # next hop unreachable: nothing to vet beyond what the gate allowed
+                resp = None
+            if resp is None:
+                return target, "redirect could not be checked", hops   # an unchecked hop is not let through
             base = target
 
     def _route_ws(self, ws):

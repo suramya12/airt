@@ -7,7 +7,7 @@ description: Retest findings after the client says they fixed them, keep the his
 
 Trigger: the analyst says an issue was fixed, asks for a retest report, or wants this engagement compared with an earlier one for the same client.
 
-The original run and its report stay as they are. The retest is a new run with its own manifest check and its own approval. You plan, observe and propose; only the analyst decides the outcome.
+The original run and its evidence stay as they are. Rebuilding the original run's report replaces its export files and can include the linked retest results. The retest is a new run with its own manifest check and its own approval. You plan, observe and propose; only the analyst decides the outcome.
 
 Inputs: the finding IDs, the original run ID, and a new retest run (start it like any engagement with `start_engagement`; the analyst runs `authorize_active --run-id <RETEST_RUN>` themselves, as their own command in their terminal).
 
@@ -17,11 +17,11 @@ Steps:
 3. Observe, in the retest run:
    - `.\airt.ps1 retest_replay --run-id <RETEST_RUN> --retest-id <RT> --expect-regex "<text the vulnerable response shows>"` replays the original request under the usual scope, budget and approval rules. A match proposes `reproduced`; no match proposes `fixed`.
    - or send your own requests with `send_request` and attach them: `.\airt.ps1 record_retest --retest-id <RT> --evidence-ids EV-... --proposed-outcome fixed --note "..."`.
-4. Read the proposal and its `reason`. AIRT turns a proposal into `inconclusive` when the finding needs state, when the evidence is a 401/403 or a redirect to sign-in, or when there is no evidence. Never argue it back to `fixed`; fix the cause (sign in with `session_from_account`, set up the state) and record again.
+4. Read the proposal and its `reason`. A conclusive proposal needs evidence: without it AIRT turns the proposal into `inconclusive`. AIRT keeps an evidence-backed `reproduced` proposal. It turns a `fixed` proposal into `inconclusive` when the finding needs state, or when the evidence is a 401/403 or a redirect to sign-in. Never argue it back to `fixed`; fix the cause (sign in with `session_from_account`, set up the state) and record again.
 5. Ask the analyst to decide, in their own terminal: `.\airt.ps1 decide_retest --retest-id <RT> --outcome fixed|reproduced|inconclusive`. A desktop popup opens; you cannot answer it and `decide_retest` is not one of your tools. Check `list_retests --finding-id <F>` before you call anything decided.
-6. `.\airt.ps1 build_report --run-id <ORIGINAL_RUN>` now has a "Retest results" section. For a report about the retest run itself: `.\airt.ps1 build_report --run-id <RETEST_RUN> --retest-of <ORIGINAL_RUN>` lists every confirmed finding of the original run with its state (not retested, planned, observed, decided). A draft shows your proposals; `--final true` shows only the analyst's decisions.
+6. `.\airt.ps1 build_report --run-id <ORIGINAL_RUN>` rewrites that run's export files and adds a "Retest results" section. For a report about the retest run itself: `.\airt.ps1 build_report --run-id <RETEST_RUN> --retest-of <ORIGINAL_RUN>` lists every confirmed finding of the original run with its state (not retested, planned, observed, decided). A draft shows your proposals; `--final true` shows only the analyst's decisions.
 
-What a decision means: `fixed` adds `remediation_status: fixed` to the finding in `list_findings` and the report. It does not close the finding, and it never touches the original evidence or the analyst's confirmation. `reproduced` shows as open; `inconclusive` stays inconclusive.
+What a decision means: a decided retest of the whole finding sets the finding's remediation status, so `fixed` adds `remediation_status: fixed` to the finding in `list_findings` and the report. A retest of one affected URL (`--instance-id`) records an outcome for that URL only. A decision does not close the finding, and it never touches the original evidence or the analyst's confirmation. `reproduced` shows as open; `inconclusive` stays inconclusive.
 
 # Compare two engagements
 

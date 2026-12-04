@@ -7,7 +7,7 @@
 | Analyst (human at the workstation) | approve or decline proposals in the AIRT popup, complete sign-in/MFA in the visible browser, maintain manifests | - |
 | Chat model (Codex CLI session or API host) | call AIRT operations (passive ones autonomously), read sanitized rows and evidence, explain results, ask AIRT to show a popup, write a manifest from a stated authorization reference | click the popup; see secrets, cookie values, or MFA codes; reach the target except through AIRT ops; send active traffic without an authorization; author payloads or run shell unless the manifest opts in (`model_requests`, `autonomy: full`), and then only through `send_request` / `run_shell` inside their limits |
 | AIRT worker | run registered checks inside the manifest's origins, paths, window, and budgets | run anything not in the catalog; follow redirects out of scope; run an active check without a current authorization |
-| Vetted tools (ZAP, Burp, Postman/newman) | send scanner/attack traffic, but only within approved scope and only after an active-testing authorization | run outside the manifest origins; be driven with model-authored payloads |
+| Vetted tools (ZAP, Burp, Postman/newman) | send scanner/attack traffic, but only after an active-testing authorization. ZAP and Burp send their own traffic: it does not pass AIRT's scope proxy or request budget, AIRT keeps ZAP inside a scope context, and AIRT scope-checks every URL it imports from them. The report says so. Newman runs behind the scope proxy and its requests count toward the request budget | be driven with model-authored payloads |
 | Imported content (checklists, pages, tool reports, research results) | supply data | grant approval, authorize active testing, or change scope |
 
 ## Passive vs active, and approvals
@@ -79,8 +79,9 @@ after reading it.**
 
 Accepted limitation: AIRT and the model run as the same OS user, so a model with write
 access to the data folder could write an approval record directly. That is out of scope
-for this build. Every approval is logged with who approved it and how, and `verify_log`
-shows edits to the middle of the log. Use a stronger provider (an organisation approval
+for this build. Every approval is logged with who approved it and how. `verify_log` checks
+the event chain only: it does not compare the approval records in the database with the chain, so it does not show
+a forged approval record. Protect the data folder separately. Use a stronger provider (an organisation approval
 channel, or an OS key signature) where that matters.
 
 ## Opt-in extras of autonomous mode
@@ -156,7 +157,8 @@ What holds, by construction:
 - The gate sets the rules as root, then drops to an unprivileged user without `NET_ADMIN` before the tool
   starts. If the firewall cannot be set, the tool does not start.
 - Dropped packets are counted and logged as `scope.blocked`.
-- Network tools never run on the host. Without Docker the operation answers `isolation_unavailable`.
+- Network tools never run on the host. Without Docker, an operation that runs a tool in the container answers
+  `isolation_unavailable`.
 - The HTTP requests of `probe_web`, `discover_content` and `check_default_credentials` are sent by a client inside
   the gated container (`runner/httpprobe.py`), so the same firewall holds them. AIRT's own process has no client
   for a target (`tests/test_recon_ops.py`).
@@ -164,8 +166,9 @@ What holds, by construction:
 What it does not stop:
 - Traffic to an approved address and port is allowed whatever it carries. The scope is the limit, not the content.
 - `discover_hosts` and `check_cloud_exposure` ask third-party services from AIRT's own process, not from the
-  gated container. They are held by a list fixed in the code (crt.sh, Amazon S3, Azure Blob, Google Cloud
-  Storage; https only, redirects not followed), and they never send to a target.
+  gated container. They are held by a list fixed in the code: four passive-discovery services (crt.sh, Cert
+  Spotter, HackerTarget, AlienVault OTX) and three cloud providers (Amazon S3, Azure Blob, Google Cloud Storage).
+  Lookups use https only, and redirects are not followed. They never send to a target.
 - A person with access to the Docker daemon can change any container.
 
 Proven on Docker Desktop (Windows): with one address allowed, connections to other addresses fail, the drop
@@ -176,8 +179,9 @@ counter rises, and the tool cannot change the rules (`tests/test_netgate_firewal
 - Run the chat model with command approval on: Codex `workspace-write` sandbox with
   approvals, or a T3 Code permission mode that asks before running commands. Do not use
   "Full access" for engagements.
-- Keep credential profiles out of the kit folder. Use `env:` references, or `file:`
-  references to a folder the model cannot read.
-- Keep the data root outside the kit (the default).
+- Engagement profiles hold credential references, not values. Use `env:` references for secrets that live outside
+  the kit. A `file:` reference resolves inside the kit: AIRT rejects a file outside it.
+- Keep the data root outside the kit. That is the default; `setup -Portable` defaults it to `.data` in the kit
+  when no `data_root` is set.
 - Protect `projects/` (manifests) from edits by the chat session, for example by setting
   `projects_dir` in `config.yaml` to a read-only location.

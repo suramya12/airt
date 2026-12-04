@@ -15,6 +15,7 @@ requests autonomously. The code, not the model, enforces the limits on every cal
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import math
 import re
@@ -31,7 +32,7 @@ from . import authz, evidence, redact, sessions
 from .adapters.burp import chain_active, chain_declared
 from .common import OpError, data_root, now_iso
 from .ops import _truthy, op
-from .scope import load_manifest, origin_of
+from .scope import ExcludedAddress, checked_connect, load_manifest, origin_of
 from .store import Store
 
 BLOCKED_HEADERS = {"cookie", "authorization", "proxy-authorization", "host", "content-length",
@@ -42,6 +43,31 @@ REDIRECT_STATUSES = (301, 302, 303, 307, 308)
 MAX_HOPS = 5
 SLICE_MAX, MAX_HITS, CONTEXT, MAX_MATCH_CHARS, MAX_PATTERN = 20000, 50, 120, 400, 500
 HEALTH_ERROR_THRESHOLD, HEALTH_INITIAL_SECONDS, HEALTH_MAX_SECONDS = 5, 30, 600
+
+
+class _PinnedHTTP(urllib.request.HTTPHandler):
+    def __init__(self, scope):
+        super().__init__()
+        self._scope = scope
+
+    def _conn(self, cls):
+        def make(host, **kw):
+            c = cls(host, **kw)
+            c._create_connection = checked_connect(self._scope)
+            return c
+        return make
+
+    def http_open(self, req):
+        return self.do_open(self._conn(http.client.HTTPConnection), req)
+
+
+class _PinnedHTTPS(urllib.request.HTTPSHandler):
+    def __init__(self, scope, context):
+        super().__init__(context=context)
+        self._scope, self._ctx = scope, context
+
+    def https_open(self, req):
+        return self.do_open(_PinnedHTTP._conn(self, http.client.HTTPSConnection), req, context=self._ctx)   # type: ignore[arg-type]
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -353,6 +379,8 @@ def perform(store: Store, run_id, method, url, headers=None, body=None, row_id=N
     if len(url) > MAX_URL:
         raise OpError(f"url longer than {MAX_URL} characters", "bad_input")
     ok, why = scope.check_url(url)
+    if ok and scope.excluded_address(url):
+        ok, why = False, str(scope.excluded_address(url))
     if not ok or url.startswith(("about:", "data:")):
         store.emit(run_id, "probe.blocked", {"method": method, "url": url, "reason": why})
         raise OpError(f"out of scope: {why}", "out_of_scope")
@@ -393,6 +421,8 @@ def perform(store: Store, run_id, method, url, headers=None, body=None, row_id=N
 
     burp = chain_active()          # Burp chaining: after every check above, never instead of them
     handlers: list[Any] = [_NoRedirect, urllib.request.HTTPSHandler(context=_ssl_context(scope, burp))]
+    if scope.net.ex_nets and not burp:          # through Burp the connection is Burp's; the check above still ran
+        handlers = [_NoRedirect, _PinnedHTTP(scope), _PinnedHTTPS(scope, _ssl_context(scope, burp))]
     if sess:
         handlers.append(urllib.request.HTTPCookieProcessor(sess.jar))
     if burp:
@@ -403,18 +433,22 @@ def perform(store: Store, run_id, method, url, headers=None, body=None, row_id=N
     chain: list[dict] = []
     stop = None
     cur_url, cur_method, cur_data = url, method, data
+    if not store.charge_requests(run_id, 1, mx):        # reserved before the send, in one statement
+        raise OpError("run max_requests budget exhausted", "budget_exhausted")
     while True:
         try:
             hop_hdrs = send_hdrs if not tok or origin_of(cur_url) == tok.origin else hdrs   # redirect to another origin
             status, msg, raw, ms = _fetch(opener, cur_method, cur_url, hop_hdrs, cur_data)
         except (urllib.error.URLError, OSError) as e:
+            excluded = e if isinstance(e, ExcludedAddress) else getattr(e, "reason", None)
+            if isinstance(excluded, ExcludedAddress):
+                store.emit(run_id, "probe.blocked", {"method": cur_method, "url": cur_url, "reason": str(excluded)})
+                raise OpError(f"out of scope: {excluded}", "out_of_scope")
             with store.tx():
                 for h in sent:
                     store.emit(run_id, "probe.sent", {**h, "via_burp": via})
                 store.emit(run_id, "probe.sent", {"method": cur_method, "url": cur_url, "error": type(e).__name__,
                                                   "via_burp": via})
-                store.conn.execute("UPDATE runs SET requests_used=requests_used+? WHERE run_id=?",
-                                   (len(sent), run_id))     # atomic: batches run in parallel
             _require_target_available(store, run_id)
             raise OpError(f"request failed: {type(e).__name__}: {getattr(e, 'reason', e)}", "network_error")
         sent.append({"method": cur_method, "url": cur_url, "status": status})
@@ -423,6 +457,8 @@ def perform(store: Store, run_id, method, url, headers=None, body=None, row_id=N
             break
         target = urllib.parse.urljoin(cur_url, loc)
         ok, why = scope.check_url(target)
+        if ok and scope.excluded_address(target):
+            ok, why = False, str(scope.excluded_address(target))
         if ok:
             ok, why = scope.check_window()
         if not ok:
@@ -431,9 +467,8 @@ def perform(store: Store, run_id, method, url, headers=None, body=None, row_id=N
                                                  "via": "redirect"})
         elif len(chain) >= MAX_HOPS:
             stop = "stopped_max_redirects"
-        elif used + len(sent) >= mr["max_requests"] or (
-                mx is not None and run["requests_used"] + len(sent) >= int(mx)):
-            stop = "stopped_budget"
+        elif used + len(sent) >= mr["max_requests"] or not store.charge_requests(run_id, 1, mx):
+            stop = "stopped_budget"                     # the next hop is reserved here, before it is sent
         if stop:
             break
         chain.append({"url": cur_url, "status": status, "location": target})
@@ -477,8 +512,6 @@ def perform(store: Store, run_id, method, url, headers=None, body=None, row_id=N
     with store.tx():
         store.insert("evidence", {k: rec[k] for k in ("id", "sha256", "path", "kind", "adapter",
                                                       "run_id", "row_id", "ts_utc")}, replace=True)
-        store.conn.execute("UPDATE runs SET requests_used=requests_used+? WHERE run_id=?",
-                           (len(sent), run_id))     # atomic: batches run in parallel
         for i, h in enumerate(sent):
             payload = {**h, "via_burp": via}
             if holder:

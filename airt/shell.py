@@ -258,7 +258,7 @@ def run_shell(run_id, command=None, purpose=None, timeout_s=None, row_id=None, s
         with store.tx():
             store.insert("evidence", {k: rec[k] for k in ("id", "sha256", "path", "kind", "adapter",
                                                           "run_id", "row_id", "ts_utc")}, replace=True)
-            store.add_requests_used(run_id, int(run["requests_used"]) + px.count)
+            store.charge_requests(run_id, px.count)
             store.emit(run_id, "shell.run", {"command": safe_command[:500], "exit_code": rc,
                                              "isolation": "docker" if rt else "host",
                                              "timed_out": timed_out, "evidence": rec["id"],

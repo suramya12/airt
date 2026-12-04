@@ -12,18 +12,21 @@ scored. [lab/README.md](../lab/README.md) has the layout.
 
 ## How a run is scored
 
-`lab/score.py` reads the run's `findings.json` and nothing else.
+`lab/score.py` compares the findings in the run's `findings.json` with `lab/ground-truth.yaml`, using AIRT's CWE-to-class mapping.
 
 | Result | Meaning |
 |---|---|
 | found | A planted issue with a matching finding that AIRT's re-check validated |
 | found, not validated | A matching finding exists and none was validated |
 | missed | No finding matches |
-| false positive | A finding that matches nothing planted and nothing on the tolerated list |
+| false positive | A scored finding that matches no planted issue and nothing on the tolerated list |
 | duplicate | A further finding on an issue that already has one |
 
-A finding matches an issue when the class fits (from its CWE), the place fits (URL path and parameter, or the
-host or service its evidence covers) and, where two issues share class and place, the words fit. The tolerated
+A finding matches an issue when the class fits (from its CWE, or from a class the report states), the place fits
+(URL path, or the host or service its evidence covers) and the issue's own parameter and text constraints hold: a
+ground-truth parameter is compared when the path-matching findings name a parameter. The scorer counts only live
+findings, and not those that a model finding supersedes. A finding that matches an issue planted on a different
+target goes into `outside_target`, not into false positives. The tolerated
 list holds things that are true of every lab application and were not planted one by one, such as missing
 hardening headers.
 
@@ -115,8 +118,10 @@ lab, runs `lab/verify.py`, runs the scripted run inside the lab network, scores 
 scored from). It exits non-zero on a miss or a false positive. The `Lab` workflow runs the same command. The lab
 is removed afterwards unless you pass `--keep` or it was already running when the script started.
 
-Both result files are committed. `python scripts/check_docs.py`, a CI step, fails when a number in the tables
-above differs from the result file or when a commit this page cites is not in the repository.
+Both result files are committed. `python scripts/check_docs.py`, a CI step, fails when the scripted row's four counts (planted, found, missed,
+false positives) differ from the result file, when a commit that this page or a result file cites is not in the
+repository, or when a repository path that a selected document names does not exist.
+`tests/test_docs_consistency.py` checks the registered operation names in the code spans of selected pages.
 
 A model run needs a person at the desk for the approval popup:
 

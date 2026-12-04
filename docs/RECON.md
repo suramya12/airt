@@ -55,7 +55,8 @@ flowchart LR
 AIRT holds the model to it. A host counts as recon complete when its ports are scanned, every open port has an
 identified service and every TLS port is audited. Until then:
 
-- closing a coverage cell on that host answers `recon_incomplete` and names the missing step,
+- recording `tested_clean` or `not_applicable` on a coverage cell of that host answers `recon_incomplete` and names
+  the missing step (record `blocked` work with its reason),
 - every operation that sends attack traffic to that host answers `recon_incomplete` (the table below),
 - `coverage_status` lists the host under `recon.open`,
 - `complete_run` refuses.
@@ -140,7 +141,7 @@ only when it is a plain version check:
 
 Such a template fetches a page anyone may fetch (a readme, a manifest, a stylesheet), reads a version and compares
 it with the range of a CVE. `python scripts/refresh_templates.py --check` applies the rules to the committed folder
-in CI. Before each run AIRT checks the folder again and copies the files into the run's work folder; a file that
+locally, and CI checks the same allow list through `scripts/check_release.py`. Before each run AIRT checks the folder again and copies the files into the run's work folder; a file that
 is not in the index, whose hash differs or that breaks a rule stops the run with `bad_config`, and nothing is sent.
 The scanner runs with redirects, retries, its update check and its callback service off, and refuses a template
 whose upstream signature does not verify.

@@ -239,8 +239,8 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
 - **Critique and escalation.** Before finishing, call `critique_findings` and fix what fails (proof, control,
   playbook read, depth, limits, sweep, duplicates, severity, report fields). For each proved finding call
   `plan_escalation`, test its chain ideas in scope, and link new proof with `propose_finding(chained_from=[id])`.
-  In the built-in chat a reviewer conversation with read-only tools runs after the workers; it may add review notes
-  but never validates or confirms.
+  In the built-in chat a reviewer conversation runs after the workers. It reads, runs the critique, edits report
+  fields and may record an escalation lead; it never validates or confirms.
 - **Infrastructure runs.** When the manifest asks for port scanning, map each host first (`scan_ports`,
   `identify_service`, `audit_tls`): until then every attack operation and every cell on that host answers
   `recon_incomplete` and names the missing step. When it does not ask for port scanning, nothing on a host counts

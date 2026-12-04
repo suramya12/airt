@@ -12,7 +12,7 @@ infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to t
 | **Is** | A guardrail and record-keeping layer around a model doing web testing: scope, approvals, budgets, evidence, findings, an audit log, and a report. |
 | **Isn't** | A scanner on its own. Detection comes from the model's payloads and from ZAP or Burp running beside it. AIRT makes that work safe, provable, and recorded. |
 | **Best for** | Checklist-driven web assessments where an analyst must stay in control, and autonomous testing of a lab or staging target you're authorized to attack. |
-| **Not for (yet)** | Network pentests, mobile apps, or a claim to replace an experienced tester. Run it alongside your usual tools. |
+| **Not for** | Mobile apps, or a claim to replace an experienced tester. AIRT covers web assessments and the infrastructure classes in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). Run it alongside your usual tools. |
 
 ## What you get
 
@@ -41,19 +41,22 @@ infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to t
   [RECON.md](RECON.md).
 - **An inventory.** `inventory` lists every host, address, open port, service and web service with its scope
   state. A host nobody approved gets no traffic and is reported as untested.
-- **Infrastructure cells.** Each host and open port is a surface in the coverage matrix. Nothing on a host can be
-  closed before its ports are scanned, its services identified and its TLS ports audited.
+- **Infrastructure cells.** Each host and open port is a surface in the coverage matrix. AIRT refuses a
+  `tested_clean` or `not_applicable` result on a host or service cell until the host's ports are scanned, its
+  services identified and its TLS ports audited. Record work that a refusal stopped as `blocked`, with its reason.
 
 ### Test every cell, deeply
 
 - **A coverage matrix.** While crawling, AIRT lists every page, form, endpoint and parameter, and the classes each
   one needs (SQL injection and XSS on every parameter, IDOR on ID-like ones, open redirect and SSRF on URL-like
-  ones, and more). The model closes a cell only by citing a request it sent there.
+  ones, and more). A `tested_clean` or `vulnerable` cell needs matching evidence: a request the model sent there, or
+  for host and service cells the evidence of a recon operation. A `not_applicable` cell needs a recorded reason, and
+  a `blocked` cell needs a note naming the refusal.
 - **Depth floors.** Each class has payload families and a minimum (for SQL injection: error-based, boolean blind,
   time blind, union, second order, ORM raw fragment; at least 4). `record_coverage` answers `depth_not_met` for
   `tested_clean` and names the missing families until enough were tried. Toolbelt runs count as the families their
   catalog entry declares.
-- **38 classes with playbooks, and framework packs.** Every class has an `airt-pb-*` skill: fingerprint, families,
+- **38 application classes with playbooks, and framework packs.** Every class has an `airt-pb-*` skill (reflected and stored XSS share one): fingerprint, families,
   proof, traps, chain ideas and safe limits. When `browser_attack_surface` recognises Spring Boot, Next.js, Django,
   Laravel, ASP.NET, Express, WordPress, or Firebase/Supabase, `coverage_status` suggests the matching `airt-fw-*`
   skill.
@@ -104,7 +107,8 @@ infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to t
 ### Prove what it finds
 
 - **Findings that hold up.** `propose_finding` records a finding with evidence IDs. `validate_finding` replays the
-  exact request plus a control that must not match. `recheck_scanner_findings` clears scanner false positives.
+  exact request plus a control that must not match. `recheck_scanner_findings` flags likely false positives among eligible high and critical scanner
+  findings, and `review_finding` records the analyst's verdict.
 - **Every affected URL.** The same weakness (same CWE, same endpoint, same parameter) on another URL joins the
   existing finding as another affected URL, each proved on its own; a near match becomes its own finding linked as
   `related`, and `split_instance` separates a URL later. A model finding takes precedence over a scanner lead. The
@@ -115,7 +119,8 @@ infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to t
   both next to the CVSS band.
 - **A reviewer pass.** `critique_findings` checks findings against ten gates (proof, control request, playbook
   read, depth, limits, sweep, duplicates, severity, report fields, open hints). In the built-in chat a reviewer conversation
-  with read-only tools runs after the workers. It can add notes but never validates or confirms.
+  with a restricted tool set runs after the workers. The set includes finding proposals and report-field edits. It
+  never validates or confirms a finding.
 - **Escalation.** `plan_escalation` takes a proved finding and returns a brief for what it opens up. New proof is
   linked with `propose_finding(chained_from=[...])`, and the report shows the chain.
 
@@ -125,8 +130,8 @@ infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to t
   per-finding tables (CWE, OWASP, CVSS, impact, scenario, screenshots, remediation) and the audit-log hash.
 - **Your checklist, kept current.** Import CSV, JSON or XLSX, or use the bundled OWASP WSTG black-box checklist.
   AIRT runs its own checks; the model proposes verdicts for the rest, with evidence.
-- **Evidence you can check.** Every evidence file is stored under its SHA-256 and rehashed on every read. A changed
-  file raises `evidence_tampered`, and the report lists it under "Integrity warnings".
+- **Evidence you can check.** AIRT stores evidence under its SHA-256 and checks the hash when evidence is retrieved, verified or exported. A
+  changed file raises `evidence_tampered`, and the report lists it under "Integrity warnings".
 - **A tamper-evident trail.** Every action lands in a hash-chained log. Secrets and cookie values stay out of chat,
   logs and exports.
 - **Retests that keep history.** Retest a fix in a new run with its own approval. The report keeps the original

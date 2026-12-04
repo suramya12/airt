@@ -1,5 +1,7 @@
 # AIRT design v0.2 — orchestrated assessment harness
 
+Historical design note. For current paths, operations and arguments see `ARCHITECTURE.md`, `OPERATIONS.md` and `GUIDE.md`.
+
 This supersedes the original build spec's sections 2 and 4 where they conflict, by the
 analyst's explicit direction (orchestrate established tools; run routine work
 autonomously; gate active payloads). The v0.1 engine is kept whole: checklist as the unit

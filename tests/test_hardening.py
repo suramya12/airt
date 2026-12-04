@@ -369,3 +369,131 @@ def test_session_names_refuse_case_only_collisions(tmp_path, existing, variant):
         with pytest.raises(OpError, match=existing) as exc:
             save(pending)
         assert exc.value.code == "bad_input"
+
+
+# Gap A: byte-identical screenshots stored by two runs keep one record per run.
+def test_identical_png_in_two_runs_keeps_both_records(workspace):
+    from .test_evidence_integrity import add_png
+    ws = workspace()
+    run_a = start(ws)
+    run_b = start(ws)
+    assert run_a != run_b
+    id_a, id_b = add_png(ws, run_a), add_png(ws, run_b)
+    assert id_a != id_b
+    out_a, out_b = ops.call("get_evidence", {"evidence_id": id_a}), ops.call("get_evidence", {"evidence_id": id_b})
+    assert (out_a["run_id"], out_b["run_id"]) == (run_a, run_b)
+    assert out_a["sha256"] == out_b["sha256"] and out_a["path"] == out_b["path"]
+
+
+# Gap B: a redirect hop that cannot be looked ahead is aborted and recorded, not passed to the browser.
+@pytest.mark.parametrize("failure", ["raises", "no_answer"])
+def test_browser_router_aborts_when_redirect_hop_cannot_be_checked(workspace, failure):
+    from airt.browser.adapter import BrowserSession
+    ws = workspace()
+    run_id = start(ws)
+    store = Store(ws.data)
+    session = BrowserSession(store, scope.load_manifest(ws.manifest), run_id, "demo-local")
+    first = SimpleNamespace(status=302, headers={"location": "/next"}, headers_array=[])
+    calls = []
+
+    class FakeRoute:
+        def fetch(self, **kw):
+            calls.append(kw)
+            if "url" not in kw:
+                return first
+            if failure == "raises":
+                raise RuntimeError("network down")
+            return None
+
+        def abort(self, code="failed"):
+            calls.append(("abort", code))
+
+        def fulfill(self, **kw):
+            calls.append(("fulfill",))
+
+    request = SimpleNamespace(url=ws.target + "/start", headers={}, resource_type="document",
+                              is_navigation_request=lambda: True)
+    try:
+        session._route(FakeRoute(), request)
+        events = [json.loads(r["payload_json"]) for r in
+                  store.conn.execute("SELECT payload_json FROM events WHERE type='scope.blocked'")]
+    finally:
+        store.close()
+    assert ("abort", "blockedbyclient") in calls and ("fulfill",) not in calls
+    assert [e["reason"] for e in events] == ["redirect could not be checked"]
+    assert events[0]["redirect_hop"] is True and events[0]["url"].endswith("/next")
+
+
+# Gap C: a tunnel is closed once the engagement window no longer holds.
+def test_proxy_tunnel_closes_when_window_ends():
+    import socket
+    from airt import proxy
+    a_in, a_out = socket.socketpair()
+    b_in, b_out = socket.socketpair()
+    answers = iter([True, False])
+    proxy._pipe(a_out, b_out, lambda: next(answers))     # no traffic: the loop ends on the window check alone
+    assert a_in.recv(10) == b"" and b_in.recv(10) == b""
+
+
+# Gap D: a live newman run is refused when the collection would send something the scope does not allow.
+def newman_setup(tmp_path, monkeypatch, ws, collection):
+    import shutil
+    import subprocess
+    from airt.adapters.postman import PostmanAdapter
+    run_id = start(ws, active_testing="auto")
+    coll = tmp_path / "collection.json"
+    coll.write_text(collection if isinstance(collection, str) else json.dumps(collection), encoding="utf-8")
+    calls = []
+
+    def fake_run(argv, **_kw):
+        calls.append(argv)
+        out = argv[argv.index("--reporter-json-export") + 1]
+        with open(out, "w", encoding="utf-8") as f:
+            f.write('{"run": {"executions": []}}')
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.delenv("AIRT_ADAPTER_FIXTURES", raising=False)
+    monkeypatch.setattr(PostmanAdapter, "available", lambda self: (True, "newman 6"))
+    monkeypatch.setattr(shutil, "which", lambda _n: "newman")
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    return {"run_id": run_id, "collection_path": str(coll)}, calls
+
+
+def entry(name, url, **extra):
+    return {"name": name, "request": {"method": "GET", "url": url}, **extra}
+
+
+def test_newman_refuses_collection_with_out_of_scope_request(workspace, tmp_path, monkeypatch):
+    ws = workspace()
+    args, calls = newman_setup(tmp_path, monkeypatch, ws, {"item": [
+        entry("inside", {"raw": ws.target + "/a"}),
+        {"name": "folder", "item": [entry("outside", "https://other.example/x")]}]})
+    with pytest.raises(OpError, match="outside") as exc:
+        ops.call("newman_run", args)
+    assert exc.value.code == "out_of_scope" and "inside:" not in str(exc.value) and calls == []
+
+
+def test_newman_runs_in_scope_collection_without_redirects(workspace, tmp_path, monkeypatch):
+    ws = workspace()
+    args, calls = newman_setup(tmp_path, monkeypatch, ws, {
+        "variable": [{"key": "base", "value": ws.target}],
+        "item": [entry("one", "{{base}}/a"), entry("two", {"raw": ws.target + "/b"})]})
+    assert ops.call("newman_run", args)["mode"] == "live"
+    assert len(calls) == 1 and "--ignore-redirects" in calls[0]
+
+
+@pytest.mark.parametrize("collection, text", [
+    ({"item": [entry("unresolved", "{{missing}}/a")]}, "unresolved"),
+    ({"item": [entry("scripted", "{target}/a", event=[{"listen": "test", "script": {"exec": [
+        "pm.sendRequest('x')"]}}])]}, "sendRequest"),
+    ({"event": [{"listen": "prerequest", "script": {"exec": "pm.sendRequest('x')"}}], "item": []}, "sendRequest"),
+    ("not json", "not valid JSON")])
+def test_newman_refuses_unresolved_variable_script_request_and_bad_json(workspace, tmp_path, monkeypatch,
+                                                                       collection, text):
+    ws = workspace()
+    if isinstance(collection, dict):
+        collection = json.loads(json.dumps(collection).replace("{target}", ws.target))
+    args, calls = newman_setup(tmp_path, monkeypatch, ws, collection)
+    with pytest.raises(OpError, match=text) as exc:
+        ops.call("newman_run", args)
+    assert exc.value.code == ("bad_input" if collection == "not json" else "out_of_scope") and calls == []

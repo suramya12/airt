@@ -44,21 +44,24 @@ What AIRT does not do, and what is not verified yet. [Back to the README](../REA
   records no response status. At most 500 distinct entries per run are kept.
 - Parallel chat workers share one set of limits, so a per-run spend cap can be overshot by the turns that are
   already in flight (at most one per worker). The workers' tests use a fake provider.
-- The toolbelt (sqlmap, ffuf, nuclei, and the rest) is tested with stub programs. The sealed-runner image build
-  downloads and checksum-verifies the real binaries, but no real tool has scanned a target in a test yet, and
-  `setup.ps1 -Toolbelt` (tools on the host) hasn't run on a test machine.
+- The shell toolbelt tests (sqlmap, ffuf, nuclei, and the rest through `run_shell`) use stub programs. The
+  sealed-runner image build downloads and checksum-verifies the real binaries. The scripted lab has run the pinned
+  template scanner through gated recon (`scan_templates`): `lab/results/scripted-infra.json` records all 16
+  infrastructure issues, including the three that only the scanner's templates read. `setup.ps1 -Toolbelt` (tools on
+  the host) hasn't run on a test machine.
 - Depth floors prove that enough payload families were tried, not that each payload was a good one. The critique
   gates are fixed rules (words, evidence links, bands), not a second opinion. G4 (playbook read) is enforced only
   in the built-in chat, which sees `read_skill`; Claude Code and Codex open skill files directly.
-- The stop gate is a Claude Code hook and an API-chat loop. Codex has no blocking hook, so there
-  the rule to keep going is written instructions only.
+- The coverage stop gate is a Claude Code `Stop` hook and an API-chat loop. Codex has a `PreToolUse` guard, but no
+  coverage `Stop` hook, so there the rule to keep going is written instructions only.
 - The built-in chat is tested against fake provider servers and a local keychain stub. No paid
   provider account or real OS keychain has been used yet; tool-calling quality depends on the model.
 - Eight common ZAP passive alerts (CSP, clickjacking, X-Content-Type-Options, server banner, and
   others) don't link to checklist rows yet, because the catalog has no matching check. They still
   appear as findings.
 - Approval is a desktop popup, not a cryptographic identity. A process running as your OS user
-  could forge an approval record; `verify_log` would show the edit.
+  could forge an approval record. `verify_log` verifies the event chain only, so it does not show that edit.
+  Protect the approval records and the data folder separately.
 - Windows 11 is the tested platform. On Linux the checks and both test suites pass in a Debian 12 container
   (Python 3.12); `setup.sh` and a full engagement have not been run there. Nothing has run on macOS.
 - Infrastructure testing is new in 2.1.0. Scans are TCP connect scans (no UDP, no SYN scans). The version check
@@ -73,22 +76,23 @@ What AIRT does not do, and what is not verified yet. [Back to the README](../REA
 
 ## Open gaps from the 2.1.0 code review
 
-A review of AIRT's own checks found seventeen gaps. Ten are closed, each with regression tests
-(`tests/test_hardening.py`, see the changelog). These seven are open:
+A review of AIRT's own checks found seventeen gaps. Fourteen are closed, each with regression tests
+(`tests/test_hardening.py`, `tests/test_hardening_budget.py`, see the changelog). Three are open:
 
-- **A host name that resolves to an excluded address.** `send_request`, the browser and the shell proxy check a
-  URL's host name against the manifest. They do not check the address it resolves to against the manifest's
-  excluded addresses. The recon operations do: they pin each name to a checked address.
-- **Budgets under parallel use.** The request budget is checked first and charged afterwards. Two operations
-  running at once can both pass the check on the last request, and a request that fails while its response is
-  read is logged but not charged.
 - **Redirects in the browser.** AIRT walks a redirect chain with its own requests, then lets Chromium follow it. A
-  server that answers Chromium differently can lead it to a hop AIRT did not check.
-- **Live newman runs.** `newman_run` starts newman on the collection as written. A request in it to a host outside
-  the manifest is sent; AIRT drops that result when it imports the report. Read a collection before you run it.
+  hop AIRT cannot check is refused. A server that answers Chromium differently from AIRT's own request can still
+  lead it to a hop AIRT did not check.
 - **HTTPS through the shell proxy.** One tunnel counts as one request, however many requests pass through it, and
-  a tunnel that is open when the window ends stays open. The sealed runner has the same limit.
+  path rules cannot apply inside a tunnel. A tunnel is closed when the window ends. The sealed runner and a
+  live newman run against an HTTPS target have the same limit.
 - **The same path on two origins.** A coverage surface is keyed by method and path, not by origin. With two
   origins in scope, one surface stands for both and evidence from one origin can close it.
-- **The same screenshot in two runs.** An image's evidence ID comes from its bytes. When two runs store the same
-  image, the record moves to the second run and the first run's citation points at it.
+
+Two of the closed gaps leave a smaller limit:
+
+- **Excluded addresses.** `send_request` and the shell proxy connect only to an address they checked. The
+  browser and a connection chained through Burp resolve the name themselves: AIRT checks the name's addresses
+  before the request (an answer is kept for 30 seconds), and an answer that changes after the check is not seen.
+- **Budgets under parallel use.** The run's request budget is reserved before each send in one database
+  statement, so it cannot be passed. The separate cap on model-written requests (`model_requests.max_requests`)
+  is counted from the log: senders running at once can each pass it by one request.

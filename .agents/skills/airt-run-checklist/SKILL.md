@@ -8,7 +8,7 @@ description: Run, monitor, pause, resume, or stop an AIRT checklist run by run I
 Trigger: the analyst wants checks executed, progress, or run control, or reopens chat with a
 run ID.
 
-Inputs: run ID (ask if absent; `status` errors list recent runs).
+Inputs: run ID (ask if absent; `status` reports an unknown run ID and does not list runs, so use the ID the analyst gave).
 
 Commands:
 - Start or attach to the background worker (safe to repeat; never starts a second one):
@@ -38,7 +38,7 @@ Commands:
   Burp Community setup and "Save items": `airt-burp-community`. GUI-only steps through computer control:
   `airt-computer-use` (`request_handoff`, then `submit_handoff`; open handoffs show in `waiting`).
 - A tool op that fails with `tool_unavailable` is not replaced by recorded data. Its message has a
-  `handoff_hint`; use it, or report the gap. Fixtures run only if the analyst set `AIRT_ADAPTER_FIXTURES`.
+  `handoff_hint`; use it, or report the gap. Fixtures run only if the analyst set `AIRT_ADAPTER_FIXTURES` or passed `allow_fixture`.
 
 Outputs: report rows accounted for vs rows tested, counts by state and verdict, the worker
 state, and anything waiting (then use `airt-decisions`). Closing chat does not stop the
@@ -47,8 +47,9 @@ worker; say so when the analyst leaves.
 Notes:
 - The browser runs in the background. Use `--headed` on `run_worker` only when the analyst
   must see it (sign-in or MFA handoff).
-- Stop prevents new work and cancels in-flight work; report any operation AIRT logged as not
-  cancellable.
+- Stop prevents new work and requests worker shutdown: a live worker moves to `stopping`, then cancels waiting and
+  running rows and closes its browser contexts. Check the run status and the cancellation log, and report any
+  operation AIRT logged as not cancellable.
 - Compare: a finding missing from the later run is not "fixed" unless the later run has
   comparable evidence for that row (same check, route, role). Say which rows lack it.
 

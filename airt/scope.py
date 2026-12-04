@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import posixpath
+import socket
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -47,6 +48,31 @@ def _ts(v) -> datetime:
 def _path_matches(path: str, prefix: str) -> bool:
     prefix = prefix.rstrip("/")
     return path == prefix or path.startswith(prefix + "/")
+
+
+class ExcludedAddress(OSError):
+    """The name resolved to an address the manifest excludes; nothing was sent."""
+
+
+def checked_connect(scope):
+    """A replacement for socket.create_connection: resolve, refuse an excluded address, then connect to an address
+    that passed. The name is looked up once, so an answer that changes after the check cannot be used."""
+    def connect(address, timeout=20, source_address=None, **_kw):
+        host, port = address
+        addresses = scope.host_addresses(host)
+        bad = scope.net.excluded_among(addresses)
+        if bad:
+            raise ExcludedAddress(f"{host} resolves to {bad}, which the manifest excludes")
+        if not addresses:
+            raise OSError(f"{host} does not resolve")
+        last: OSError | None = None
+        for a in addresses:
+            try:
+                return socket.create_connection((a, port), timeout, source_address)
+            except OSError as e:
+                last = e
+        raise last or OSError(f"{host} is unreachable")
+    return connect
 
 
 class Scope:
@@ -115,6 +141,7 @@ class Scope:
         self.requests_used = 0
         self._run_started_at = _ts(run_started_at) if run_started_at else None
         self._t0: float | None = None
+        self._resolved: dict[str, tuple[float, str | None]] = {}
 
     @property
     def autonomous(self) -> bool:
@@ -168,6 +195,25 @@ class Scope:
             return False, f"path {path} is not in path_allow"
         return True, "in scope"
 
+    def host_addresses(self, host: str) -> list[str]:
+        """The addresses a host name resolves to now (an address is returned as it is)."""
+        try:
+            infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+        except OSError:
+            return []                                      # a name with no answer fails at the send, as before
+        return list(dict.fromkeys(str(i[4][0]) for i in infos))
+
+    def excluded_address(self, url: str) -> str | None:
+        """A reason when the URL's host resolves to an address the manifest excludes, else None. Names are looked
+        up only when the manifest excludes addresses; an answer is kept for 30 seconds."""
+        if not self.net.ex_nets:
+            return None
+        host = urlsplit(url).hostname or ""
+        hit = self._resolved.get(host)
+        if hit is None or time.monotonic() - hit[0] > 30:
+            hit = self._resolved[host] = (time.monotonic(), self.net.excluded_among(self.host_addresses(host)))
+        return f"{host} resolves to {hit[1]}, which the manifest excludes" if hit[1] else None
+
     def check_window(self, now: datetime | None = None) -> tuple[bool, str]:
         if self.window:
             now = now or datetime.now(timezone.utc)
@@ -190,6 +236,9 @@ class Scope:
         ok, reason = self.check_url(url)
         if not ok or url == "about:blank" or url.startswith("data:"):
             return ok, reason
+        excluded = self.excluded_address(url)
+        if excluded:
+            return False, excluded
         return self._charge_request()
 
     def _charge_request(self) -> tuple[bool, str]:

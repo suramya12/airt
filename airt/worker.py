@@ -212,7 +212,7 @@ class Worker:
             journeys = load_journeys(project_dir)
             profile = credentials.load_profile(run["credential_profile"], project_dir)
             secrets = credentials.resolve(profile, alias)
-        scope.requests_used = run["requests_used"]
+        scope.requests_used = self._budget_synced = run["requests_used"]
         s.emit(self.run_id, "worker.started", {"pid": os.getpid(), "headed": self.headed,
                                                 "until_idle": self.until_idle})
         self.recover()
@@ -402,7 +402,9 @@ class Worker:
         self.log(f"{row['row_id']} {row['check_id']}: {res['verdict']}")
 
     def _sync_budget(self, scope):
-        self.store.add_requests_used(self.run_id, scope.requests_used)
+        """Add what this worker sent since the last sync; never overwrite what another operation added."""
+        self.store.charge_requests(self.run_id, scope.requests_used - self._budget_synced)
+        self._budget_synced = scope.requests_used
 
 
 def main_worker(run_id: str, headed=False, until_idle=False) -> int:

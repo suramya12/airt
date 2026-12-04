@@ -19,9 +19,9 @@ the internet, a real target or a real API key. Three kinds, by marker:
 
 | Marker | What it needs | When CI runs it |
 |---|---|---|
-| `unit` (set automatically) | Nothing but Python | Every push and pull request, on Linux and Windows, Python 3.11 to 3.13 |
-| `live` | Local ports and Chromium: the demo app, the scope proxy, test servers | Every push and pull request |
-| `lab` | Docker and the lab in `lab/` | Nightly |
+| `unit` (selected automatically unless a test is marked `live` or `lab`) | Python. Some unit tests also need Chromium, local ports or a display | Pushes to `main` and pull requests, on Linux and Windows, Python 3.11 to 3.13 |
+| `live` | Local ports and Chromium: the demo app, the scope proxy, test servers | Pushes to `main` and pull requests |
+| `lab` | Docker and the lab in `lab/` | The Lab workflow runs nightly, on matching pushes to `main` and on manual dispatch. CI also runs the gated-firewall `lab` test |
 
 Docker tests of the sealed runner are opt-in (`AIRT_LIVE_DOCKER=1`).
 
@@ -46,7 +46,9 @@ Docker tests of the sealed runner are opt-in (`AIRT_LIVE_DOCKER=1`).
   from the lock uses `--require-hashes`. A tool release gets a tag, a file name and that file's SHA-256 in
   `airt/toolbelt.py` and `runner/fetch_tools.py`. A container image is named by digest, a Debian package of the
   runner image by exact version (`airt/catalog/recon.yaml`, with the day of the archive it comes from). A workflow
-  action is named by commit. `python scripts/check_release.py` checks all of it. A scanner template enters
+  action is named by commit. `python scripts/check_release.py` checks the release version, the workflow pins, the
+  lockfile, the image and Debian pins and the template allow list. The tool installers verify the download
+  checksums. A scanner template enters
   `airt/catalog/templates/` only through `python scripts/refresh_templates.py`, which keeps plain version checks
   and writes each file's SHA-256 to `index.yaml` (`docs/RECON.md`).
 - **Lint with the security rules.** `ruff check` runs pyflakes' rules and the security rules (`[tool.ruff.lint]`

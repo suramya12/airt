@@ -47,10 +47,11 @@ Four rules hold in every session, run or not:
 
 ## The startup self-test
 
-`start_engagement` refuses to start a run from Claude Code or Codex unless the hook saw that same call within
-the last 120 seconds. The hook leaves a heartbeat for every AIRT call it sees, and the operation reads it. A missing
-or stale heartbeat means the guard is not installed, not trusted or not loaded, and AIRT answers `guard_missing`
-with the install steps. No run is created.
+`start_engagement` refuses to start a run from Claude Code or Codex unless the hook left a heartbeat tagged
+`start_engagement` within the last 120 seconds. The hook leaves a heartbeat for every AIRT call it sees, and the
+operation reads the latest one. It does not match the heartbeat to one call by an invocation ID. A missing, stale
+or differently tagged heartbeat means the guard is not installed, not trusted or not loaded, and AIRT answers
+`guard_missing` with the install steps. No run is created.
 
 AIRT knows the client from the MCP handshake, and for launcher calls from the variables the client sets for the
 commands it starts. A plain terminal, the built-in chat (`airt chat`) and other MCP clients need no guard: the
@@ -121,4 +122,5 @@ Three variables in the analyst's own environment change the guard. A session can
   past it.
 - Runs are matched to a session by the run ids it names and by start time. A second session in the same data
   folder that starts a run later can keep the first session's guard on until that run ends.
-- Screen control stays open for handoffs (`request_handoff`). The rules for it are in `AGENTS.md`.
+- During a guarded run, screen control for a handoff (`request_handoff`) is closed until the analyst's
+  `AIRT_GUARD_TOOL_ALLOW` allowlist names the tool. The rules for using it are in `AGENTS.md`.

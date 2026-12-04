@@ -360,8 +360,17 @@ class Store:
                 cols["evidence_ids"] = existing
             self.update_row(run_id, row_id, event_type, payload, state=state, **cols)
 
-    def add_requests_used(self, run_id: str, used: int):
-        self.conn.execute("UPDATE runs SET requests_used=? WHERE run_id=?", (used, run_id))
+    def charge_requests(self, run_id: str, n: int, cap=None) -> bool:
+        """Add n to the run's request counter in one statement. With a cap, nothing is added (False) when the total
+        would pass it, so two operations running at once can never both take the last request."""
+        if n <= 0:
+            return True
+        if cap is None:
+            cur = self.conn.execute("UPDATE runs SET requests_used=requests_used+? WHERE run_id=?", (n, run_id))
+        else:
+            cur = self.conn.execute("UPDATE runs SET requests_used=requests_used+? WHERE run_id=? "
+                                    "AND requests_used+?<=?", (n, run_id, n, int(cap)))
+        return cur.rowcount == 1
 
 
 def row_dict(r: sqlite3.Row) -> dict:

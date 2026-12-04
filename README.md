@@ -8,7 +8,7 @@ The model does the testing. AIRT enforces scope, depth and proof. You approve wh
 ![version](https://img.shields.io/badge/version-2.1.0-1E3A5F)
 ![license](https://img.shields.io/badge/license-MIT-2DA44E)
 ![python](https://img.shields.io/badge/python-3.11%2B-0969DA)
-![tests](https://img.shields.io/badge/tests-652%20passing%20offline-2DA44E)
+![ci](https://img.shields.io/github/actions/workflow/status/suramya12/airt/ci.yml?label=ci)
 ![status](https://img.shields.io/badge/status-beta-D4A72C)
 
 [How it works](#how-it-works) · [Quick start](#quick-start) · [Guardrails](#guardrails) · [What it tests](#what-it-tests) · [Documentation](#documentation)
@@ -26,15 +26,17 @@ records it, and refuses to call a test finished until it went deep enough.
 
 ## How it works
 
-![How AIRT is built: you chat with a model in Claude Code, Codex CLI or the built-in chat; the model calls AIRT's typed operations; AIRT checks scope, approval and budgets on every call, records evidence, and drives requests, the browser, scanners and sealed shell tools against the authorized target; the report is built from the evidence](docs/img/airt-architecture.svg)
+![How AIRT is built: you chat with a model in Claude Code, Codex CLI or the built-in chat; the model calls AIRT's typed operations; AIRT applies scope, approval and budget checks to each operation, records evidence, and drives requests, the browser, scanners and sealed shell tools against the authorized target; ZAP and Burp send their own traffic and AIRT scope-checks what it imports from them; the report is built from the evidence](docs/img/airt-architecture.svg)
 
 Three ideas carry the design.
 
-- **One door.** The model reaches the target through AIRT operations, and each one passes a scope check, a budget
-  and the log. The built-in chat gives the model no other tools. In Claude Code and Codex a guard hook refuses
-  any other route while a run is open ([docs/GUARD.md](docs/GUARD.md)).
-- **One approval.** Attack traffic waits for a desktop popup that you click. The popup names every power the run
-  gets and its budgets. A "yes" typed in chat approves nothing.
+- **One door.** The model reaches the target through AIRT operations, and each one runs through the registry's
+  scope, approval and budget checks and the log. ZAP and Burp send their own traffic: AIRT scope-checks what it
+  imports from them, and the report says so. The built-in chat gives the model no other tools. In Claude Code and
+  Codex a guard hook refuses any other route while a run is open ([docs/GUARD.md](docs/GUARD.md)).
+- **One approval.** One run-level desktop popup that you click covers the run's active work. A manifest with
+  `active_testing: auto` pre-authorizes routine automated scans. Model-written requests, autonomous mode and recon
+  powers always need the popup, which names each power and its budgets. A "yes" typed in chat approves nothing.
 - **Evidence for every claim.** AIRT stores each request and response under its hash, replays a finding's proof
   next to a control request, and builds the report from that record.
 
@@ -71,7 +73,7 @@ sequenceDiagram
 ### The coverage matrix
 
 AIRT turns the target into a grid of test cells: each page, form and endpoint, for each parameter, for each
-vulnerability class that applies. A cell closes only when the model cites a request it sent there. AIRT refuses
+vulnerability class that applies. A `tested_clean` or `vulnerable` cell closes only on matching evidence: a request the model sent there, or a recon operation's evidence for a host or service. A `not_applicable` or `blocked` cell needs a recorded reason. AIRT refuses
 "tested clean" until the model tried enough distinct payload families, for example 4 of the 6 for SQL injection.
 
 ```mermaid
@@ -96,9 +98,9 @@ the client hold that the server trusts?". A stop hook sends the model back while
 | | Agent mode | Pilot mode |
 |---|---|---|
 | Who picks the next step | The model | AIRT |
-| The model's job | Plan, test, prove and report, using about 80 tools | Answer small JSON jobs: write one request, judge one response |
+| The model's job | Plan, test, prove and report, using AIRT's 97 model-callable operations | Answer small JSON jobs: write one request, judge one response |
 | Works with | Claude Code, Codex CLI, or the built-in chat with a strong model | The built-in chat with free, small or local models |
-| Covers | All 38 classes, chains and business logic | Classes it can judge from one request and response. The rest stays open for agent mode |
+| Covers | All 38 application classes, chains and business logic | Classes it can judge from one request and response. The rest stays open for agent mode |
 
 Run `.\airt.ps1` (or `./airt.sh`) with no arguments to pick a client. The built-in chat opens a local page, asks
 for a provider and key on first use, and keeps the key in your OS keychain. See the
@@ -129,7 +131,8 @@ sh ./setup.sh                                           # macOS, Linux
    read the popup and approve it. The model cannot run this command.
 4. **Let it work.** The model maps the site, works the matrix and proves what it finds. Ask *"What's validated
    and what's still open?"* at any time.
-5. **Read the report.** `build_report` writes `report.html` plus PDF, Word, Markdown, JSON and SARIF.
+5. **Read the report.** `build_report` writes `report.html` plus PDF, Word, JSON and SARIF by default (add `md` for Markdown), and
+   `export_csv` writes `checklist.csv`.
 
 No lab at hand? Start the bundled vulnerable app with `.\.venv\Scripts\python.exe demo\app.py --build b1` and
 say: *"Start a review of https://localhost:8443 using demo-local, demo-local, and
@@ -145,7 +148,7 @@ shell notes.
 | Work | Examples | What you do |
 |---|---|---|
 | Passive | Header and cookie checks, crawling, screenshots, the attack-surface map | Nothing. It runs on its own. |
-| Active | ZAP or Burp scans, the model's own payloads, shell tools | Approve one popup per run. |
+| Active | ZAP or Burp scans, the model's own payloads, shell tools | Approve one popup per run. `active_testing: auto` pre-authorizes routine scans. The model's own payloads, autonomous mode and recon powers always need the popup. |
 | Consequential | A request that changes real data, a wider scope | Approve a popup for that one item. |
 | Verdicts | Confirm a finding, decide a retest | Yours alone. The model cannot call these. |
 
@@ -155,8 +158,8 @@ request and command budgets, pause and stop. Secrets and cookie values stay out 
 
 ## What it tests
 
-38 vulnerability classes. Each has a playbook (fingerprint, payload families, proof, traps, safe limits) and a
-depth floor.
+38 application vulnerability classes. Each has a playbook (fingerprint, payload families, proof, traps, safe limits)
+and a depth floor. Reflected and stored XSS share one playbook.
 
 | Area | Classes |
 |---|---|
@@ -176,7 +179,7 @@ there before it tests: DNS, ports, services, TLS and web services, each a typed 
 container whose firewall passes only the approved addresses and ports. Every host and open port gets cells for
 13 infrastructure classes, such as weak TLS, exposed data services, default sign-ins, forgotten hosts and
 dangling names. A host AIRT finds that nobody approved gets no traffic and is listed in the report as untested.
-See [docs/RECON.md](docs/RECON.md).
+The attack-surface section of the report shows totals and up to 200 rows per list. See [docs/RECON.md](docs/RECON.md).
 
 ```mermaid
 flowchart LR
@@ -194,8 +197,8 @@ positive. Model runs are not measured yet: [docs/BENCHMARK.md](docs/BENCHMARK.md
 
 - **A report you can hand over**: scope, methodology, coverage, and one table per finding with CWE, CVSS, impact,
   an exploitation scenario, screenshots and remediation.
-- **Evidence you can check**: every file is stored under its SHA-256 and rehashed on each read, and every action
-  sits in a hash-chained log.
+- **Evidence you can check**: AIRT stores evidence under its SHA-256 and checks the hash when evidence is retrieved, verified or exported,
+  and every action sits in a hash-chained log.
 - **Your checklist, filled in**: bring your own (CSV, JSON, XLSX) or use the bundled OWASP WSTG checklist.
 - **Retests that keep history**: a fix is retested in a new run, and the original evidence stays next to the
   retest outcome.
@@ -227,7 +230,7 @@ positive. Model runs are not measured yet: [docs/BENCHMARK.md](docs/BENCHMARK.md
 - Without the sealed runner, a shell tool that ignores proxy settings can reach hosts outside the scope.
 - Pilot mode leaves business logic, the access-control matrix and multi-step auth flows open, and its tests use a
   scripted provider. Live free models have not run it yet.
-- Windows 11 is the tested platform. The macOS and Linux launchers have not been run.
+- Windows 11 is the tested full-engagement platform. Linux has launcher and test coverage. A full Linux setup and engagement and macOS are not verified.
 
 [docs/LIMITATIONS.md](docs/LIMITATIONS.md) has the full list.
 

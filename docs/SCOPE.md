@@ -1,7 +1,8 @@
 # Scope model
 
 Scope is what AIRT may touch. It comes from the engagement manifest, the analyst approves it once per run, and
-AIRT checks it again on every request and every packet. The model cannot widen it.
+AIRT checks it again on every request and every packet that it sends or gates. ZAP and Burp send their own
+traffic (see Where it is enforced). The model cannot widen it.
 
 ## Two layers in one manifest
 
@@ -10,8 +11,9 @@ AIRT checks it again on every request and every packet. The model cannot widen i
 | Web | `origins`, `path_allow`, `path_deny` | HTTP requests to those origins and paths: the browser, `send_request`, scanners, tools behind the scope proxy |
 | Network | `network` | Recon: DNS, port scans, service identification, TLS audits, web probes of hosts, addresses and ports |
 
-A manifest without a `network` block is a web-only engagement. Recon operations refuse, and the report says the
-infrastructure was not assessed.
+A manifest without a `network` block is a web-only engagement. The recon operations that send traffic refuse, and
+the report says the infrastructure was not assessed. `inventory` and `match_known_vulns` send nothing: they read the
+run's stored records.
 
 ## The network block
 
@@ -110,9 +112,13 @@ re-binds the run's approval to the new digest. Until then the new targets stay o
 | Traffic | Check |
 |---|---|
 | Every operation | The scope check in the operation, before anything is sent |
-| HTTP from tools and the shell | The scope proxy: a request outside scope gets `403` with `X-AIRT-Blocked` |
+| ZAP and Burp scans | ZAP and Burp send their own traffic, which does not pass AIRT's scope proxy or request budget. AIRT keeps ZAP in a scope context and scope-checks every URL it imports from them. The report says so |
+| HTTP from tools, the shell and newman | The scope proxy: a request outside scope gets `403` with `X-AIRT-Blocked` |
+| A host name behind an excluded address | `send_request`, the browser and the scope proxy resolve the name and refuse it when an answer is an address in `exclude.addresses`. Names are looked up only when the manifest excludes addresses |
 | Everything else (DNS, port scans, TLS audits) | A gated container with a default-deny firewall: one accept rule per approved address and port, a default route that leads nowhere, and a counter of dropped packets that AIRT logs as `scope.blocked` |
 
-Network tools never run on the host. Without Docker the recon operations answer `isolation_unavailable`.
+Network tools never run on the host. Recon operations that run a tool in the gated container answer
+`isolation_unavailable` without Docker. `inventory` and `match_known_vulns` read stored records, and the
+third-party lookups use AIRT's own client with a fixed list of services.
 
 See also [RECON.md](RECON.md), [INFRASTRUCTURE.md](INFRASTRUCTURE.md) and [GUARD.md](GUARD.md).

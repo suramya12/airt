@@ -211,7 +211,7 @@ groups:
 - ops:
   - newman_run
   what: Starts newman on a Postman collection you supply
-  traffic: newman to target directly
+  traffic: newman through AIRT's scope proxy
   tested: Fixtures
 - ops:
   - request_handoff

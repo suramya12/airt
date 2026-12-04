@@ -44,7 +44,7 @@ class PostmanAdapter(Adapter):
             return False, "newman --version failed"
         return True, f"newman {r.stdout.strip()}"
 
-    def run_collection(self, collection_path: str, mode: str) -> dict:
+    def run_collection(self, collection_path: str, mode: str, proxy_url: str | None = None) -> dict:
         if mode == "fixture":
             return load_fixture("postman", "newman-report.json")
         p = Path(collection_path)
@@ -55,8 +55,14 @@ class PostmanAdapter(Adapter):
             raise OpError("newman not installed", "adapter_unavailable")
         with tempfile.TemporaryDirectory() as td:
             out = Path(td) / "report.json"
-            subprocess.run([exe, "run", str(p), "--reporters", "json", "--reporter-json-export", str(out)],
-                           capture_output=True, text=True, timeout=900)
+            env = dict(os.environ)
+            if proxy_url:                      # newman honours these; every request then meets the scope proxy
+                for k in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
+                    env[k] = proxy_url
+                env["NO_PROXY"] = env["no_proxy"] = ""
+            subprocess.run([exe, "run", str(p), "--ignore-redirects", "--reporters", "json",
+                            "--reporter-json-export", str(out)],
+                           capture_output=True, text=True, timeout=900, env=env)
             if not out.is_file():
                 raise OpError("newman produced no report", "adapter_error")
             return json.loads(out.read_text(encoding="utf-8"))

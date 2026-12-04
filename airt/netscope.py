@@ -258,6 +258,14 @@ class NetScope:
     def _excluded_address(self, addr: Address) -> bool:
         return any(addr.version == n.version and addr in n for n in self.ex_nets)
 
+    def excluded_among(self, addresses: Iterable[Any]) -> str | None:
+        """The first of these addresses that an exclusion covers, else None."""
+        for value in addresses:
+            addr = parse_address(value)
+            if addr is not None and self._excluded_address(addr):
+                return str(addr)
+        return None
+
     def host_state(self, host: Any) -> tuple[str, str]:
         try:
             name = normalize_host(host)

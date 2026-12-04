@@ -41,7 +41,9 @@ What AIRT does for each run:
   `HOME=/work` and `PYTHONIOENCODING`. A timeout runs `docker kill`.
 - Runs commands with `/bin/sh -c` (or an argv array with `shell: none`). PowerShell and cmd are host-mode only.
   Toolbelt tools resolve to the image's `/opt/airt/tools/<name>`; the proxy flag, rate cap and forbidden-flag
-  refusals are the same. Tools the image does not carry (sslscan, jwt_tool, commix) answer `tool_unavailable`.
+  refusals are the same. The image carries `sslscan` as a recon dependency, which the recon operations run. The toolbelt
+  catalog has no container path for it, so `sslscan` and the tools the image does not carry (jwt_tool, commix)
+  answer `tool_unavailable` through `run_shell`.
 - Removes the run's containers and network at `complete_run`, `stop` and `runner_cleanup`. `doctor` reports docker,
   the daemon, the image, leftovers and the last self-test.
 - Records `isolation: docker` or `host` for every command in the evidence and events, and the report's "Scope and
@@ -61,7 +63,8 @@ allow the docker bridge to reach the scope proxy. Anything a tool writes to `/wo
 
 ## Pentest toolbelt (optional)
 
-`.\setup.ps1 -Toolbelt` installs sqlmap, arjun, wafw00f, and commix into the venv, and downloads
+`.\setup.ps1 -Toolbelt` installs sqlmap, arjun and wafw00f into the venv (`commix` is not installed: the installer
+reports it as separately managed, and you install it yourself), and downloads
 ffuf, nuclei, katana, and dalfox from their official GitHub releases into `tools\`, checking
 each file against the SHA-256 committed with its pin. `doctor` shows which tools it finds. The
 model runs them through `run_shell --shell none --argv ...`; AIRT adds the proxy flag, a rate
@@ -116,7 +119,10 @@ forbid touching the window titled **AIRT approval** and typing any credentials.
 1337) and set `burp.addr`. **Community:** set `burp.proxy` as above; `doctor` reports
 "Burp Community detected (proxy only)".
 
-**newman:** `npm i -g newman`, then give the model your collection file.
+**newman:** `npm i -g newman`, then give the model your collection file. Before a live run AIRT reads the
+collection: every request URL must be in scope after the collection's own variables are filled in, and a script
+that sends requests (`sendRequest`) is refused. Newman then runs behind the scope proxy, so a URL that a script
+changes at run time meets the same check, and redirects are reported, not followed.
 
 ## Pinned versions
 

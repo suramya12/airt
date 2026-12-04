@@ -8,13 +8,16 @@ to checklist rows by catalog/findings-map.yaml; unmapped findings stay visible f
 from __future__ import annotations
 
 import json
+import re
 import time
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from .. import coverage, evidence, findings
 from ..common import OpError, data_root, sha256_bytes
 from ..handoff import hint_on_unavailable
 from ..ops import op
+from ..proxy import ScopeProxy
 from ..scope import load_manifest
 from ..store import Store
 from . import har
@@ -445,6 +448,91 @@ def import_har(run_id, path, row_id=None, session=None):
         store.close()
 
 
+def _script_text(events) -> str:
+    out = []
+    for ev in events if isinstance(events, list) else []:
+        script = ev.get("script") if isinstance(ev, dict) else None
+        lines = script.get("exec") if isinstance(script, dict) else None
+        out.append("\n".join(map(str, lines)) if isinstance(lines, list) else str(lines or ""))
+    return "\n".join(out)
+
+
+def vet_collection(collection_path: str, scope) -> None:
+    """Refuse a live newman run whose collection would send a request this scope does not allow.
+
+    Newman sends the collection as written, so every request URL is checked here first (after filling in the
+    collection's own variables), and scripts that could send other requests (sendRequest) are refused."""
+    p = Path(collection_path)
+    if not p.is_file():
+        raise OpError(f"collection not found: {collection_path}", "bad_input")
+    try:
+        doc = json.loads(p.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as e:
+        raise OpError(f"collection is not valid JSON ({type(e).__name__})", "bad_input") from e
+    if not isinstance(doc, dict):
+        raise OpError("collection must be a JSON object", "bad_input")
+    variables = {}
+    for v in doc.get("variable") or []:
+        if isinstance(v, dict) and (v.get("key") or v.get("id")) is not None:
+            variables[str(v.get("key") or v.get("id"))] = str(v.get("value", ""))
+    bad = []
+
+    def sub(m):
+        return variables.get(m.group(1).strip(), m.group(0))
+
+    stack = [(doc, str((doc.get("info") or {}).get("name") or "collection"))]
+    while stack:
+        node, name = stack.pop()
+        if "sendRequest" in _script_text(node.get("event")):
+            bad.append((name, "script uses sendRequest"))
+        for child in node.get("item") or []:
+            if isinstance(child, dict):
+                stack.append((child, str(child.get("name") or "(unnamed)")))
+        req = node.get("request")
+        if req is None:
+            continue
+        url = req if isinstance(req, str) else (req.get("url") if isinstance(req, dict) else None)
+        raw = url.get("raw") if isinstance(url, dict) else url
+        if not isinstance(raw, str) or not raw.strip():
+            bad.append((name, "request URL cannot be checked"))
+            continue
+        resolved = re.sub(r"\{\{([^{}]+)\}\}", sub, raw)
+        if "{{" in resolved:
+            bad.append((name, "URL has a variable that the collection does not define"))
+            continue
+        ok, why = scope.check_url(resolved)
+        if not ok:
+            bad.append((name, why))
+    if bad:
+        shown = "; ".join(f"{n}: {why}" for n, why in bad[:5])
+        more = f" (and {len(bad) - 5} more)" if len(bad) > 5 else ""
+        raise OpError(f"newman not started, the collection would send requests this scope does not allow: "
+                      f"{shown}{more}", "out_of_scope")
+
+
+def _newman_live(store, run_id, run, eng, pm, collection_path) -> dict:
+    """Run newman behind the scope proxy: a request that a script builds at run time meets the same scope, window
+    and budget checks as one written in the collection, and what was sent is charged to the run."""
+    scope = load_manifest(eng["manifest_path"], run_started_at=run["created_at"])   # max_minutes from run creation
+    def log(kind, data):
+        if kind == "blocked":
+            ev = Store(data_root())                    # the proxy calls this from its own threads
+            try:
+                ev.emit(run_id, "scope.blocked", {"via": "newman_proxy", "method": data["method"],
+                                                  "target": urlsplit(data["target"])._replace(query="").geturl(),
+                                                  "reason": data["reason"]})
+            finally:
+                ev.close()
+
+    cap = scope.budgets.get("max_requests")
+    left = None if cap is None else max(0, int(cap) - int(run["requests_used"]))
+    with ScopeProxy(scope, on_event=log, max_requests=left) as px:
+        try:
+            return pm.run_collection(collection_path, "live", proxy_url=px.url)
+        finally:
+            store.charge_requests(run_id, px.count)
+
+
 @op(("run_id", "collection_path"), ("allow_fixture",), "Run a Postman collection with newman and record failed assertions as findings.",
     exposure="active")
 def newman_run(run_id, collection_path, allow_fixture=False):
@@ -454,7 +542,11 @@ def newman_run(run_id, collection_path, allow_fixture=False):
         pm = PostmanAdapter()
         with hint_on_unavailable(run_id, "other", NEWMAN_TASK):
             mode = pm.mode(allow_fixture)
-        report = pm.run_collection(collection_path, mode)
+        if mode == "fixture":
+            report = pm.run_collection(collection_path, mode)
+        else:
+            vet_collection(collection_path, scope)
+            report = _newman_live(store, run_id, run, eng, pm, collection_path)
         out = _record_findings(store, run_id, "postman", mode, PostmanAdapter.parse_report(report), scope, "tool")
         store.emit(run_id, "newman.run", {"mode": mode, **out})
         return {"run_id": run_id, "adapter": "postman", "mode": mode, **out}

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 590" width="1200" height="590" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif">
   <title>How AIRT is built</title>
-  <desc>You chat with a model in Claude Code, Codex CLI or the built-in chat. The model calls AIRT's typed operations. AIRT checks scope, approval and budgets on every call, records evidence in a hash-chained log, and drives the model's requests, the browser, scanners and sealed shell tools against the authorized target. Only you can answer the approval popup. The report is built from the evidence.</desc>
+  <desc>You chat with a model in Claude Code, Codex CLI or the built-in chat. The model calls AIRT's typed operations. AIRT applies scope, approval and budget checks to each operation, records evidence in a hash-chained log, and drives the model's requests, the browser, scanners and sealed shell tools against the authorized target. ZAP and Burp send their own traffic, and AIRT scope-checks what it imports from them. Only you can answer the approval popup. The report is built from the evidence.</desc>
   <defs>
     <marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1F2328"/></marker>
     <marker id="ag" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#B58A12"/></marker>
@@ -50,7 +50,7 @@
   <path class="flow" d="M524,248 V270" marker-end="url(#ah)"/>
   <rect x="372" y="272" width="304" height="62" rx="10" fill="#FFF8E5" stroke="#B58A12" stroke-width="2.5"/>
   <text class="p" x="524" y="299" text-anchor="middle">Scope · approval · budgets</text>
-  <text class="s" x="524" y="321" text-anchor="middle">checked on every call</text>
+  <text class="s" x="524" y="321" text-anchor="middle">checked for each operation</text>
   <path class="flow" d="M524,334 V356" marker-end="url(#ah)"/>
   <rect class="pill" x="372" y="358" width="304" height="62" rx="10"/>
   <text class="p" x="524" y="385" text-anchor="middle">Evidence + hash-chained log</text>

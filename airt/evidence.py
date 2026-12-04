@@ -1,4 +1,4 @@
-"""Sanitized evidence files: evidence/<sha[:2]>/<sha>.json|.png, id = EV-<sha[:12]>."""
+"""Sanitized evidence files: evidence/<sha[:2]>/<sha>.json|.png, id = EV-<sha[:12]> (images: EV-<first 12 of sha256 of "<sha>:<run>">)."""
 from __future__ import annotations
 
 import json
@@ -32,6 +32,11 @@ def _write(data_root: Path, data: bytes, ext: str) -> tuple[str, str]:
     return sha, rel
 
 
+def _image_id(sha: str, run_id: str) -> str:
+    """An image record belongs to one run: the file is shared by hash, the id is not."""
+    return "EV-" + sha256_bytes(f"{sha}:{run_id}".encode("utf-8"))[:12]
+
+
 def store_json(data_root, observation: dict, *, adapter: str, run_id: str, row_id: str,
                environment: str, build, account_alias: str, extra: dict | None = None) -> dict:
     ts = now_iso()
@@ -60,14 +65,14 @@ def store_raw(data_root, data: bytes) -> dict:
 
 def store_png(data_root, data: bytes, *, adapter: str, run_id: str, row_id: str) -> dict:
     sha, rel = _write(Path(data_root), data, "png")
-    return {"id": "EV-" + sha[:12], "sha256": sha, "path": rel, "kind": "png",
+    return {"id": _image_id(sha, run_id), "sha256": sha, "path": rel, "kind": "png",
             "adapter": adapter, "run_id": run_id, "row_id": row_id, "ts_utc": now_iso()}
 
 
 def store_image(data_root, data: bytes, ext: str, *, kind: str, adapter: str, run_id: str, row_id: str) -> dict:
     """An image file kept as it came (png or jpg); kind is 'png' or 'jpeg'."""
     sha, rel = _write(Path(data_root), data, ext)
-    return {"id": "EV-" + sha[:12], "sha256": sha, "path": rel, "kind": kind,
+    return {"id": _image_id(sha, run_id), "sha256": sha, "path": rel, "kind": kind,
             "adapter": adapter, "run_id": run_id, "row_id": row_id, "ts_utc": now_iso()}
 
 

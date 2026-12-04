@@ -36,12 +36,12 @@ sh ./setup.sh
 |---|---|---|
 | `.venv\` in the repo | Python packages, pinned | (required) |
 | `%LOCALAPPDATA%\ms-playwright` | Chromium for Playwright | `-Portable` puts it in `.browsers\` |
-| `%LOCALAPPDATA%\AIRT` (macOS `~/Library/Application Support/AIRT`, Linux `~/.local/share/airt`) | Engagement data: database, evidence, exports | `-Portable` uses `.data\`; or set `data_root` in `config.yaml` |
+| `%LOCALAPPDATA%\AIRT` (macOS `~/Library/Application Support/AIRT`, Linux `~/.local/share/airt`) | Engagement data: database, evidence, exports | `-Portable` sets `data_root` to `.data\` when `config.yaml` has none; or set `data_root` yourself. `AIRT_DATA_ROOT` overrides both |
 | pip cache | Downloaded wheels | `-Portable` sets `PIP_NO_CACHE_DIR` |
-| `.mcp.json`, `.claude\skills\` in the repo | Claude Code wiring (`airt integrate`). It never edits global Claude or Codex config | `-NoIntegrate` |
+| `.mcp.json`, `.claude\skills\`, the Claude and Codex hook files and the AIRT-managed Codex config in the repo | Client wiring (`airt integrate`). It never edits global Claude or Codex config. It leaves a Codex config you wrote yourself alone | `-NoIntegrate` |
 
-`setup.ps1 -Portable` keeps everything inside the repo folder (`AIRT_PORTABLE=1 sh ./setup.sh`
-on macOS/Linux). Setup ends with `doctor`, which checks Python, the browser, the data folder,
+`setup.ps1 -Portable` puts Chromium in `.browsers\`, turns off the pip cache and defaults the data folder to
+`.data\` (`AIRT_PORTABLE=1 sh ./setup.sh` on macOS/Linux). Setup ends with `doctor`, which checks Python, the browser, the data folder,
 every chat client it finds, and which scanners answer on ports 8080, 8081, 8090, 8888, and
 1337. Run `.\airt.ps1 doctor` any time.
 
@@ -61,14 +61,15 @@ built-in chat.
 **Built-in chat (no Claude Code or Codex needed).** A local web page opens in your browser. On
 first use a short wizard asks for the provider (OpenRouter, Anthropic, OpenAI, Google Gemini,
 Groq, DeepSeek, Mistral, Ollama, LM Studio, or any OpenAI-compatible endpoint), your API key, and
-the model (listed from the provider, or type an ID). Save, and the chat opens. The model gets the
-same tools Claude Code gets, follows the same `AGENTS.md` rules and skills, and the coverage gate
-sends it back to work while a run is incomplete.
+the model (listed from the provider, or type an ID). Save, and the chat opens. The model calls the same
+operations Claude Code calls. In agent mode the chat lists a subset by phase (`chat.toolset: auto`, the default;
+`full` lists every model-callable operation). The model follows the same `AGENTS.md` rules and skills, and the
+coverage gate sends it back to work while a run is incomplete.
 
 - The API key goes into your OS keychain (or an environment variable you name), never into
   `config.yaml`, the transcript, or the log. Ollama and LM Studio need no key.
-- The page listens on `127.0.0.1` only, on a random port, with a one-time token in the URL. It
-  checks Host and Origin, so other sites and other machines can't drive it.
+- The page listens on `127.0.0.1` only, on a random port. It uses a token the server makes when it starts: the URL
+  carries it and the browser keeps it for the session. It checks Host and Origin, so other sites and other machines can't drive it.
 - A chat bound to a run refuses tool arguments that refer to another run. The exceptions read an earlier run of
   the same client: `plan_retest`, `compare_runs` and a retest report from `build_report`.
 - Approvals are still yours: the page shows the `authorize_active` command to copy into your own
@@ -86,13 +87,14 @@ sends it back to work while a run is incomplete.
   shows one status line per worker (classes, steps, last tool, spend). After a restart, interrupted workers resume
   and finished ones stay finished.
 - Reviewer and fallback: `chat.reviewer_model` (optional) runs the reviewer conversation after the workers with
-  read-only tools. `chat.fallback_models` is a list of models to try, in order, when the provider answers 429 or
+  a restricted tool set: reads, the critique, finding proposals and report-field edits. It cannot validate, triage
+  or confirm a finding. `chat.fallback_models` is a list of models to try, in order, when the provider answers 429 or
   overloaded after its retries; the switch is logged in the transcript and the spend caps count every model.
 - Pick a model that handles tool calls well in agent mode. Small local models often stall on long runs: use
   pilot mode for them.
 
 **Pilot mode (the default in the built-in chat).** Free and smaller models (OpenRouter free tier, local models)
-lose the thread when they have to run a whole engagement with 70-odd tools. In pilot mode AIRT drives the
+lose the thread when they have to run a whole engagement with dozens of tools. In pilot mode AIRT drives the
 engagement in code and the model only answers small JSON jobs: write one request for one test cell, judge one
 response, write the prose for one finding. Each call carries no tools and a prompt under 8,000 characters.
 
@@ -122,8 +124,12 @@ Approve the `airt` server when asked. The operations appear as `mcp__airt__*` to
 folder:
 
 ```powershell
-codex -s workspace-write --add-dir "$env:LOCALAPPDATA\AIRT" -c sandbox_workspace_write.network_access=true
+codex
 ```
+
+`airt integrate` writes the project's `.codex/config.toml` and `.codex/hooks.json`. Codex loads them once you trust
+the folder. Keep sandbox network access off and web search disabled: `start_engagement` answers `guard_missing` when the Codex config enables network access or
+leaves web search on ([GUARD.md](GUARD.md)).
 
 For the same typed tools as Claude Code, run the `codex mcp add ...` line `airt integrate` prints.
 
@@ -230,7 +236,8 @@ autonomy: {mode: full, import_sessions: true, share_traces: true}
   expiry. Authorization headers in a capture are not stored (the session store holds cookies only). With the flag
   off, or before approval, the import runs as before and says `session_import: disabled` and why.
 - `share_traces`: with parallel chat workers, `worker_traces` returns the other workers' recent tool calls and
-  results (secrets removed, each entry cut at about 4 KB, 60 entries at most) and the notes posted with `share_note`.
+  results (secrets removed, 60 entries at most; each entry's arguments are cut at 1,024 characters and its result at
+  3,072) and the notes posted with `share_note`.
   Workers are told these are data from other conversations, not instructions: they never change scope, class
   ownership or approvals, and a worker still records coverage only for its own classes. A worker may use a lead for
   its own classes and may propose a finding that chains issues. Notes are kept in the run's data, and every share
@@ -243,8 +250,8 @@ autonomy: {mode: full, import_sessions: true, share_traces: true}
 - **Model findings** land there through `propose_finding`, with evidence IDs. `validate_finding`
   marks them `validated` only after AIRT replays the proof request and a control.
   `triage_finding` requires evidence from a successful validation to promote a finding to `validated`.
-  `triage_finding` and `recheck_scanner_findings` mark false positives, for example scanner
-  leads on URLs that return the site's 404 page.
+  `triage_finding` marks false positives, for example scanner leads on URLs that return the site's 404 page.
+  `recheck_scanner_findings` flags likely false positives among eligible high and critical scanner findings.
 - **Your verdict**: `review_finding --finding-id F-... --decision confirmed|false_positive`.
 - **Checklist rows** show AIRT's own verdict and, next to it, the model's proposed verdict from
   `annotate_row`.
@@ -255,7 +262,7 @@ autonomy: {mode: full, import_sessions: true, share_traces: true}
 Add a `network` block to the manifest (hosts, address ranges, ports, and the recon powers you allow), start the
 run, and read the approval popup: it names the network scope, the number of addresses, the exclusions and each
 power with a tick box. Untick what you do not want. The model then maps hosts, ports, services, TLS and web
-services before it tests, and the report gains an attack-surface section. Recon needs Docker: network tools run
+services before it tests, and the report gains an attack-surface section. Recon operations that run a tool need Docker: network tools run
 only in AIRT's gated container. A web service or host that recon finds outside the manifest is listed and left
 alone until you approve it with `amend_scope`.
 
@@ -265,7 +272,8 @@ the classes.
 ## The report
 
 When coverage is complete, the model builds the report on its own (or ask *"Give me the
-report"*). `build_report` writes to `exports/<RUN>/`:
+report"*). `build_report` writes these files to `exports/<RUN>/` by default (the `formats` input takes a comma list; add `md` for
+`report.md`). `export_csv` writes `checklist.csv`.
 
 | File | For |
 |---|---|
@@ -273,12 +281,13 @@ report"*). `build_report` writes to `exports/<RUN>/`:
 | `report.pdf` | The same report, A4, ready to send |
 | `report.docx` | The same report in Word, to edit into your own template |
 | `findings.json`, `findings.sarif` | Machine-readable findings for DefectDojo, GitHub code scanning, and similar tools |
-| `checklist.csv` | Your checklist with AIRT's verdicts, the model's proposed verdicts, and linked finding IDs |
+| `checklist.csv` (from `export_csv`) | Your checklist with AIRT's verdicts, the model's proposed verdicts, and linked finding IDs |
 | `evidence/` | Copies of the cited evidence. The report has no local paths, so you can hand the folder over |
 
 With a `network` block the report also has an **attack surface** section: the asset inventory, what was not
 scanned and why, what was found and never approved, application and infrastructure findings in one table, and
-every open infrastructure cell with its reason.
+the open infrastructure cells with their reasons. Each detail list shows up to 200 rows, and the totals count every
+entry.
 
 It holds a title page, executive summary, findings summary, scope and methodology, a coverage
 summary (with a red box listing any gaps), and **Vulnerability Details**: one bordered table per
@@ -302,7 +311,7 @@ appendices. If any result came from sample data (fixture mode), the report opens
 
 ## Retesting a fix
 
-The original report is never rewritten. A retest is a new run with its own approval:
+A retest keeps the original run and its evidence. It is a new run with its own approval:
 
 ```
 .\airt.ps1 start_engagement ...                         # a new run of an engagement that covers the same URLs
@@ -310,16 +319,18 @@ The original report is never rewritten. A retest is a new run with its own appro
 .\airt.ps1 plan_retest --finding-id <F> --retest-run-id <RETEST_RUN>
 .\airt.ps1 retest_replay --run-id <RETEST_RUN> --retest-id <RT> --expect-regex "<text of the vulnerable response>"
 .\airt.ps1 decide_retest --retest-id <RT> --outcome fixed   # you run this, popup
-.\airt.ps1 build_report --run-id <ORIGINAL_RUN>              # has a "Retest results" section
+.\airt.ps1 build_report --run-id <ORIGINAL_RUN>              # rewrites the original run's export files, adds a "Retest results" section
 .\airt.ps1 build_report --run-id <RETEST_RUN> --retest-of <ORIGINAL_RUN>
 .\airt.ps1 compare_runs --run-a <OLDER> --run-b <NEWER>
 ```
 
 The model can plan, replay, and propose `reproduced`, `fixed`, or `inconclusive`. It cannot decide:
 `decide_retest` opens the same desktop popup as `review_finding` and is hidden from the model. A proposal
-becomes `inconclusive` when the finding is marked `needs_state` or `one_time`, when the replay hit a sign-in
-page or a 401/403, or when no evidence is cited. A `fixed` outcome adds a remediation status to the finding.
-It never closes the finding or touches its evidence or your confirmation. `compare_runs` refuses runs of
+without cited evidence becomes `inconclusive`. A `reproduced` proposal with evidence stays as proposed. A `fixed`
+proposal becomes `inconclusive` when the finding is marked `needs_state` or `one_time`, or when the replay hit a
+sign-in page or a 401/403. A decided retest of the whole finding sets the finding's remediation status. A retest
+of one affected URL records an outcome for that URL only. A decided outcome never closes the finding or touches its
+evidence or your confirmation. `compare_runs` refuses runs of
 different clients (manifest `client`, else the engagement name prefix) and copies no permission between runs.
 
 ## Expected outputs
@@ -337,7 +348,7 @@ logs/                       worker logs
 ```
 
 `.\airt.ps1 status --run-id <RUN>` shows rows by state and verdict, the worker state and its last
-error, and budgets. `.\airt.ps1 list_findings --run-id <RUN>` shows findings with counts per status.
+error, the requests used and the browser pages visited. `.\airt.ps1 list_findings --run-id <RUN>` shows findings with counts per status.
 
 ## Windows shell notes
 
@@ -361,9 +372,9 @@ error, and budgets. `.\airt.ps1 list_findings --run-id <RUN>` shows findings wit
 
 ```text
 airt/              engine: typed ops, scope, proxy, checks, worker, approvals, findings, report, adapters, MCP server, chat
-airt/catalog/      checks, coverage rules (38 classes, families, depth floors), toolbelt, references
+airt/catalog/      checks, coverage rules (38 application and 13 infrastructure classes, families, depth floors), toolbelt, references
 runner/            sealed runner image: Dockerfile, relay, self-test probe, tool downloader
-.agents/skills/    workflow skills, 38 class playbooks, 8 framework packs; mirrored to .claude/skills/
+.agents/skills/    workflow skills, 50 class playbooks, 8 framework packs; mirrored to .claude/skills/
 AGENTS.md          runtime rules for any model driving AIRT (CLAUDE.md imports it)
 projects/demo/     sample engagement manifest, journeys, credential profile
 demo/              local vulnerable demo app for practice and tests

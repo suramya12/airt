@@ -88,6 +88,6 @@
   <!-- hard stops band -->
   <rect x="66" y="766" width="1460" height="58" rx="14" fill="#CF222E"/>
   <g transform="translate(108,795)" stroke="#fff" stroke-width="3.5" fill="none"><circle r="16"/><path d="M-11,11 L11,-11"/></g>
-  <text x="142" y="803" font-size="24" font-weight="700" fill="#fff">Hard stops in every step: scope, window, budget, pause</text>
+  <text x="142" y="803" font-size="24" font-weight="700" fill="#fff">Target activity is subject to scope, window, budget and run state</text>
   </g>
 </svg>
