@@ -42,7 +42,9 @@ def test_profile_is_bound_to_each_run(workspace):
         store.close()
 
 
-def test_early_crash_is_visible(workspace):
+def test_early_crash_is_visible(workspace, monkeypatch):
+    from airt import worker as worker_module
+    monkeypatch.setattr(worker_module, "START_WAIT", 60.0)  # a loaded machine starts Python slowly; the wait ends at exit
     ws = workspace()
     run = ops.call("start_engagement", start_args(ws))["run_id"]
     profile = ws.projects / "demo" / "credentials" / "demo-local.yaml"

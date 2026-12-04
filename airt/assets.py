@@ -24,6 +24,8 @@ from .store import Store
 
 CATALOG = Path(__file__).resolve().parent / "catalog"
 HOST, SERVICE = "HOST", "SERVICE"
+KINDS = ("host", "address", "port", "webapp")        # a web application is an asset of its own, keyed by its origin
+NEEDS_APPROVAL = "needs_approval"                    # a web application that is not an origin of the manifest
 OPEN_STATES = ("open",)
 MAX_LIST = 200
 
@@ -45,7 +47,7 @@ def service_template(address: str, port: int) -> str:
 def record(store: Store, run_id: str, kind: str, value: str, parent: str = "", source: str = "",
            evidence_id: str | None = None, detail: dict | None = None) -> dict:
     """Insert or merge one asset. `detail` keys are merged; the first evidence and first-seen time are kept."""
-    if kind not in ("host", "address", "port"):
+    if kind not in KINDS:
         raise ValueError(f"unknown asset kind {kind}")
     now = now_iso()
     row = store.conn.execute("SELECT * FROM assets WHERE run_id=? AND kind=? AND value=? AND parent=?",
@@ -80,6 +82,53 @@ def address_detail(store: Store, run_id: str, address: str) -> dict:
         d = json.loads(r["detail_json"] or "{}")
         out = {**out, **d, "scanned": bool(out.get("scanned") or d.get("scanned"))}
     return out
+
+
+def address_found(store: Store, run_id: str, address: str) -> dict:
+    """{source, evidence}: who recorded an address first and every evidence id that names it, whichever host it
+    was recorded under."""
+    source, evidence = "", []
+    for r in store.conn.execute("SELECT source, evidence_id, detail_json FROM assets WHERE run_id=? AND kind='address' "
+                                "AND value=? ORDER BY first_seen, parent", (run_id, address)):
+        source = source or str(r["source"] or "")
+        evidence += [r["evidence_id"], *(json.loads(r["detail_json"] or "{}").get("evidence") or [])]
+    return {"source": source, "evidence": [e for e in dict.fromkeys(evidence) if e][:10]}
+
+
+def web_applications(store: Store, run_id: str, scope) -> list[dict]:
+    """Every web application of the run: the origins of the manifest and the web services recon found. Each one
+    names the evidence that found it, the service it runs on and its application-layer cells."""
+    from .scope import origin_of
+    apps: dict[str, dict] = {}
+    for origin in scope.origins:
+        apps[origin] = {"origin": origin, "state": IN_SCOPE, "source": "manifest", "evidence": [], "services": []}
+    for r in _rows(store, run_id, "webapp"):
+        d = r["detail"]
+        entry = apps.setdefault(r["value"], {"origin": r["value"], "state": NEEDS_APPROVAL, "source": r["source"],
+                                             "evidence": [], "services": []})
+        entry["evidence"] = list(dict.fromkeys([*entry["evidence"], *(d.get("evidence") or [])]))[:10]
+        entry["services"] = list(dict.fromkeys([*entry["services"], *(d.get("services") or [])]))
+        entry.update({k: d[k] for k in ("host", "title", "server", "status") if d.get(k) not in (None, "")})
+    for entry in apps.values():
+        entry.update({"surfaces": 0, "cells": {"total": 0, "open": 0, "closed": 0}, "classes": []})
+    classes: dict[str, set] = {o: set() for o in apps}
+    seen: dict[str, set] = {o: set() for o in apps}
+    primary = scope.primary_origin if scope.origins else None
+    for r in store.conn.execute(
+            "SELECT s.id, s.example_url, c.vuln_class, c.status FROM surface s LEFT JOIN coverage c ON c.run_id=s.run_id "
+            "AND c.surface_id=s.id WHERE s.run_id=? AND s.method NOT IN (?, ?)", (run_id, HOST, SERVICE)):
+        origin = origin_of(str(r["example_url"] or "")) or primary
+        if origin not in apps:
+            continue
+        seen[origin].add(r["id"])
+        if r["vuln_class"]:
+            cells = apps[origin]["cells"]
+            cells["total"] += 1
+            cells["open" if r["status"] == "open" else "closed"] += 1
+            classes[origin].add(r["vuln_class"])
+    for origin, entry in apps.items():
+        entry["surfaces"], entry["classes"] = len(seen[origin]), sorted(classes[origin])
+    return sorted(apps.values(), key=lambda a: (a["state"] != IN_SCOPE, a["origin"]))
 
 
 def _rows(store: Store, run_id: str, kind: str, parent: str | None = None) -> list[dict]:
@@ -271,6 +320,15 @@ def recon_expected(scope) -> bool:
     return bool(scope.net.explicit and scope.net.recon.get("port_scan"))
 
 
+def require_recon_requested(scope, action: str) -> None:
+    """Nothing on a host counts as tested in a run that never mapped it."""
+    if not recon_expected(scope):
+        raise OpError(f"recon_not_requested: {action} is refused. The manifest does not ask for port scanning "
+                      "(network.recon.port_scan), so no host is mapped in this run and nothing on a host or a "
+                      "service counts as tested. Close the cell as blocked with code recon_not_requested, or have "
+                      "the analyst add port scanning to the manifest", "recon_not_requested")
+
+
 def require_recon_complete(store: Store, run_id: str, scope, host: str, action: str) -> None:
     if not recon_expected(scope):
         return
@@ -279,6 +337,72 @@ def require_recon_complete(store: Store, run_id: str, scope, host: str, action: 
         raise OpError(f"recon_incomplete: {action} must wait until recon of {host} is complete. Missing: "
                       + "; ".join(gaps[:8]) + ("" if len(gaps) <= 8 else f" (+{len(gaps) - 8} more)"),
                       "recon_incomplete")
+
+
+# ----------------------------------------------------------------------------- the recon gate
+# Every operation that sends traffic to a target is in exactly one of these two tables; ops.call refuses an active
+# operation that is in neither (tests/test_recon_gate.py). In a run whose manifest asks for port scanning, a gated
+# operation waits until the recon of the hosts it is about to touch is complete.
+RECON_GATED = {
+    "send_request": "the host of its url",
+    "send_requests": "each item, as a send_request of its own",
+    "validate_finding": "the hosts of the manifest's origins, when the evidence is a request (not recon evidence)",
+    "recheck_scanner_findings": "the hosts of the manifest's origins",
+    "retest_replay": "the hosts of the manifest's origins",
+    "zap_active_scan": "the hosts of the manifest's origins",
+    "burp_scan": "the hosts of the manifest's origins",
+    "newman_run": "the hosts of the manifest's origins",
+    "browser_interact": "the hosts of the manifest's origins",
+    "session_from_account": "the hosts of the manifest's origins",
+    "run_shell": "the hosts of the manifest's origins",
+}
+_MAPPING = "it is part of the recon the gate waits for; its own power, the noise limit and the budget hold it"
+RECON_EXEMPT = {
+    "resolve_dns": _MAPPING, "scan_ports": _MAPPING, "identify_service": _MAPPING, "audit_tls": _MAPPING,
+    "probe_web": _MAPPING,
+    "discover_content": "it maps a web service with fixed paths from the catalog; the content_discovery power, the "
+                        "noise limit and the budget hold it",
+    "check_default_credentials": "it tries a fixed list of vendor defaults on a sign-in page recon found; the "
+                                 "default_credentials power and the lockout stop hold it",
+    "check_cloud_exposure": "its requests go to the cloud providers, never to a target",
+    "runner_selftest": "it sends nothing to a target",
+}
+
+
+def gate_hosts(store: Store, scope, name: str, args: dict) -> list[str]:
+    """The hosts whose recon must be complete before operation `name` may run with these inputs."""
+    from urllib.parse import urlsplit
+    if name == "send_requests":
+        return []                                         # each item passes the gate as a send_request
+    if name == "send_request":
+        hosts = [urlsplit(str(args.get("url") or "")).hostname or ""]
+    else:
+        if name == "validate_finding":
+            from . import infra_validate
+            if infra_validate.is_recon_evidence(store, str(args.get("evidence_id") or "")):
+                return []                                 # the re-check and the control are recon operations
+        hosts = [urlsplit(o).hostname or "" for o in scope.origins]
+    # a host outside the scope is refused by the operation's own scope check, with the right code
+    return [h for h in dict.fromkeys(hosts) if h and scope.net.state(h)[0] == IN_SCOPE]
+
+
+def recon_gate(name: str, args: dict) -> None:
+    """Called by ops.call for every active operation, after the approval check."""
+    if name in RECON_EXEMPT:
+        return
+    if name not in RECON_GATED:
+        raise OpError(f"{name} sends traffic and is in neither RECON_GATED nor RECON_EXEMPT (airt/assets.py); it is "
+                      "refused until someone decides which", "internal_error")
+    store = Store(data_root())
+    try:
+        run_id = str(args.get("run_id") or "")
+        scope = load_manifest(store.get_engagement(store.get_run(run_id)["engagement_id"])["manifest_path"])
+        if not recon_expected(scope):
+            return
+        for host in gate_hosts(store, scope, name, args):
+            require_recon_complete(store, run_id, scope, host, name)
+    finally:
+        store.close()
 
 
 def in_scope_hosts(store: Store, run_id: str, scope) -> list[str]:
@@ -300,6 +424,7 @@ def build(store: Store, run_id: str, scope) -> dict:
         detail = address_detail(store, run_id, address)
         owner = third_party(address, names)
         return {"address": address, "listed": state == IN_SCOPE, "excluded": state == OUT_OF_SCOPE,
+                **address_found(store, run_id, address),
                 "third_party": owner["provider"] if owner else None, "scanned": bool(detail.get("scanned")),
                 "scan_profile": detail.get("profile"), "ports": ports(store, run_id, address)}
 
@@ -327,14 +452,17 @@ def build(store: Store, run_id: str, scope) -> dict:
     open_ports = sum(len(a["ports"]) for h in hosts for a in h["addresses"])
     web = [{"host": h["host"] or a["address"], "address": a["address"], "port": p["port"], **p["http"]}
            for h in hosts for a in h["addresses"] for p in a["ports"] if p.get("http")]
-    return {"hosts": hosts, "counts": {**counts, "open_ports": open_ports, "web_services": len(web)},
-            "web_services": web,
+    apps = web_applications(store, run_id, scope)
+    return {"hosts": hosts, "counts": {**counts, "open_ports": open_ports, "web_services": len(web),
+                                       "web_applications": len(apps)},
+            "web_services": web, "web_applications": apps,
             "unapproved": [h["host"] or h["addresses"][0]["address"] for h in hosts if h["state"] == UNAPPROVED],
             "recon_complete": all(not h.get("recon_gaps") for h in hosts if h["state"] == IN_SCOPE)}
 
 
 @op(("run_id",), ("state",),
-    "The asset inventory of a run: hosts, their addresses, open ports, services, versions and web services, each "
+    "The asset inventory of a run: hosts, their addresses, open ports, services, versions, web services and web "
+    "applications (each origin with its application-layer cells), each "
     "with its scope state (in_scope, discovered_unapproved, out_of_scope), the evidence that found it and what "
     "recon is still missing. state filters by scope state. Reads only.")
 def inventory(run_id, state=None):

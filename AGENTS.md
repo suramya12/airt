@@ -241,6 +241,11 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   `plan_escalation`, test its chain ideas in scope, and link new proof with `propose_finding(chained_from=[id])`.
   In the built-in chat a reviewer conversation with read-only tools runs after the workers; it may add review notes
   but never validates or confirms.
+- **Infrastructure runs.** When the manifest asks for port scanning, map each host first (`scan_ports`,
+  `identify_service`, `audit_tls`): until then every attack operation and every cell on that host answers
+  `recon_incomplete` and names the missing step. When it does not ask for port scanning, nothing on a host counts
+  as tested: close such a cell as `blocked` with the code `recon_not_requested`. `validate_finding` on recon
+  evidence sends a control of its own; a finding whose control says yes stays proposed.
 - **Technology.** `browser_attack_surface` returns `tech`; `coverage_status` suggests the `airt-fw-*` skill to read.
 - **Never end your turn while `coverage_status` says incomplete, unless it reports a hard stop; then say which and
   what the analyst can change.** A Stop hook (`airt hook-stop`) and `airt chat` send you back if you try. When it

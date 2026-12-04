@@ -245,6 +245,33 @@ def test_known_version_match_and_default_sign_in(run_id):
     assert "password" not in creds["accepted"]              # the record names the user, never the password
 
 
+def test_every_web_request_left_from_a_gated_container_and_its_firewall_counted_it(run_id):
+    """AIRT's own process sends nothing to a target. Each record of the three web operations carries the report of
+    the container that sent its requests: the firewall's own packet counters, the address pairs it allowed and the
+    address the packets left from, which is not the address of AIRT's container."""
+    import socket
+    mine = {info[4][0] for info in socket.getaddrinfo(socket.gethostname(), None)}
+    lab_addresses = set(HOSTS.values())
+    store = Store()
+    try:
+        rows = [dict(r) for r in store.conn.execute(
+            "SELECT id, adapter FROM evidence WHERE run_id=? AND adapter IN ('probe_web', 'discover_content', "
+            "'check_default_credentials')", (run_id,))]
+    finally:
+        store.close()
+    assert {r["adapter"] for r in rows} == {"probe_web", "discover_content", "check_default_credentials"}
+    for r in rows:
+        rec = call("get_evidence", evidence_id=r["id"])["evidence"]
+        tool = rec["tool"]
+        assert tool["name"] == "httpprobe" and tool["container"]["network"].endswith("(gated)"), r
+        assert tool["firewall"]["exit"] == 0 and tool["firewall"]["accepted"] > 0, (r, tool["firewall"])
+        assert tool["firewall"]["dropped"] == 0, (r, tool["firewall"])     # it asked for nothing it was not allowed
+        assert tool["source_address"] not in mine | {"unknown", ""}, (r, tool["source_address"], mine)
+        allowed = " ".join(tool["allowed"])
+        assert any(a in allowed for a in lab_addresses) and "0.0.0.0" not in allowed, (r, tool["allowed"])
+        assert len(rec["raw"]["sha256"]) == 64 and "GET /" in str(rec), r
+
+
 def test_recon_is_complete_and_the_inventory_lists_every_host_and_service(run_id):
     status = call("coverage_status", run_id=run_id)
     assert status["recon"]["open"] == [], status["recon"]["open"]

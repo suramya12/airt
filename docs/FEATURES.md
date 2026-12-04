@@ -36,7 +36,8 @@ infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to t
   exclusions that always win. The approval popup names each recon power with a tick box. See [SCOPE.md](SCOPE.md).
 - **Recon as typed operations.** `discover_hosts`, `resolve_dns`, `scan_ports`, `identify_service`, `audit_tls`,
   `probe_web`, `discover_content`, `match_known_vulns`, `check_cloud_exposure` and `check_default_credentials`. dig,
-  nmap and sslscan run in a gated container whose firewall passes only the approved addresses and ports. See
+  nmap, sslscan and the HTTP client run in a gated container whose firewall passes only the approved addresses
+  and ports; AIRT's own process sends nothing to a target. See
   [RECON.md](RECON.md).
 - **An inventory.** `inventory` lists every host, address, open port, service and web service with its scope
   state. A host nobody approved gets no traffic and is reported as untested.

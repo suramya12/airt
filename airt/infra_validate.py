@@ -3,15 +3,24 @@
 An application finding is validated by replaying its request (airt/review.py). An infrastructure finding has no
 request to replay, so AIRT runs the recon operation that produced the evidence again, against only the target the
 evidence names, and turns the fresh result into fact lines (one fact per line, see `facts`). The finding's
-`expect_regex` must match a fact line of the re-check, and must not match the control:
+`expect_regex` must match a fact line of the re-check. Then a control runs: a request of its own, with an evidence
+record of its own, that asks the same kind of question where the answer must be "no". The control must hold (the
+target says no), and `expect_regex` must not match its fact lines:
 
-  open port, service, version     a port of the same address that is not open, scanned in the same way
-  exposed file                    the random-name baseline request discover_content always sends
-  default sign-in                 a random password, which must be refused (check_default_credentials sends it)
-  TLS, DNS, web, cloud, versions  the bare "checked" line of the same target: the claim must be a specific fact,
-                                  not something every result contains
+  open port, exposed service      a port of the same address that no scan found open, scanned in the same way
+  TLS                             a TLS audit of such a port, which must get no answer
+  known version                   a fresh service identification of the port, which must show the same version
+  DNS record, zone transfer       the records of a made-up name under the same name, and a transfer of that
+                                  made-up zone from the server that gave the real one
+  virtual host, headers           a made-up host name and path on the same service; the security headers read
+                                  again from the raw head of a second answer
+  exposed file, management page   a made-up name next to the file, asked for in the same way
+  default sign-in                 a random password for the same user
+  cloud storage                   a made-up storage name at the same provider
+  host name from a public log     a made-up name under the same domain
 
-The last row is a weaker control than the first three, and the result says which one was used.
+A target that says "yes" to the made-up question says yes to everything, and the finding is not validated. When no
+control can be run, the finding is not validated either.
 """
 from __future__ import annotations
 
@@ -85,22 +94,6 @@ def facts(observation: dict) -> list[str]:
     return out
 
 
-def control_facts(observation: dict) -> tuple[list[str], str]:
-    """(fact lines the expectation must not match, what kind of control this is)."""
-    op_ = str(observation.get("operation") or "")
-    if op_ == "discover_content":
-        b = observation.get("not_found_baseline") or {}
-        return ([f"content baseline {observation.get('base')} status {b.get('status')} length {b.get('length')}"],
-                "the random-name baseline request")
-    if op_ == "check_default_credentials":
-        c = observation.get("control") or {}
-        return ([f"default_credentials control random password status {c.get('status')} "
-                 + ("refused" if c.get("refused") else "accepted")], "a random password")
-    target = observation.get("target") or observation.get("name") or observation.get("domain") or \
-        observation.get("base") or ", ".join(observation.get("hosts") or [])
-    return [f"{op_} {target} checked"], "the bare result line (the claim must be a specific fact)"
-
-
 # ----------------------------------------------------------------------------- the re-check
 def _record(store: Store, run_id: str, evidence_id: str) -> dict:
     row = store.conn.execute("SELECT * FROM evidence WHERE id=? AND run_id=?", (evidence_id, run_id)).fetchone()
@@ -133,7 +126,9 @@ def _narrow(observation: dict, target: str | None) -> tuple[str, dict, dict | No
         address, port = pairs[0]
         return "identify_service", {"target": address, "ports": str(port)}, {"address": address, "port": port}
     if op_ == "audit_tls":
-        return op_, {"target": observation["target"], "port": observation["port"]}, None
+        audits = observation.get("audits") or []
+        return op_, {"target": observation["target"], "port": observation["port"]}, (
+            {"address": audits[0]["address"], "port": int(observation["port"])} if audits else None)
     if op_ == "resolve_dns":
         return op_, {"name": observation["name"]}, None
     if op_ == "probe_web":
@@ -170,6 +165,66 @@ def _closed_port(store: Store, run_id: str, scope, address: str, avoid: int) -> 
         if port != avoid and port not in open_ and scope.net.port_allowed(port)[0]:
             return port
     return None
+
+
+def _lines(run_id: str, evidence_id: str) -> list[str]:
+    store = Store(data_root())
+    try:
+        return facts(_record(store, run_id, evidence_id)["observation"])
+    finally:
+        store.close()
+
+
+def _control(run_id: str, operation: str, obs: dict, hits: list[str], negative: dict | None,
+             control_port: int | None) -> dict:
+    """Run the control of a claim the re-check showed. {evidence_ids, kind, lines, problem}: `problem` is empty
+    when the control held, and says why when it did not or when none could be run."""
+    from . import ops, recon
+
+    def none(why: str) -> dict:
+        return {"evidence_ids": [], "kind": "none", "lines": [], "problem": "no control could be run: " + why}
+    try:
+        if operation in ("identify_service", "audit_tls"):
+            if not negative or control_port is None:
+                return none("no port of this address is allowed by the manifest and not open")
+            address = negative["address"]
+            if operation == "identify_service":
+                ctl = ops.call("scan_ports", {"run_id": run_id, "target": address, "ports": str(control_port)})
+                lines = _lines(run_id, ctl["evidence_id"])
+                bad = any(f" {control_port}/tcp open" in line for line in lines)
+                why = (f"port {control_port}, which no scan had found open, answers as open too: something answers "
+                       "on every port of this address, so an open port proves nothing")
+            else:
+                ctl = ops.call("audit_tls", {"run_id": run_id, "target": address, "port": control_port})
+                lines = _lines(run_id, ctl["evidence_id"])
+                bad = not lines or any(not line.endswith(" no answer") for line in lines)
+                why = (f"port {control_port}, which no scan had found open, completes a TLS audit too, so the "
+                       "audit result proves nothing about this service")
+            return {"evidence_ids": [ctl["evidence_id"]], "lines": lines, "problem": why if bad else "",
+                    "kind": f"port {control_port} of the same address, which is not open"}
+        if operation == "match_known_vulns":
+            text = "\n".join(hits)
+            leads = [x for x in obs.get("leads") or [] if f"{x['address']}:{x['port']}" in text
+                     and str(x["cve"]) in text] or list(obs.get("leads") or [])
+            if not leads:
+                return none("the re-check names no version to read again")
+            lead = leads[0]
+            ctl = ops.call("identify_service", {"run_id": run_id, "target": lead["address"],
+                                                "ports": str(lead["port"])})
+            lines = _lines(run_id, ctl["evidence_id"])
+            shown = any(str(lead["version"]).lower() in line.lower() for line in lines
+                        if f" {lead['port']}/tcp " in line)
+            why = (f"a fresh identification of {lead['address']}:{lead['port']} does not show version "
+                   f"{lead['version']}, so the version in the inventory is not what the service runs now")
+            return {"evidence_ids": [ctl["evidence_id"]], "lines": lines, "problem": "" if shown else why,
+                    "kind": "a fresh service identification of the same port, which must show the same version"}
+        out = recon.control(run_id, obs, hits)
+        return {"evidence_ids": [out["evidence_id"]], "kind": out["kind"], "lines": out["lines"],
+                "problem": out["problem"]}
+    except OpError as e:
+        if e.code in ("run_not_active", "run_paused", "out_of_window"):
+            raise
+        return none(f"{str(e)[:300]} ({e.code})")
 
 
 def validate(run_id: str, finding_id: str, evidence_id: str, expect_regex, target=None) -> dict:
@@ -210,20 +265,14 @@ def validate(run_id: str, finding_id: str, evidence_id: str, expect_regex, targe
         why = (f"the re-check ({operation}) does not show it: none of its {len(lines)} fact lines matches "
                "expect_regex. First lines: " + "; ".join(lines[:5]))
     else:
-        if negative and control_port is not None:
-            ctl = ops.call("scan_ports", {"run_id": run_id, "target": negative["address"], "ports": str(control_port)})
-            new_ids.append(ctl["evidence_id"])
-            store = Store(data_root())
-            try:
-                ctl_lines = facts(_record(store, run_id, ctl["evidence_id"])["observation"])
-            finally:
-                store.close()
-            kind = f"port {control_port} of the same address, which is not open"
-        else:
-            ctl_lines, kind = control_facts(fresh_obs)
-        ctl_hits = [line for line in ctl_lines if rx.search(line)]
-        checks["control"] = {"kind": kind, "facts": ctl_lines[:5], "matched": ctl_hits[:5], "all": bool(ctl_hits)}
-        if ctl_hits:
+        ctl = _control(run_id, operation, fresh_obs, hits, negative, control_port)
+        new_ids += ctl["evidence_ids"]
+        ctl_hits = [line for line in ctl["lines"] if rx.search(line)]
+        checks["control"] = {"kind": ctl["kind"], "facts": ctl["lines"][:8], "matched": ctl_hits[:5],
+                             "all": bool(ctl_hits), "held": not ctl["problem"], "evidence_ids": ctl["evidence_ids"]}
+        if ctl["problem"]:
+            passed, why = False, "the control did not hold: " + ctl["problem"]
+        elif ctl_hits:
             passed, why = False, "the control also matched the expectation, so it proves nothing"
 
     store = Store(data_root())

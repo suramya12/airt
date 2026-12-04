@@ -29,21 +29,21 @@ groups:
   - identify_service
   - audit_tls
   - resolve_dns
-  what: Starts nmap, sslscan or dig in the gated container against in-scope hosts, addresses and ports (the model picks a target, AIRT writes the command line); needs the port_scan or dns power from the popup
+  what: Starts nmap, sslscan or dig in the gated container against in-scope hosts, addresses and ports (the model picks a target, AIRT writes the command line); needs the port_scan, tls_audit or dns power from the popup
   traffic: Firewall in the container allows only the checked address and port pairs; rate and noise budget enforced
   tested: Unit tests (fixtures); live needs the Docker lab
 - ops:
   - probe_web
   - discover_content
   - check_default_credentials
-  what: Starts AIRT's own HTTP client against in-scope web services (find web services, a fixed list of exposed files, at most five default sign-ins); the last two need their power from the popup
-  traffic: Pinned address, scope and port checks, request and noise budgets
-  tested: Unit tests (local server)
+  what: Starts the HTTP client in the gated container against in-scope web services (find web services, a fixed list of exposed files, at most five default sign-ins); each needs its power from the popup (web_probe, content_discovery, default_credentials)
+  traffic: Firewall in the container allows only the checked address and port pairs; pinned address, request and noise budgets
+  tested: Unit tests (client against a local server, operations with a stand-in gate); live needs the Docker lab
 - ops:
   - discover_hosts
   - check_cloud_exposure
   what: Starts lookups at third parties (certificate logs, cloud storage endpoints) for in-scope names; nothing goes to the target; needs the passive_discovery or cloud_checks power
-  traffic: Fixed third-party URLs only
+  traffic: Only crt.sh and the storage endpoints of Amazon, Azure and Google (a list fixed in the code); https only, redirects not followed
   tested: Unit tests (fixtures)
 - ops:
   - match_known_vulns

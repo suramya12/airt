@@ -28,6 +28,8 @@ network:
     passive_discovery: false        # lab.test is in no public certificate log
     dns: true
     port_scan: {profile: top1000, rate: 1000}
+    tls_audit: true
+    web_probe: true
     content_discovery: true
     default_credentials: true
     cloud_checks: false             # that check asks the real cloud providers

@@ -17,6 +17,7 @@ import ipaddress
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 
@@ -221,8 +222,24 @@ def main(argv=None):
         listing6 = ""
     d4, a4 = counters(listing)
     d6, a6 = counters(listing6)
-    print(MARK + json.dumps({"dropped": d4 + d6, "accepted": a4 + a6, "exit": code}), file=sys.stderr, flush=True)
+    print(MARK + json.dumps({"dropped": d4 + d6, "accepted": a4 + a6, "exit": code, "source": source_address(allows)}),
+          file=sys.stderr, flush=True)
     return code if code >= 0 else 128 - code
+
+
+def source_address(allows):
+    """The address of this container that packets to the first allowed target leave from. Nothing is sent: a UDP
+    socket is only connected. The evidence record names it, so a reader can match it with the target's own logs."""
+    for entry in allows:
+        target = entry[0][0]
+        family = socket.AF_INET6 if target.version == 6 else socket.AF_INET
+        try:
+            with socket.socket(family, socket.SOCK_DGRAM) as s:
+                s.connect((str(target), 9))
+                return str(s.getsockname()[0])
+        except OSError:
+            continue
+    return "unknown"
 
 
 if __name__ == "__main__":

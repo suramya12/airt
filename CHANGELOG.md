@@ -13,19 +13,35 @@ AIRT now tests infrastructure as well as web applications. A manifest without a 
 - **Recon as typed operations.** `discover_hosts`, `resolve_dns`, `scan_ports`, `identify_service`, `audit_tls`,
   `probe_web`, `discover_content`, `match_known_vulns`, `check_cloud_exposure` and `check_default_credentials`, plus
   `inventory`. The model gets no scanner and no shell for this. See `docs/RECON.md`.
-- **A firewall for everything that is not HTTP.** dig, nmap and sslscan run in a gated container that allows only
-  the approved addresses and ports and counts what it drops. Network tools never run on the host.
+- **A firewall for every packet to a target.** dig, nmap, sslscan and the HTTP requests of `probe_web`,
+  `discover_content` and `check_default_credentials` run in a gated container that allows only the approved
+  addresses and ports and counts what it drops. Network tools never run on the host, and AIRT's own process
+  sends nothing to a target. The lookups at crt.sh and the cloud providers may reach only those services.
 - **Powers in the popup.** The approval popup names the network scope and each recon power on its own line with a
-  tick box. An unticked power is refused.
+  tick box: passive discovery, DNS, port scanning, TLS audits, web probing, content discovery, default sign-ins
+  and cloud checks. An unticked power is refused. A manifest that used `audit_tls` or `probe_web` now asks for
+  `tls_audit` and `web_probe` under `network.recon`.
+- **Raw output for every recon record.** Each evidence record names the tool output, or the requests and the
+  heads of the answers, by hash.
 - **Infrastructure in the coverage matrix.** Each host and open port is a surface with cells for 13 new classes
   (weak TLS, exposed data and management services, default sign-ins, known vulnerable versions, DNS faults,
   dangling names, forgotten hosts, exposed files, origin exposure, cloud storage, unnecessary services,
   hardening), each with a playbook and a depth floor. Nothing on a host can be closed before its recon is
   complete. See `docs/INFRASTRUCTURE.md`.
-- **Proof for infrastructure findings.** `validate_finding` runs the recon operation again and checks the claimed
-  fact against a control. Raw tool output is stored under its hash. `capture_evidence_screenshot` draws recon
+- **Proof for infrastructure findings.** `validate_finding` runs the recon operation again, then sends a control
+  of its own for each of the 13 classes: the same question where the answer must be "no" (a closed port, a
+  made-up name, file or storage name, a random password, a fresh version read). A target that says yes to the
+  control, or a control that cannot be run, leaves the finding unvalidated, and an unvalidated finding stays out
+  of the report body. Raw tool output is stored under its hash. `capture_evidence_screenshot` draws recon
   evidence as a figure (the operation, the tool command, the facts), and the finish gates, hints and escalation
   class such a finding by its cell, not by the application meaning of its CWE.
+- **The recon gate covers every attack operation.** In a run that asks for port scanning, `send_request` (with or
+  without a test class), the scanners, `run_shell`, the browser's state-changing steps, replays and retests wait
+  until the host is mapped (`recon_incomplete`). The exemptions are written down and tested. In a run that does
+  not ask for port scanning, no cell on a host counts as tested (`recon_not_requested`) and the report says that
+  infrastructure was not tested.
+- **The inventory** lists each web application as an asset with its application cells, and each address with
+  the evidence ids that looked at it.
 - **The report** gained an attack-surface section: the inventory, what was not scanned and why, what was found
   and never approved, both layers in one findings table, and every open cell with its reason.
 - **A guard for Claude Code and Codex.** While a run is open, the client may use AIRT's tools and a short list

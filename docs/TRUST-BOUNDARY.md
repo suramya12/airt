@@ -157,11 +157,15 @@ What holds, by construction:
   starts. If the firewall cannot be set, the tool does not start.
 - Dropped packets are counted and logged as `scope.blocked`.
 - Network tools never run on the host. Without Docker the operation answers `isolation_unavailable`.
+- The HTTP requests of `probe_web`, `discover_content` and `check_default_credentials` are sent by a client inside
+  the gated container (`runner/httpprobe.py`), so the same firewall holds them. AIRT's own process has no client
+  for a target (`tests/test_recon_ops.py`).
 
 What it does not stop:
 - Traffic to an approved address and port is allowed whatever it carries. The scope is the limit, not the content.
-- `probe_web`, `discover_content` and `check_default_credentials` use AIRT's own HTTP client on the host. They are
-  held by the scope check in the operation, not by this firewall.
+- `discover_hosts` and `check_cloud_exposure` ask third-party services from AIRT's own process, not from the
+  gated container. They are held by a list fixed in the code (crt.sh, Amazon S3, Azure Blob, Google Cloud
+  Storage; https only, redirects not followed), and they never send to a target.
 - A person with access to the Docker daemon can change any container.
 
 Proven on Docker Desktop (Windows): with one address allowed, connections to other addresses fail, the drop

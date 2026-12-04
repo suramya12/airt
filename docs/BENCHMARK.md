@@ -84,8 +84,9 @@ Not run yet.
 The way to run one is built and checked up to the point where the model starts (`python lab/bench.py --model-up`,
 see Reproduce). How it works:
 
-- **Where AIRT runs.** In a container inside the lab network, as in the scripted run: three recon operations
-  connect straight from AIRT to the target, and Docker Desktop does not route from the desktop into the lab.
+- **Where AIRT runs.** In a container inside the lab network, as in the scripted run: the lab network is
+  internal, and Docker Desktop does not route from the desktop into it. Every packet to a lab target leaves from
+  a gated container that AIRT starts on that network.
 - **Where the model runs.** In Claude Code on the analyst's desktop, in a folder that `--model-up` writes. The
   folder reaches AIRT with `docker exec`: the MCP server, the guard hook and the launchers.
 - **Approval.** AIRT's own popup, opened by the container on the analyst's desktop through the display socket

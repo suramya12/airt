@@ -112,10 +112,12 @@ def collect(store: Store, run_id: str, scope, run, entries: list[dict]) -> dict:
             elif h["state"] == IN_SCOPE:
                 not_scanned.append({"asset": label, "why": "no address is known for it (resolve_dns has not run or "
                                                            "the name does not resolve)"})
-        for a in h["addresses"]:
+        for a in h["addresses"]:              # an address row names the evidence of the address, then of its host
+            mine = {"source": a.get("source") or found["source"],
+                    "evidence": list(dict.fromkeys([*(a.get("evidence") or []), *found["evidence"]]))[:3]}
             rows.append({"host": h["host"], "address": a["address"], "state": h["state"], "scanned": a["scanned"],
                          "profile": a.get("scan_profile"), "third_party": a.get("third_party"),
-                         "ports": [_port_text(p) for p in a["ports"]], **found})
+                         "ports": [_port_text(p) for p in a["ports"]], **mine})
             if a["scanned"]:
                 continue
             asset = f"{label} ({a['address']})" if h["host"] else a["address"]
@@ -155,18 +157,22 @@ def collect(store: Store, run_id: str, scope, run, entries: list[dict]) -> dict:
     untested = [{"asset": c["path_template"], "vuln_class": c["vuln_class"], "status": c["status"],
                  "why": c["note"] or "no reason recorded"} for c in cells if c["status"] in CLOSED_UNTESTED]
     scanned = [r for r in rows if r["scanned"]]
+    mapped = assets.recon_expected(scope)
     return {
-        "in_scope": True,
+        "in_scope": True, "recon_requested": mapped,
         "network_scope": {"hosts": desc["hosts"], "addresses": desc["addresses"], "address_count": desc["address_count"],
                           "ports": desc["ports"], "excluded": desc["excluded"], "port_scan": desc["port_scan"]},
         "powers": {"requested": requested, "granted": granted, "not_granted": not_granted},
         "counts": {**inv["counts"], "assets": len(rows), "addresses_scanned": len({r["address"] for r in scanned}),
                    "not_scanned": len(not_scanned)},
         "assets": rows[:MAX_ROWS], "assets_total": len(rows),
+        "web_applications": inv["web_applications"][:MAX_ROWS],
         "not_scanned": not_scanned[:MAX_ROWS], "not_scanned_total": len(not_scanned),
         "unapproved": unapproved[:MAX_ROWS], "unapproved_total": len(unapproved),
         "recon_complete": bool(inv["recon_complete"]) and not summary["open"], "recon_open": summary["open"],
-        "cells": {"total": len(cells), "closed": sum(1 for c in cells if c["status"] != "open"),
+        # without recon nothing on a host counts as tested: only a proved finding closes a cell
+        "cells": {"total": len(cells), "closed": sum(1 for c in cells if c["status"] != "open"
+                                                      and (mapped or c["status"] == "vulnerable")),
                   "open": len(open_cells), "by_class": by_class},
         "open_cells": open_cells[:MAX_ROWS], "closed_untested": untested[:MAX_ROWS],
         "closed_untested_total": len(untested),
@@ -192,7 +198,14 @@ def summary_text(s: dict) -> str:
             f"{cells['total']} ({cells['closed']} closed, {cells['open']} open).")
 
 
+NOT_TESTED = ("Infrastructure was NOT tested. The manifest does not ask for port scanning, so no host was mapped: "
+              "open ports, services, TLS and versions are unknown, and no infrastructure cell counts as tested. "
+              "What is listed below is what other operations happened to see.")
+
+
 def recon_text(s: dict) -> str:
+    if not s.get("recon_requested", True):
+        return NOT_TESTED
     if s["recon_complete"]:
         return "Recon is complete for every in-scope asset: ports scanned, services identified, TLS ports audited."
     return ("Recon is NOT complete: in-scope hosts or ranges still miss a port scan, a service identification or a "
@@ -230,6 +243,19 @@ def finding_rows(details: list[dict], entries: list[dict]) -> list[tuple]:
 
 
 ASSET_HEAD = ("Host", "Address", "Scope state", "Port scanned", "Open ports and services", "Found by")
+APP_HEAD = ("Web application", "State", "Runs on", "Found by", "Application cells")
+
+
+def app_rows(s: dict) -> list[tuple]:
+    def cells(a):
+        c = a["cells"]
+        if a["state"] != IN_SCOPE:
+            return "not tested: it needs a scope amendment"
+        return f"{c['total']} ({c['closed']} closed, {c['open']} open) on {a['surfaces']} page(s)"
+    return [(a["origin"], "in scope" if a["state"] == IN_SCOPE else "found, needs approval",
+             ", ".join(a["services"]) or "-",
+             a["source"] + (f" ({', '.join(a['evidence'][:3])})" if a["evidence"] else ""), cells(a))
+            for a in s.get("web_applications") or []]
 FINDING_HEAD = ("ID", "Title", "Layer", "Asset or URL", "Severity", "CVSS", "Status")
 CELL_HEAD = ("Class", "open", "tested clean", "vulnerable", "not applicable", "blocked")
 STATUSES = ("open", "tested_clean", "vulnerable", "not_applicable", "blocked")
@@ -259,6 +285,7 @@ def render_md(s: dict, details: list[dict], entries: list[dict]) -> list[str]:
         return out + [s["note"], ""]
     out += [summary_text(s), "", recon_text(s), ""] + [f"- {k}: {_cell(v)}" for k, v in scope_lines(s)]
     out += ["", "### Asset inventory", ""] + (_table(ASSET_HEAD, asset_rows(s)) if s["assets"] else ["No assets recorded."])
+    out += ["", "### Web applications", ""] + (_table(APP_HEAD, app_rows(s)) if app_rows(s) else ["None recorded."])
     out += ["", "### Not scanned", ""]
     out += ([f"- {_cell(x['asset'])}: {_cell(x['why'])}" for x in s["not_scanned"]]
             or ["- Every asset in the inventory was port scanned."])
@@ -306,6 +333,8 @@ def render_html(s: dict, details: list[dict], entries: list[dict]) -> str:
          _html_table(("Network scope", "Value"), scope_lines(s)),
          "<h3>Asset inventory</h3>",
          _html_table(ASSET_HEAD, asset_rows(s)) if s["assets"] else "<p>No assets recorded.</p>",
+         "<h3>Web applications</h3>",
+         _html_table(APP_HEAD, app_rows(s)) if app_rows(s) else "<p>None recorded.</p>",
          "<h3>Not scanned</h3>",
          _html_list(f"{x['asset']}: {x['why']}" for x in s["not_scanned"]) if s["not_scanned"]
          else "<p>Every asset in the inventory was port scanned.</p>",
@@ -345,6 +374,8 @@ def render_docx(doc, table, s: dict, details: list[dict], entries: list[dict]) -
     table(doc, ("Network scope", "Value"), scope_lines(s))
     doc.add_heading("Asset inventory", 2)
     table(doc, ASSET_HEAD, asset_rows(s) or [("No assets recorded", "", "", "", "", "")])
+    doc.add_heading("Web applications", 2)
+    table(doc, APP_HEAD, app_rows(s) or [("None recorded", "", "", "", "")])
     doc.add_heading("Not scanned", 2)
     table(doc, ("Asset", "Why"), [(x["asset"], x["why"]) for x in s["not_scanned"]]
           or [("None", "Every asset in the inventory was port scanned")])

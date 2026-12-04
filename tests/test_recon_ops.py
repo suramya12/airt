@@ -1,9 +1,12 @@
 """The recon operations (airt/recon.py). For each: a scope refusal, the parse of recorded tool output, and what
-lands in the inventory and the evidence record. The gated container and AIRT's own HTTP client are stand-ins here;
-the lab tests run the real tools."""
+lands in the inventory and the evidence record. The gated container and the HTTP client that runs in it are
+stand-ins here; the lab tests run the real tools."""
 import base64
 import hashlib
+import importlib.util
 import json
+import re
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import pytest
@@ -15,6 +18,10 @@ from airt.scope import load_manifest
 from . import netlab
 
 HOST, ADDRESS = netlab.HOST, netlab.ADDRESS
+_spec = importlib.util.spec_from_file_location("httpprobe", Path(__file__).resolve().parent.parent / "runner"
+                                               / "httpprobe.py")
+httpprobe = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(httpprobe)
 
 
 def refused(fn):
@@ -30,17 +37,61 @@ def page(scheme="http", status=200, body="", server="", headers=None, www="", lo
             "www_authenticate": www, "headers": dict(headers or {}), "_body": body}
 
 
+class Answer:
+    """A page of the stand-in site in the shape the client's transcript reads."""
+    version, reason = 11, ""
+
+    def __init__(self, page):
+        self.status, self.page = page.get("status"), page
+
+    def getheaders(self):
+        return [(k, str(v)) for k, v in (self.page.get("headers") or {}).items()]
+
+
 class Web:
-    """Stands in for AIRT's HTTP client (recon.PROBE): `answer(address, port, host, scheme, path, headers)`."""
+    """Stands in for the target behind the gated container: `answer(address, port, host, scheme, path, headers)`.
+    The HTTP client's own batch logic (runner/httpprobe.py: order, stop rules, output lines) is the real one; only
+    the sending is replaced. A request to an address or port the firewall plan does not allow fails the test."""
 
     def __init__(self, monkeypatch, answer):
-        self.answer, self.calls = answer, []
-        monkeypatch.setattr(recon, "PROBE", self)
+        self.answer, self.calls, self.batches = answer, [], []
+        inner = recon.gated
 
-    def __call__(self, address, port, host, scheme, path="/", headers=None, timeout=10):
-        self.calls.append({"address": address, "port": port, "host": host, "scheme": scheme, "path": path,
-                           "headers": dict(headers or {})})
-        return self.answer(address, port, host, scheme, path, dict(headers or {}))
+        def gated(ctx, tool, args, egress, timeout):
+            if tool != "httpprobe":
+                return inner(ctx, tool, args, egress, timeout)
+            jobs_file = ctx.store.data_root / "workspace" / ctx.run_id / Path(args[-1]).name
+            jobs = json.loads(jobs_file.read_text(encoding="utf-8"))
+            allowed = {(a, port) for a, proto, lo, hi in egress.rules for port in range(lo, hi + 1) if proto == "tcp"}
+            lines = []
+
+            def send(job):
+                assert (job["address"], job["port"]) in allowed, f"the firewall would drop {job}"
+                headers = dict(job.get("headers") or {})
+                self.calls.append({"address": job["address"], "port": job["port"], "host": job["host"],
+                                   "scheme": job["scheme"], "path": job["path"], "headers": headers})
+                r = self.answer(job["address"], job["port"], job["host"], job["scheme"], job["path"], headers)
+                if r is None:
+                    return None
+                body = r.get("_body") or ""
+                found = [(m.group(0)[:40] if (m := re.search(pattern, body)) else None)
+                         for pattern in job.get("find") or []]
+                return {**{k: v for k, v in r.items() if k != "_body"}, "found": found,
+                        "contained": [needle in body for needle in job.get("contains") or []],
+                        "transcript": httpprobe.transcript(job, httpprobe.request_headers(job), Answer(r),
+                                                           body.encode())}
+            httpprobe.run(jobs, send=send, write=lines.append)
+            self.batches.append(len(jobs))
+            result = {"stdout": "\n".join(lines), "stderr": "", "exit_code": 0, "timed_out": False,
+                      "allowed": egress.summary(), "rate": egress.rate,
+                      "firewall": {"dropped": 0, "accepted": 10 * len(lines), "exit": 0},
+                      "container": {"image": "airt-runner:test", "network": "bridge (gated)"}}
+            facts = {"name": tool, "version": "Python 3.12 (stand-in)", "command": ["python", *args], "exit_code": 0,
+                     "timed_out": False, "allowed": result["allowed"], "rate": egress.rate,
+                     "firewall": result["firewall"], "source_address": "192.0.2.77",
+                     "container": result["container"], "ts_utc": "2026-12-04T00:00:00Z"}
+            return result, facts
+        monkeypatch.setattr(recon, "gated", gated)
 
 
 def no_web(monkeypatch):
@@ -420,7 +471,8 @@ def test_default_credentials_stop_at_the_first_success_and_prove_it_with_a_contr
     assert out["control"] == {"status": 401, "refused": True} and out["stopped"] is None
     assert len(web.calls) == 1 + 2 + 1                               # the question, two attempts, the control
     text = json.dumps(netlab.record(out["evidence_id"]))
-    assert basic(*pairs[1]) not in text and "Authorization" not in text and '"password"' not in text
+    assert all(basic(*pair) not in text for pair in pairs) and '"password"' not in text
+    assert "Authorization: Basic" not in text and "Authorization: " in text      # named, the value withheld
     inv = ops.call("inventory", {"run_id": run_id})
     port = next(p for h in inv["hosts"] for a in h["addresses"] for p in a["ports"] if p["port"] == ws.port)
     assert port["default_login"] is True
@@ -470,3 +522,128 @@ def test_discover_content_on_a_virtual_host_goes_to_the_named_address(workspace,
         e = refused(lambda: ops.call("discover_content", {"run_id": run_id, "url": ws.target + "/", "address": bad}))
         assert e.code in ("out_of_scope", "bad_input"), (bad, e.code)
     assert web.calls == []
+
+
+# ----------------------------------------------------------------------------- HTTP only from the gated container
+def test_airts_own_process_has_no_http_client_for_targets():
+    source = (Path(recon.__file__)).read_text(encoding="utf-8")
+    for needle in ("http.client", "create_connection", "wrap_socket", "import ssl", "PROBE("):
+        assert needle not in source, needle
+    assert not hasattr(recon, "http_probe") and not hasattr(recon, "PROBE")
+    assert recon.catalog_tool("httpprobe")["args"] == ["/opt/airt/httpprobe.py"]
+    dockerfile = (Path(__file__).resolve().parent.parent / "runner" / "Dockerfile").read_text(encoding="utf-8")
+    assert "httpprobe.py /opt/airt/" in dockerfile
+
+
+@pytest.mark.parametrize("operation", ["probe_web", "discover_content", "check_default_credentials"])
+def test_every_http_request_of_recon_goes_through_the_gate_and_is_kept_raw(workspace, monkeypatch, operation):
+    ws, run_id, g = scanned(workspace, monkeypatch)
+    site = {"probe_web": web_answers, "discover_content": content_site(),
+            "check_default_credentials": login_site()}[operation]
+    web = Web(monkeypatch, site)
+    args = {"probe_web": {"target": HOST, "ports": "80"},
+            "discover_content": {"url": ws.target + "/"},
+            "check_default_credentials": {"url": ws.target + "/console/"}}[operation]
+    out = ops.call(operation, {"run_id": run_id, **args})
+    rec = netlab.record(out["evidence_id"])
+    assert rec["tool"]["name"] == "httpprobe" and rec["tool"]["container"]["network"] == "bridge (gated)"
+    assert rec["tool"]["firewall"]["dropped"] == 0 and rec["tool"]["firewall"]["accepted"] > 0
+    there = {c["address"] for c in web.calls}
+    assert len(there) == 1 and all(there & set(line.split()) or any(a in line for a in there)
+                                   for line in rec["tool"]["allowed"]) and rec["tool"]["allowed"]
+    assert len(rec["raw"]["sha256"]) == 64 and rec["raw"]["id"]                      # the request and response heads
+    raw = ops.call("get_evidence", {"evidence_id": rec["raw"]["id"]})
+    text = json.dumps(raw)
+    assert "GET /" in text and "request 1 of" in text and "Basic " not in text       # no credential in the record
+    assert list((ws.data / "workspace" / run_id).glob(".airt-probe-*")) == []       # the job file is removed
+
+
+def test_a_client_that_sends_nothing_is_an_error_not_a_clean_result(workspace, monkeypatch):
+    ws, run_id, g = scanned(workspace, monkeypatch)
+    inner = recon.gated
+
+    def silent(ctx, tool, args, egress, timeout):
+        result, facts = inner(ctx, "nmap", ["-p", "80"], egress, timeout)
+        return {**result, "stdout": "not a result line", "exit_code": 1, "stderr": "python: cannot open file"}, facts
+    monkeypatch.setattr(recon, "gated", silent)
+    err = refused(lambda: ops.call("probe_web", {"run_id": run_id, "target": HOST, "ports": "80"}))
+    assert err.code == "tool_unavailable" and "sent nothing" in str(err)
+
+
+# ----------------------------------------------------------------------------- third-party lookups: a fixed list
+@pytest.mark.parametrize("url", [
+    "http://crt.sh/?q=example.test", "https://crt.sh.evil.test/", "https://evil.test/crt.sh", "https://crt.sh:8443/",
+    "https://user@crt.sh/", "https://storage.googleapis.com@evil.test/", "https://x.s3.amazonaws.com.evil.test/",
+    "https://s3.amazonaws.com/", "https://169.254.169.254/latest/", "https://app.example.test/", "file:///etc/hosts",
+    "https://[::1]/", "https://x_y.blob.core.windows.net/", "", None])
+def test_a_lookup_goes_only_to_the_fixed_services(url):
+    assert not recon.lookup_allowed(url)
+    assert refused(lambda: recon.fetch(url)).code == "out_of_scope"                 # refused before anything is sent
+
+
+def test_every_lookup_url_in_the_catalog_is_on_the_fixed_list_and_a_redirect_is_not_followed():
+    from airt import assets
+    cat = assets.recon_catalog()
+    urls = [s["url"].format(domain="example.test") for s in cat["passive_sources"].values()]
+    urls += [s["url"].format(name="example-backup") for s in cat["cloud"]["providers"].values()]
+    assert len(urls) == 4 and all(recon.lookup_allowed(u) for u in urls)
+    assert recon._NoRedirect().redirect_request(None, None, 302, "Found", {}, "https://evil.test/") is None
+
+
+@pytest.mark.parametrize("operation,section", [("discover_hosts", "passive_sources"), ("check_cloud_exposure", "cloud")])
+def test_an_edited_catalog_cannot_point_a_lookup_somewhere_else(workspace, monkeypatch, operation, section):
+    import copy
+    from airt import assets
+    ws, run_id, _ = netlab.start(workspace, monkeypatch)
+    cat = copy.deepcopy(assets.recon_catalog())
+    if section == "cloud":
+        cat["cloud"]["providers"]["aws_s3"]["url"] = "https://{name}.storage.evil.test/"
+    else:
+        cat["passive_sources"] = {"other": {"url": "https://lookup.evil.test/?q={domain}", "what": "another place"}}
+    monkeypatch.setattr(assets, "recon_catalog", lambda: cat)
+    sent = []
+    monkeypatch.setattr(recon, "FETCH", lambda url, *a: (sent.append(url), (404, ""))[1])
+    args = {"domain": "example.test"} if operation == "discover_hosts" else {"host": "example.test"}
+    e = refused(lambda: ops.call(operation, {"run_id": run_id, **args}))
+    assert e.code == "out_of_scope" and "not one of AIRT's lookup services" in str(e) and sent == []
+    assert [b["kind"] for b in netlab.events(run_id, "scope.blocked")][-1] == "lookup"
+
+
+# ----------------------------------------------------------------------------- every record keeps what it read
+def test_every_recon_evidence_record_names_its_raw_output_by_hash(workspace, monkeypatch):
+    from airt.store import Store
+    ws, run_id, g = scanned(workspace, monkeypatch)
+    monkeypatch.setattr(recon, "FETCH", lambda url, *a: (200, netlab.fixture("crtsh.json")) if
+                        urlsplit(url).hostname == "crt.sh" else cloud_answers([])(url))
+    ops.call("discover_hosts", {"run_id": run_id, "domain": "example.test"})
+    ops.call("resolve_dns", {"run_id": run_id, "name": "example.test"})
+    ops.call("identify_service", {"run_id": run_id, "target": HOST})
+    ops.call("audit_tls", {"run_id": run_id, "target": HOST})
+    Web(monkeypatch, web_answers)
+    ops.call("probe_web", {"run_id": run_id, "target": HOST, "ports": "80"})
+    Web(monkeypatch, content_site())
+    ops.call("discover_content", {"run_id": run_id, "url": ws.target + "/"})
+    ops.call("match_known_vulns", {"run_id": run_id})
+    ops.call("check_cloud_exposure", {"run_id": run_id, "host": "example.test"})
+    Web(monkeypatch, login_site())
+    ops.call("check_default_credentials", {"run_id": run_id, "url": ws.target + "/console/"})
+    store = Store()
+    try:
+        rows = [dict(r) for r in store.conn.execute("SELECT id, adapter FROM evidence WHERE run_id=?", (run_id,))]
+    finally:
+        store.close()
+    operations = {"discover_hosts", "resolve_dns", "scan_ports", "identify_service", "audit_tls", "probe_web",
+                  "discover_content", "match_known_vulns", "check_cloud_exposure", "check_default_credentials"}
+    records = [r for r in rows if r["adapter"] in operations]
+    assert {r["adapter"] for r in records} == operations                             # all ten ran
+    raw_ids = {r["id"] for r in rows if r["adapter"].endswith(".raw")}
+    for r in records:
+        rec = netlab.record(r["id"])
+        assert len(rec["raw"]["sha256"]) == 64 and rec["raw"]["bytes"] > 0, r["adapter"]
+        assert rec["raw"]["id"] in raw_ids, r["adapter"]
+        ops.call("get_evidence", {"evidence_id": rec["raw"]["id"]})                  # the file is there and intact
+    with recon.Ctx(run_id) as ctx:
+        assert refused(lambda: ctx.save("probe_web", {"operation": "probe_web"}, None, [])).code == "internal_error"
+        for silent in ("", "  \n"):                              # a tool that printed nothing still leaves a raw record
+            kept = ctx.save("probe_web", {"operation": "probe_web"}, silent, [])
+            assert netlab.record(kept if isinstance(kept, str) else kept["id"])["raw"]["bytes"] > 0

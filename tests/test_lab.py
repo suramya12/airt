@@ -228,8 +228,20 @@ bench = load("bench")
 PLANTED_WORDS = re.compile(r"(?i)INFRA-|APP-|ground.truth|redis|zone transfer|staging|backup\.sql|default sign")
 
 
-def test_the_model_folder_reaches_airt_in_the_container_and_names_no_planted_issue(tmp_path):
-    folder = bench.write_kit(tmp_path / "kit", "abc1234")
+@pytest.fixture
+def outside():
+    """A folder outside the repository. pytest's own temp folder is inside it here (--basetemp in pyproject.toml),
+    and the model folder is refused there on purpose."""
+    import shutil
+    import tempfile
+    folder = Path(tempfile.mkdtemp(prefix="airt-test-"))
+    assert KIT.resolve() not in folder.resolve().parents
+    yield folder
+    shutil.rmtree(folder, ignore_errors=True)
+
+
+def test_the_model_folder_reaches_airt_in_the_container_and_names_no_planted_issue(outside):
+    folder = bench.write_kit(outside / "kit", "abc1234")
     mcp = json.loads((folder / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]["airt"]
     assert [mcp["command"], *mcp["args"]] == ["docker", "exec", "-i", "airt-lab-model", "python", "-m", "airt", "mcp"]
     settings = json.loads((folder / ".claude" / "settings.json").read_text(encoding="utf-8"))
@@ -247,11 +259,14 @@ def test_the_model_folder_reaches_airt_in_the_container_and_names_no_planted_iss
     assert json.loads((folder / ".airt-model-kit").read_text(encoding="utf-8"))["commit"] == "def5678"
 
 
-def test_the_model_folder_is_refused_inside_the_repository_and_over_someone_elses_files(tmp_path):
+def test_the_model_folder_is_refused_inside_the_repository_and_over_someone_elses_files(tmp_path, outside):
     with pytest.raises(SystemExit) as e:
         bench.write_kit(LAB / "model-kit", "abc1234")
     assert "inside the AIRT repository" in str(e.value) and not (LAB / "model-kit").exists()
-    other = tmp_path / "other"
+    with pytest.raises(SystemExit) as e:                    # pytest's temp folder here: inside the repository too
+        bench.write_kit(KIT / ".pytest_tmp" / "model-kit", "abc1234")
+    assert "inside the AIRT repository" in str(e.value)
+    other = outside / "other"
     other.mkdir()
     (other / "notes.txt").write_text("mine", encoding="utf-8")
     with pytest.raises(SystemExit) as e:

@@ -34,7 +34,7 @@ VARIANT_CAP = 25
 MAX_CELLS = 200
 REFUSALS = ("out_of_scope", "budget", "method_blocked", "header_blocked", "run_not_active", "out_of_window",
             "active_not_authorized", "secret_in_request", "blocked", "refused", "model_requests_disabled",
-            "target_unavailable")
+            "target_unavailable", "recon_not_requested")
 GATE_MAX_BLOCKS = 3
 ACTIVE_WITHIN = timedelta(hours=12)
 SKIP_HINTS = ("submit", "button", "image", "reset")
@@ -1156,11 +1156,13 @@ def record_coverage(run_id, cells):
                 from . import assets
                 where = assets.surface_target(s["path_template"]) or {}
                 try:
+                    assets.require_recon_requested(_run_scope(store, run_id)[1],
+                                                   f"closing {cls} on {s['path_template']} as {status}")
                     assets.require_recon_complete(store, run_id, _run_scope(store, run_id)[1],
                                                   where.get("host") or where.get("address") or "",
                                                   f"closing {cls} on {s['path_template']}")
                 except OpError as e:
-                    raise OpError(f"cells[{i}]: {e}", "recon_incomplete")
+                    raise OpError(f"cells[{i}]: {e}", e.code)
             if status == "tested_clean" and class_families(cls):
                 d = depth_state(store, run_id, sid, param, cls, list(dict.fromkeys(ids + json.loads(cell["evidence_ids"] or "[]"))))
                 if not d["met"]:

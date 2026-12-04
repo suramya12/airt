@@ -120,6 +120,8 @@ def call(name: str, args: dict | None = None) -> dict:
         if not run_id:
             raise OpError(f"{name} is an active operation and needs --run-id", "bad_input")
         _require_active_authorization(run_id)
+        from . import assets
+        assets.recon_gate(name, args)                 # full-scope runs: map a host before attacking it
     return o.fn(**args)
 
 

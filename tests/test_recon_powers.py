@@ -24,7 +24,7 @@ def test_popup_names_the_network_scope_and_each_power_separately(workspace, monk
     assert "NETWORK SCOPE" in text and "*.corp.example.test" in text and "203.0.113.0/28" in text
     assert "16 addresses" in text and "NEVER touched" in text
     assert "payroll.corp.example.test" in text and "203.0.113.5" in text                # the exclusions are named
-    assert "6 RECON POWERS" in text and "30" in text and "5000" in text                # the noise limit, in numbers
+    assert "8 RECON POWERS" in text and "30" in text and "5000" in text                # the noise limit, in numbers
     assert [o["id"] for o in proposal["options"]] == netlab.ALL_POWERS      # one tick box each
     labels = {o["id"]: o["label"] for o in proposal["options"]}
     assert "top100" in labels["port_scan"] and "20 packets per second" in labels["port_scan"]
@@ -225,3 +225,28 @@ def test_without_the_sealed_container_an_unknown_name_stays_unresolved(workspace
         assert code(lambda: netgate.targets(store, run_id, scope, "scan", "lab.corp.example.test")) == "unresolved"
     finally:
         store.close()
+
+
+@pytest.mark.parametrize("power,operation,args", [
+    ("tls_audit", "audit_tls", {"target": netlab.HOST}),
+    ("web_probe", "probe_web", {"target": netlab.HOST, "ports": "80"})])
+def test_tls_audits_and_web_probes_are_powers_the_popup_names(workspace, monkeypatch, power, operation, args):
+    ws, run_id, popup = netlab.start(workspace, monkeypatch, untick=(power,))
+    g = netlab.gate(monkeypatch)
+    labels = {o["id"]: o["label"] for o in popup.seen[0]["options"]}
+    assert "TLS handshakes" in labels["tls_audit"] and "sslscan" in labels["tls_audit"]
+    assert "GET request" in labels["web_probe"] and "gated container" in labels["web_probe"]
+    with pytest.raises(OpError) as e:
+        ops.call(operation, {"run_id": run_id, **args})
+    assert e.value.code == "power_not_granted" and f"did not grant {power}" in str(e.value) and g.calls == []
+    blocked = [b for b in netlab.events(run_id, "scope.blocked") if b.get("code") == "power_not_granted"]
+    assert [b["power"] for b in blocked] == [power]
+
+
+@pytest.mark.parametrize("power,protocol", [("tls_audit", "tls"), ("web_probe", "http")])
+def test_a_manifest_cannot_ask_for_a_power_whose_protocol_it_leaves_out(power, protocol):
+    from airt.netscope import NetScope
+    protocols = [p for p in ("http", "tls", "dns", "tcp") if p != protocol]
+    with pytest.raises(OpError) as e:
+        NetScope({"hosts": ["example.test"], "protocols": protocols, "recon": {power: True}}, [])
+    assert e.value.code == "bad_manifest" and f"recon.{power} needs {protocol}" in str(e.value)

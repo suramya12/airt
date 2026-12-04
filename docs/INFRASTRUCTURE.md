@@ -38,24 +38,42 @@ the last three rows are in `airt/catalog/recon.yaml`.
    - `vulnerable` needs a finding of this run and its evidence.
    - `not_applicable` and `blocked` need a reason. The report lists them as closed and untested.
 4. A cell on a host whose recon is not complete cannot be closed (`recon_incomplete`).
+5. In a run whose manifest does not ask for port scanning, no host is mapped, so a cell on a host or a service
+   cannot be closed as `tested_clean` or `not_applicable` (`recon_not_requested`). Close it as `blocked` with
+   that code. The report then says that infrastructure was not tested and counts no such cell as closed.
 
 ## Proving a finding
 
 `propose_finding` with the recon evidence, then `validate_finding` with that evidence id and `expect_regex`. AIRT
-runs the operation again, narrowed to the asset, and writes one line per fact. The finding is validated only when
-the expression matches a fact line of the second run and does not match the control.
+does two things, and both leave an evidence record of their own:
 
-| Evidence of | Fact lines look like | Control |
-|---|---|---|
-| `scan_ports`, `identify_service` | `port 203.0.113.10 6379/tcp open redis Redis key-value store 7.2.4` | A closed port on the same address |
-| `audit_tls` | `tls 203.0.113.10:443 protocol TLS 1.0 enabled`, `tls issue weak_key 203.0.113.10:443 RSA key of 1024 bits` | The bare result line |
-| `resolve_dns` | `dns record status.example.com CNAME old.github.io`, `dns issue zone_transfer ...` | The bare result line |
-| `probe_web` | `web issue hsts_missing https://203.0.113.10:443 ...`, `web vhost staging.example.com status 200 at 203.0.113.10:80 differs from the default site` | The bare result line |
-| `discover_content` | `content hit /.git/HEAD exposed_files status 200 signature ref: refs/` | The answer to a random path |
-| `match_known_vulns` | `known_vuln CVE-2021-23017 nginx 1.18.0 at 203.0.113.10:443` | The bare result line |
-| `check_default_credentials` | `default_credentials accepted user admin at http://203.0.113.20:8080/ status 200` | A random password |
+1. **The re-check.** The operation runs again, narrowed to the asset, and writes one line per fact. The expression
+   must match a fact line of this second run.
+2. **The control.** A second request asks the same kind of question where the answer must be "no". The control
+   must hold (the target says no), and the expression must not match its fact lines.
 
-A vague expression fails on purpose: `port 203.0.113.10 \d+/tcp` matches the control too.
+A target that says "yes" to the made-up question says yes to everything, so the finding is not validated
+(`the control did not hold`). When no control can be run (no closed port in scope, a power not granted, the tool
+missing), the finding is not validated either. The result names the control's evidence id under
+`checks.control.evidence_ids`.
+
+| Class | Evidence of | Fact line the claim matches | Control: its own request |
+|---|---|---|---|
+| `exposed_data_service`, `unnecessary_service` | `scan_ports`, `identify_service` | `port 203.0.113.10 6379/tcp open redis Redis key-value store 7.2.4` | A scan of a port of the same address that no scan found open. It must not be open |
+| `tls_weakness` | `audit_tls` | `tls 203.0.113.10:443 protocol TLS 1.0 enabled` | A TLS audit of such a port. It must get no answer |
+| `known_vulnerable_version` | `match_known_vulns` | `known_vuln CVE-2021-23017 nginx 1.18.0 at 203.0.113.10:443` | A fresh service identification of that port. It must show the same version |
+| `dns_misconfiguration` | `resolve_dns` | `dns issue zone_transfer ...` | A transfer of a made-up zone under the same name, from the server that gave the real one. It must be refused |
+| `subdomain_takeover` | `resolve_dns` | `dns record status.example.com CNAME old.github.io` | The records of a made-up name under the same name. There must be none |
+| `forgotten_hosts`, `origin_exposure` | `probe_web` | `web vhost staging.example.com status 200 at 203.0.113.10:80 differs from the default site` | A made-up host name on the same service. It must get the default site |
+| `hardening` | `probe_web` | `web issue hsts_missing https://203.0.113.10:443 ...` | The header read again from the raw head of a second answer. It must be absent again |
+| `exposed_files`, `exposed_admin` | `discover_content` | `content hit /.git/HEAD exposed_files status 200 signature ref: refs/` | A made-up name next to the file, asked for in the same way. It must not show the signature |
+| `default_credentials` | `check_default_credentials` | `default_credentials accepted user admin at http://203.0.113.20:8080/ status 200` | A random password for the same user. It must be refused |
+| `cloud_storage_exposure` | `check_cloud_exposure` | `cloud public_listing aws_s3 example-backup ...` | A made-up storage name at the same provider. It must not be listable |
+
+A control passes the same door as the operation it checks: the scope check, the recon power, the noise limit and
+the request budget. A vague expression fails on purpose: `port 203.0.113.10 \d+/tcp` matches the control too.
+`tests/test_infra_controls.py` plants a false finding for each of the thirteen classes and checks that its
+control rejects it.
 
 A finding supported by recon evidence is an infrastructure finding. The report lists it beside the application
 findings, with the assets its evidence covers. Its class is the class of the cell closed as `vulnerable` with

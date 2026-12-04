@@ -28,6 +28,8 @@ network:
     passive_discovery: true
     dns: true
     port_scan: {profile: top100, rate: 50}
+    tls_audit: true
+    web_probe: true
     content_discovery: true
     default_credentials: false
     cloud_checks: false
@@ -81,6 +83,8 @@ any unticked. An operation whose power was not granted answers `power_not_grante
 | `passive_discovery` | `discover_hosts` | The domain name, to public certificate logs. Nothing to the target |
 | `dns` | `resolve_dns` | DNS queries and a zone-transfer attempt to in-scope name servers |
 | `port_scan` | `scan_ports`, `identify_service` | TCP connects at the granted profile and rate |
+| `tls_audit` | `audit_tls` | About 150 TLS handshakes per address |
+| `web_probe` | `probe_web` | One GET for the front page over HTTPS and HTTP per open port, and one per virtual host name asked for |
 | `content_discovery` | `discover_content` | A fixed list of paths per web service |
 | `default_credentials` | `check_default_credentials` | At most five default sign-ins per HTTP Basic page |
 | `cloud_checks` | `check_cloud_exposure` | Anonymous listing requests to cloud providers, never to the target |

@@ -3,6 +3,14 @@
 
 # Network tools of the gated container (runner/Dockerfile installs them; `apt` is the Debian package and the
 # version it must match, a build fails when the base image ships another one).
+# AIRT's own programs in the runner image (runner/Dockerfile copies them in). They ship with the kit, so there is
+# no package to pin. httpprobe is the HTTP client of probe_web, discover_content and check_default_credentials.
+scripts:
+  httpprobe:
+    path: /usr/local/bin/python
+    args: [/opt/airt/httpprobe.py]
+    version_args: ["--version"]
+    source: "runner/httpprobe.py"
 tools:
   nmap:
     apt: {package: nmap, version: "7.9*"}

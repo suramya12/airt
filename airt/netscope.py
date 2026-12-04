@@ -36,7 +36,8 @@ LEGACY_PROTOCOLS = ("http", "tls")
 MAX_RANGE = 65536                                   # addresses one entry may hold (a /16)
 MAX_ENTRIES = 200
 PROFILES = ("top100", "top1000", "full")
-POWERS = ("passive_discovery", "dns", "port_scan", "content_discovery", "default_credentials", "cloud_checks")
+POWERS = ("passive_discovery", "dns", "port_scan", "tls_audit", "web_probe", "content_discovery",
+          "default_credentials", "cloud_checks")
 RATE_CAP = 1000                                     # packets per second a manifest may ask for
 DEFAULT_RATE = 50
 CATALOG = Path(__file__).resolve().parent / "catalog" / "third-party.yaml"
@@ -226,6 +227,10 @@ class NetScope:
             raise _bad("recon.port_scan needs tcp in protocols")
         if out["dns"] and "dns" not in self.protocols:
             raise _bad("recon.dns needs dns in protocols")
+        if out["tls_audit"] and "tls" not in self.protocols:
+            raise _bad("recon.tls_audit needs tls in protocols")
+        if out["web_probe"] and "http" not in self.protocols:
+            raise _bad("recon.web_probe needs http in protocols")
         return out
 
     def requested_powers(self) -> list[str]:

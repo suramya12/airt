@@ -214,5 +214,6 @@ def test_a_packet_to_an_out_of_scope_address_never_leaves(workspace, monkeypatch
         store.close()
     assert "LEAKED" not in res["stdout"] and res["stdout"].count("blocked") == 2
     assert res["firewall"]["dropped"] >= 2
+    assert netgate.parse_address(res["firewall"]["source"]) is not None      # the container names its own address
     assert lift["exit_code"] != 0                                    # the tool has no right to change the firewall
     assert any(b.get("code") == "firewall_drop" for b in netlab.events(run_id, "scope.blocked"))

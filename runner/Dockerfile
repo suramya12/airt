@@ -14,7 +14,7 @@ ARG PIP_PINS=""
 RUN groupadd --gid 1000 airt && useradd --uid 1000 --gid 1000 --no-create-home --shell /usr/sbin/nologin airt \
  && mkdir -p /opt/airt/tools /work && chown 1000:1000 /work
 COPY relay.py probe.py fetch_tools.py /opt/airt/
-COPY netgate.py /opt/airt/
+COPY netgate.py httpprobe.py /opt/airt/
 
 # Recon tools of the gated container (nmap, sslscan, dig) and what its firewall needs (iptables, iproute2).
 # RECON_PINS is a list of package=version-pattern. The build fails when an installed version is outside its pattern.

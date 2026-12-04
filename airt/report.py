@@ -45,7 +45,9 @@ SCHEMA_DOC = {
                         "services that evidence covers) or application.",
     "attack_surface": "in_scope false with a note when the manifest has no network block. Otherwise: network_scope, "
                       "powers {requested, granted, not_granted}, counts, assets[] (host, address, state, scanned, "
-                      "ports), not_scanned[] {asset, why}, unapproved[] (found, never approved, untested), "
+                      "ports, evidence), web_applications[] (origin, state, services, evidence, cells), "
+                      "recon_requested (false: the manifest asks for no port scan, infrastructure was not tested "
+                      "and only a proved finding closes a cell), not_scanned[] {asset, why}, unapproved[] (found, never approved, untested), "
                       "recon_complete, cells {total, closed, open, by_class}, open_cells[] {asset, vuln_class, why}, "
                       "closed_untested[] (not_applicable or blocked, with the recorded reason). Lists stop at 200 "
                       "entries; the *_total fields give the full count.",
@@ -280,7 +282,10 @@ def collect(store: Store, run_id: str, out_dir: Path | None = None) -> dict:
     cov = coverage_engine.status_data(store, run_id, 10)
     cov.update(coverage_engine.provenance_summary(store.conn, run_id))
     surface = report_surface.collect(store, run_id, scope, run, entries)
-    if surface["in_scope"] and (surface["cells"]["open"] or not surface["recon_complete"] or surface["not_scanned"]):
+    if surface["in_scope"] and not surface["recon_requested"]:
+        limits.append("Infrastructure was not tested: the manifest does not ask for port scanning, so no host was "
+                      "mapped. This report covers the web application only.")
+    elif surface["in_scope"] and (surface["cells"]["open"] or not surface["recon_complete"] or surface["not_scanned"]):
         limits.append("Infrastructure coverage is not complete: the attack surface section lists what was not "
                       "scanned and every open cell with its reason.")
     if surface["in_scope"] and surface["unapproved"]:

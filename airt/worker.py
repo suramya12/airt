@@ -52,6 +52,11 @@ def lock_holder_active(row) -> bool:
     return bool(row) and (time.time() - row["heartbeat"] < STALE_S or pid_alive(row["pid"]))
 
 
+# How long run_worker waits for a worker that dies at once, so the caller sees the crash in the answer. A worker
+# that dies later shows in `status` and `waiting`.
+START_WAIT = 2.0
+
+
 def _log_path(run_id: str) -> Path:
     p = default_data_root() / "logs"
     p.mkdir(parents=True, exist_ok=True)
@@ -94,7 +99,7 @@ def spawn_worker(store: Store, run_id: str, headed: bool = False) -> dict:
                            (run_id, proc.pid, time.time(), now_iso()))
         attempt = store.emit(run_id, "worker.spawned", {"pid": proc.pid})
     try:
-        rc = proc.wait(timeout=2)
+        rc = proc.wait(timeout=START_WAIT)
     except subprocess.TimeoutExpired:
         row = store.conn.execute("SELECT pid FROM workers WHERE run_id=?", (run_id,)).fetchone()
         return {"status": "started", "pid": row["pid"] if row else proc.pid, "run_id": run_id}

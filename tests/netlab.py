@@ -13,7 +13,8 @@ from .conftest import start_args
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "recon"
 HOST, ADDRESS = "app.example.test", "203.0.113.10"
 CDN_ADDRESS = str(next(n for n in _providers()[0]["nets"] if n.version == 4)[1])       # an address in a CDN's range
-ALL_POWERS = ["passive_discovery", "dns", "port_scan", "content_discovery", "default_credentials", "cloud_checks"]
+ALL_POWERS = ["passive_discovery", "dns", "port_scan", "tls_audit", "web_probe", "content_discovery",
+              "default_credentials", "cloud_checks"]
 
 NETWORK = """
 network:
@@ -27,6 +28,8 @@ network:
     passive_discovery: true
     dns: true
     port_scan: {{profile: top100, rate: 20}}
+    tls_audit: true
+    web_probe: true
     content_discovery: true
     default_credentials: true
     cloud_checks: true

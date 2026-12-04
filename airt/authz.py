@@ -133,6 +133,14 @@ def power_options(scope) -> list[dict]:
                      f"({len(recon.profile_ports(ps['profile']))} ports, cut down to the port list above), at most "
                      f"{min(ps['rate'], d['noise']['per_host_rate'])} packets per second per host, on the listed "
                      f"hosts and {d['address_count']} listed addresses")
+        elif power == "tls_audit":
+            label = ("TLS audit: about 150 TLS handshakes per address (protocol versions, ciphers, the certificate, "
+                     "known TLS flaws) against in-scope hosts and addresses, sent by sslscan from the gated "
+                     "container")
+        elif power == "web_probe":
+            label = ("Web probing: one GET request for the front page over HTTPS and over HTTP on each open, "
+                     "allowed port of an in-scope host (at most 60 ports per call), plus one per virtual host "
+                     "name asked for, sent from the gated container")
         elif power == "content_discovery":
             label = (f"Content discovery: request {len(cat.get('content') or [])} fixed paths (backups, "
                      "source-control folders, configuration files, management pages) on each in-scope web service")

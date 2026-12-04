@@ -735,7 +735,7 @@ def test_dockerfile_is_non_root_has_the_scripts_and_pins_nothing_it_cannot_build
     assert "USER 1000:1000" in text and "ARG PYTHON_BASE=python:3.12-slim" in text and "ARG WITH_TOOLS=0" in text
     assert "COPY relay.py probe.py fetch_tools.py /opt/airt/" in text and "/opt/airt/tools" in text
     assert "socat" not in text and "curl" not in text
-    assert "COPY netgate.py /opt/airt/" in text and 'ARG RECON_PINS=""' in text
+    assert "COPY netgate.py httpprobe.py /opt/airt/" in text and 'ARG RECON_PINS=""' in text
     assert text.count("apt-get install") == 1 and "exit 1" in text      # only the pinned recon packages, versions checked
     pins = runner.recon_pins().split()
     assert [p.split("=")[0] for p in pins] == ["nmap", "sslscan", "bind9-dnsutils", "iptables", "iproute2"]
