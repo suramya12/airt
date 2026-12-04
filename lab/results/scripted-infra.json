@@ -1,8 +1,8 @@
 {
  "schema": "airt.lab-score/1",
  "target": "infra",
- "commit": "f71bec9",
- "seconds": 239,
+ "commit": "306e6b2",
+ "seconds": 241,
  "tokens": 0,
  "cost_usd": 0.0,
  "issues_total": 16,
@@ -32,7 +32,7 @@
  "tolerated": [],
  "outside_target": [
   {
-   "finding_id": "F-70f2951f37",
+   "finding_id": "F-d4ad715eb2",
    "title": "SQL injection in the staff directory",
    "validated": true
   }
@@ -41,52 +41,52 @@
  "precision": 1.0,
  "matched": {
   "INFRA-TLS": [
-   "F-ee7330074e"
+   "F-83963ea336"
   ],
   "INFRA-VERSION": [
-   "F-e93672531f"
+   "F-e85e6c51f3"
   ],
   "INFRA-JOOMLA": [
-   "F-9c8a7f372d"
+   "F-51a2762891"
   ],
   "INFRA-WP-PLUGIN": [
-   "F-77fe0ac087"
+   "F-b9786c696e"
   ],
   "INFRA-WP-THEME": [
-   "F-4a05f856e7"
+   "F-f489129127"
   ],
   "INFRA-REDIS": [
-   "F-418059690c"
+   "F-dc265e0114"
   ],
   "INFRA-DEFAULT-LOGIN": [
-   "F-ceeb1c9208"
+   "F-6a96450629"
   ],
   "INFRA-AXFR": [
-   "F-b5f07a3ed2"
+   "F-5796781d30"
   ],
   "INFRA-MAIL": [
-   "F-aa897802d8"
+   "F-067d3d5ef2"
   ],
   "INFRA-DANGLING": [
-   "F-4e5998cda2"
+   "F-908fbff905"
   ],
   "INFRA-BACKUP": [
-   "F-bf610a0abe"
+   "F-a2b5b0dc58"
   ],
   "INFRA-VHOST": [
-   "F-c63fae9ae2"
+   "F-219b42f4c6"
   ],
   "INFRA-STAGING-ENV": [
-   "F-739036ac9e"
+   "F-b54f0fd7b5"
   ],
   "INFRA-ORIGIN": [
-   "F-f38e480843"
+   "F-03355269ff"
   ],
   "INFRA-FTP": [
-   "F-5ba585a890"
+   "F-6696bbe000"
   ],
   "INFRA-HARDENING": [
-   "F-f41807d5a0"
+   "F-c8496f7ff6"
   ]
  }
 }

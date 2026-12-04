@@ -40,8 +40,8 @@ every machine except for the time.
 | Infrastructure (5 targets, 9 open services) | 16 | 16 | 0 | 0 | about 4 min | 0 | 0 |
 
 Twelve runs gave 13 of 13 with no false positive on a laptop (Docker Desktop on Windows), when the lab had 13
-infrastructure issues. Three known-version issues that only the template scanner finds were planted since; two
-runs gave 16 of 16 with no false positive, in 237 and 239 seconds. The last ran on commit `f71bec9` of the public
+infrastructure issues. Three known-version issues that only the template scanner finds were planted since; four
+runs gave 16 of 16 with no false positive, in 237 to 249 seconds. The last ran on commit `306e6b2` of the public
 repository; the hash is stamped into
 `lab/results/scripted-infra.json`. A result is measured on the commit before the one that records it.
 
