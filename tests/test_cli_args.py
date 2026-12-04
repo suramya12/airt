@@ -160,4 +160,4 @@ def test_shell_cmd_and_powershell_modes(workspace):
     out = ops.call("run_shell", {"run_id": run_id, "shell": "cmd", "command": 'echo "a & b" && echo done'})
     assert out["exit_code"] == 0 and '"a & b"' in out["output"] and "done" in out["output"]
     out = ops.call("run_shell", {"run_id": run_id, "shell": "powershell", "command": "Write-Output 'x & y'"})
-    assert out["output"].strip() == "x & y"
+    assert (out["exit_code"], out["timed_out"], out["output"].strip()) == (0, False, "x & y")

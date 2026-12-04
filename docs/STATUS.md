@@ -101,7 +101,7 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 | **CI workflow** | **live** on GitHub (Ubuntu and Windows; Python 3.11 to 3.13). [Green run on `6dc0353`](https://github.com/suramya12/airt/actions/runs/47347029713), every job | .github/workflows/ci.yml |
 | **Lab workflow** | **live** on GitHub: nightly and on pushes that touch the lab or recon code. [Green run on `6dc0353`](https://github.com/suramya12/airt/actions/runs/47347029721) | .github/workflows/lab.yml |
 | **Release workflow** | **awaiting**: never run on GitHub (no tag yet). It refuses a tag whose commit CI did not pass | .github/workflows/release.yml |
-| **Pull request gate** | **awaiting**: `main` is not protected yet, and no closed pull request shows a failing test blocking a merge (account settings, the maintainer's step) | |
+| **Pull request gate** | **live**: `main` needs a pull request and the `All checks` job, with no bypass for admins. [Pull request 1](https://github.com/suramya12/airt/pull/1) carried a test that fails on purpose: the merge was blocked and it was closed unmerged | .github/workflows/ci.yml |
 
 ## Honest limitations
 
@@ -133,8 +133,7 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 
 The first items are the open proofs of 2.1.0 (details per package in [ROADMAP.md](ROADMAP.md)):
 
-- Protect `main` so that it needs the `All checks` job, work through pull requests, and link one closed pull
-  request whose failing test blocked the merge. Then tag, and watch the release workflow run for the first time.
+- Tag 2.1.0 once the model runs below are in, and watch the release workflow run for the first time.
 - Run a strong and a small model three times per target in the lab (the analyst clicks the approval popup for
   each run), and a public benchmark suite; publish the numbers in [BENCHMARK.md](BENCHMARK.md).
 - Click the real approval popup with the recon powers, and watch a guard refusal inside Claude Code and Codex.
