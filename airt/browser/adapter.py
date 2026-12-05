@@ -1,9 +1,12 @@
 """Playwright Chromium contexts, one per (engagement, purpose), with a scope-enforcing router."""
 from __future__ import annotations
 
+import asyncio
+import json
 import re
+import weakref
 from pathlib import Path
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import parse_qsl, urljoin, urlsplit
 
 from .. import evidence, redact
 from ..adapters.burp import chain_active
@@ -11,6 +14,30 @@ from ..scope import Scope
 from ..store import Store
 
 ADAPTER = "playwright-chromium"
+MIN_COOKIE_SECRET = 8
+MAX_API_CALLS = 300
+MAX_SCRIPT_ROUTES = 200
+MAX_SCRIPT_BYTES = 8_000_000
+SCRIPT_ROUTE = re.compile(r"""\bpath:\s*["'`]/?([A-Za-z0-9][A-Za-z0-9_\-/]{0,80})["'`]""")
+STATIC_CALL = re.compile(r"^/socket\.io/|\.(?:json|js|css|map|png|jpe?g|gif|svg|ico|woff2?|ttf)$", re.I)
+
+
+def _body_fields(request) -> list[dict]:
+    """The names of the fields a request body carries (JSON object keys or form fields). No value is kept."""
+    try:
+        body = request.post_data or ""
+    except Exception:  # noqa: BLE001 - a body that is not text has no field names to offer
+        return []
+    ctype = (request.headers.get("content-type") or "").lower()
+    if "json" in ctype:
+        try:
+            doc = json.loads(body)
+        except ValueError:
+            return []
+        return [{"name": str(k)[:80], "location": "json"} for k in list(doc)[:40]] if isinstance(doc, dict) else []
+    if "x-www-form-urlencoded" in ctype:
+        return [{"name": k[:80], "location": "body"} for k, _ in parse_qsl(body, keep_blank_values=True)[:40]]
+    return []
 
 
 def safe_url(url: str) -> str:
@@ -19,10 +46,17 @@ def safe_url(url: str) -> str:
     return f"{p.scheme}://{p.netloc}{p.path}" if p.scheme in ("http", "https") else url.split(",")[0][:40]
 
 
+def _withhold(value) -> None:
+    """A cookie value is kept out of everything AIRT writes. One too short to be a credential (a language code, a
+    flag) is not registered: scrubbing it would cut the same letters out of every URL and word in the output."""
+    if isinstance(value, str) and len(value) >= MIN_COOKIE_SECRET:
+        redact.register(value)
+
+
 def parse_set_cookie(line: str) -> dict:
     parts = [x.strip() for x in line.split(";")]
     name, _, value = parts[0].partition("=")
-    redact.register(value)
+    _withhold(value)
     rec = {"name": name.strip(), "secure": False, "httponly": False, "samesite": None,
            "path": None, "domain": None, "cleared": value == ""}
     for attr in parts[1:]:
@@ -50,10 +84,16 @@ class ManagedContext:
         # Set-Cookie metadata captured at the routing layer (covers redirect responses such as the
         # sign-in 302, which page "response" events do not reliably expose).
         self.routed_set_cookies: list[dict] = []
+        # The fetch and XHR calls a page made (method, URL, body field names): a page that builds itself in
+        # script shows its inputs here and nowhere in its markup.
+        self.api_calls: list[dict] = []
+        self.script_routes: set[str] = set()
+        self.calls = self.busy = 0
         ctx.on("response", lambda r: self.responses.append(r) if len(self.responses) < 400 else None)
 
     def new_page(self):
         page = self.ctx.new_page()
+        _OWNER[page] = self
         page.set_default_timeout(10_000)
         page.set_default_navigation_timeout(15_000)
         return page
@@ -67,6 +107,8 @@ class ManagedContext:
                 pass
         self.ctx.clear_cookies()
         self.responses.clear()
+        self.api_calls.clear()
+        self.script_routes.clear()
         self.routed_set_cookies.clear()
 
     def set_cookie_records(self) -> list[dict]:
@@ -87,7 +129,7 @@ class ManagedContext:
     def cookies(self) -> list[dict]:
         cs = self.ctx.cookies()
         for c in cs:
-            redact.register(c.get("value"))
+            _withhold(c.get("value"))
         return cs
 
 
@@ -143,7 +185,7 @@ class BrowserSession:
             service_workers="block", accept_downloads=False, **extra,
         )
         mc = ManagedContext(self, purpose, ctx)
-        ctx.route("**/*", lambda route, request: self._route(route, request, mc))
+        ctx.route("**/*", lambda route, request: self._counted(route, request, mc))
         ctx.route_web_socket("**/*", self._route_ws)
         self._ctxs[purpose] = mc
         return mc
@@ -173,6 +215,17 @@ class BrowserSession:
 
     REDIRECT_CODES = (301, 302, 303, 307, 308)
     MAX_HOPS = 8
+
+    def _counted(self, route, request, mc: "ManagedContext") -> None:
+        """_route, with the page's own API calls counted while they are under way: settle() reads the two numbers
+        to tell when a page has finished loading its data."""
+        api = request.resource_type in ("xhr", "fetch") and not STATIC_CALL.search(urlsplit(request.url).path)
+        mc.calls += api
+        mc.busy += api
+        try:
+            self._route(route, request, mc)
+        finally:
+            mc.busy -= api
 
     def _route(self, route, request, mc: "ManagedContext | None" = None):
         """Gate the request, fetch it without following redirects, and vet the whole redirect chain.
@@ -208,7 +261,14 @@ class BrowserSession:
                             rec = parse_set_cookie(line)
                             rec["url"], rec["status"] = safe_url(request.url), resp.status
                             mc.routed_set_cookies.append(rec)
-        route.fulfill(response=resp)
+        if mc is not None and request.resource_type in ("xhr", "fetch") and len(mc.api_calls) < MAX_API_CALLS                 and not STATIC_CALL.search(urlsplit(request.url).path):
+            mc.api_calls.append({"method": request.method, "url": request.url, "params": _body_fields(request)})
+        if mc is not None and request.resource_type == "script" and len(mc.script_routes) < MAX_SCRIPT_ROUTES:
+            mc.script_routes.update(_script_routes(resp)[:MAX_SCRIPT_ROUTES - len(mc.script_routes)])
+        try:
+            route.fulfill(response=resp)
+        except Exception:  # noqa: BLE001 - the page moved on before the answer arrived; nothing is owed to it
+            pass
 
     def _vet_redirects(self, route, request, first):
         """None if the redirect chain stays in scope, else (blocked_url, reason, hops_checked)."""
@@ -235,12 +295,47 @@ class BrowserSession:
             base = target
 
     def _route_ws(self, ws):
-        ok, reason = self.scope.gate(ws.url)
+        """A WebSocket opens with an HTTP request to the same host, port and path, so that URL is what the scope
+        gate judges (ws as http, wss as https). A refused one is never connected to the server."""
+        ok, reason = self.scope.gate("http" + ws.url[2:] if ws.url[:2].lower() == "ws" else ws.url)
         if ok:
             ws.connect_to_server()
-        else:
-            self._blocked(ws.url, reason, "websocket")
-            ws.close()
+            return
+        self._blocked(ws.url, reason, "websocket")
+        _close_later(ws)
+
+
+_OWNER: "weakref.WeakKeyDictionary" = weakref.WeakKeyDictionary()
+
+
+def owner(page) -> "ManagedContext | None":
+    """The managed context a page was opened in, or None for a page AIRT did not open."""
+    try:
+        return _OWNER.get(page)
+    except TypeError:
+        return None
+
+
+def _script_routes(resp) -> list[str]:
+    """The page paths a script's route table declares ('path: "about"'), in the order they appear. Paths with a
+    parameter or a wildcard are left out: there is no value to put in them."""
+    try:
+        if int(resp.headers.get("content-length") or 0) > MAX_SCRIPT_BYTES:
+            return []
+        text = resp.text()
+    except Exception:  # noqa: BLE001
+        return []
+    return list(dict.fromkeys(m.strip("/") for m in SCRIPT_ROUTE.findall(text[:MAX_SCRIPT_BYTES])))
+
+
+def _close_later(ws) -> None:
+    """Close a refused WebSocket without waiting for it. This handler runs on the browser driver's own loop, where
+    the blocking close() waits for itself and never returns. The socket was not connected to the server, so it
+    carries no traffic whether or not the close goes through."""
+    try:
+        asyncio.get_running_loop().create_task(ws._impl_obj.close(code=1008, reason="out of scope"))
+    except Exception:  # noqa: BLE001 - nothing is open towards the target either way
+        pass
 
 
 def safe_screenshot(page, data_root, run_id: str, row_id: str):

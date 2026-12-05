@@ -24,6 +24,9 @@ infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to t
 - **The model sees the UI.** `browser_screenshot` saves a PNG the model can open. `browser_attack_surface` lists
   forms and field types, query parameters, scripts, endpoints in page code, hidden fields, uploads, cookie flags,
   security headers, and the technology it recognises (`tech`).
+- **Apps built in script are mapped from their own traffic.** Each browser operation waits for the page to load
+  its data, then adds the API calls the page made to the surface, with parameter and field names. `browser_crawl`
+  follows fragment routes (`#/orders`) and visits the routes the app's scripts declare.
 - **Routes marked by how they were found.** Each surface is tagged `source` (seen in page code, never requested),
   `traffic` (observed in a real request), or both. `coverage_status` lists the source-only ones as "seen in source,
   not yet observed".

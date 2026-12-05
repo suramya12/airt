@@ -177,6 +177,19 @@ def normalize_url(url: str) -> str:
     return redact.scrub(f"{p.scheme.lower()}://{p.netloc.lower()}{p.path or '/'}" + (f"?{q}" if q else ""))
 
 
+def hash_route(url: str) -> str:
+    """'#/path' when the fragment is a route (a page that routes in its fragment shows a different screen for
+    each), else ''. An ordinary anchor such as #top is not a page of its own, and whatever follows a '?' in the
+    fragment is dropped: it can carry a token."""
+    frag = urlsplit(str(url).strip()).fragment.split("?")[0]
+    return "#" + frag if frag.startswith(("/", "!/")) else ""
+
+
+def frontier_key(url: str) -> str:
+    """What the crawl frontier knows a page by: the normalized URL, plus the route when the fragment is one."""
+    return normalize_url(url) + hash_route(url)
+
+
 def blank_query(url: str) -> str:
     """The URL with every query value emptied (names kept): safe to show as an example."""
     p = urlsplit(str(url).strip())
@@ -642,7 +655,7 @@ def frontier_add(store: Store, scope, run_id: str, url: str, depth: int = 0, uns
     """added | duplicate | variant_cap | state_changing | offsite. Only in-scope URLs are ever stored."""
     if not scope.check_url(url)[0]:
         return "offsite"
-    key = normalize_url(url)
+    key = frontier_key(url)
     with store.tx():
         if store.conn.execute("SELECT 1 FROM frontier WHERE run_id=? AND url=?", (run_id, key)).fetchone():
             return "duplicate"
@@ -674,7 +687,7 @@ def frontier_next(store: Store, run_id: str) -> dict | None:
 def frontier_mark(store: Store, run_id: str, url: str, status: str, reason: str | None = None) -> None:
     with store.tx():
         store.conn.execute("UPDATE frontier SET status=?, reason=? WHERE run_id=? AND url=?",
-                           (status, reason, run_id, normalize_url(url)))
+                           (status, reason, run_id, frontier_key(url)))
 
 
 def frontier_counts(store: Store, run_id: str) -> dict:

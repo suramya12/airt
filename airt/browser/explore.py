@@ -15,10 +15,12 @@ from .. import credentials, redact
 from ..common import OpError, data_root, projects_dir
 from ..scope import load_manifest, origin_of
 from ..store import Store
-from .adapter import BrowserSession, safe_url
+from .adapter import BrowserSession, owner, safe_url
 
 PURPOSE = "explore"
 MAX_PAGES_CAP = 50
+SETTLE_MS = 3000
+QUIET_MS = 250
 DEFAULT_PAGES = 20
 TEXT_LIMIT = 5000
 MAX_STEPS = 30
@@ -108,12 +110,33 @@ def is_blocked_error(e: Exception) -> bool:
 def go(page, url: str):
     """goto that reports router blocks as out_of_scope."""
     try:
-        return page.goto(url, wait_until="load")
+        resp = page.goto(url, wait_until="load")
     except Exception as e:
         if is_blocked_error(e):
             raise OpError(f"navigation to {safe_url(url)} was blocked by the scope router "
                           "(the page or a redirect left scope)", "out_of_scope")
         raise OpError(f"navigation to {safe_url(url)} failed: {type(e).__name__}", "navigation_failed")
+    settle(page)
+    return resp
+
+
+def settle(page) -> None:
+    """Give a page that builds itself in script a moment to render and load its data: first the browser's own
+    idle signal, then (a move between two screens of one document raises no such signal) until the page's API calls
+    have stopped for QUIET_MS. A page that never goes quiet is read as it stands after SETTLE_MS."""
+    try:
+        page.wait_for_load_state("networkidle", timeout=SETTLE_MS)
+    except Exception:  # noqa: BLE001 - still busy: read it as it is
+        pass
+    mc = owner(page)
+    waited, seen = 0, -1
+    while mc is not None and waited < SETTLE_MS and (mc.busy or mc.calls != seen):
+        seen = mc.calls
+        try:
+            page.wait_for_timeout(QUIET_MS)
+        except Exception:  # noqa: BLE001 - the page closed
+            return
+        waited += QUIET_MS
 
 
 def clean(text, limit: int = 200) -> str:
@@ -160,16 +183,18 @@ def read_forms_typed(page) -> list[dict]:
     return out
 
 
-def crawl(page, scope, store, run_id: str, start_url: str, max_pages: int) -> dict:
+def crawl(page, scope, store, run_id: str, start_url: str, max_pages: int, routes=None) -> dict:
     """Resumable breadth-first crawl over the run's frontier (path + query, parameters sorted; at most
-    coverage.VARIANT_CAP variants per path and set of parameter names). Every visited page feeds the surface."""
+    coverage.VARIANT_CAP variants per path and set of parameter names). Every visited page feeds the surface.
+    On an app that routes in the fragment (#/page), each route is a page, and the routes its own scripts
+    declare (routes(), a callable) are queued too: such an app links to few of its screens."""
     from .. import coverage
     origin = origin_of(start_url)
     coverage.frontier_add(store, scope, run_id, start_url, 0)
     if not coverage.frontier_next(store, run_id):        # nothing left from earlier calls: crawl again from the start
         with store.tx():
             store.conn.execute("UPDATE frontier SET status='queued', reason=NULL WHERE run_id=? AND url=?",
-                               (run_id, coverage.normalize_url(start_url)))
+                               (run_id, coverage.frontier_key(start_url)))
     found, forms, touched = set(), [], set()
     visited = failed = blocked = 0
     skip = {"offsite": 0, "state_changing": 0, "duplicate": 0, "variant_cap": 0}
@@ -186,6 +211,7 @@ def crawl(page, scope, store, run_id: str, start_url: str, max_pages: int) -> di
         url, depth = nxt["url"], nxt["depth"]
         try:
             page.goto(url, wait_until="load")
+            settle(page)
         except Exception as e:
             failed += 1
             was_blocked = is_blocked_error(e)
@@ -197,7 +223,7 @@ def crawl(page, scope, store, run_id: str, start_url: str, max_pages: int) -> di
         here = urldefrag(page.url)[0]
         if origin_of(here) != origin or not scope.check_url(here)[0]:
             continue                       # the router would have blocked this; never read it
-        found.add(coverage.normalize_url(here))
+        found.add(coverage.frontier_key(page.url))
         sid, _ = coverage.register_surface(store, scope, run_id, "GET", here, (), "crawl",
                                             provenance="traffic")
         touched.add(sid)
@@ -212,8 +238,10 @@ def crawl(page, scope, store, run_id: str, start_url: str, max_pages: int) -> di
             sid, _ = coverage.register_surface(store, scope, run_id, f["method"], f["action"], f["params"], "crawl",
                                             provenance="source")
             touched.add(sid)
+        if routes is not None and (coverage.hash_route(page.url) or any(coverage.hash_route(a) for a in anchors)):
+            anchors = anchors + [f"{urldefrag(page.url)[0]}#/{r}" for r in routes()]
         for href in anchors:
-            href = urldefrag(href)[0]
+            href = urldefrag(href)[0] + coverage.hash_route(href)      # a route in the fragment is a page of its own
             if not href or origin_of(href) != origin or not scope.check_url(href)[0]:
                 skip["offsite"] += 1
                 continue
@@ -224,7 +252,7 @@ def crawl(page, scope, store, run_id: str, start_url: str, max_pages: int) -> di
                 continue
             skip[res] = skip.get(res, 0) + (res != "added")
             if res in ("added", "duplicate"):
-                found.add(coverage.normalize_url(href))
+                found.add(coverage.frontier_key(href))
                 sid, _ = coverage.register_surface(store, scope, run_id, "GET", href, (), "crawl",
                                                 provenance="source")
                 touched.add(sid)
@@ -282,6 +310,7 @@ def run_steps(page, scope, steps: list[dict], secrets: dict) -> list[dict]:
             if a == "goto":
                 detail = s["value"]
                 page.goto(resolve_url(scope, s["value"]), wait_until="load")
+                settle(page)
             elif a == "fill":
                 if "secret" in s:
                     if s["secret"] not in secrets:
