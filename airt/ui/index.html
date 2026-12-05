@@ -28,7 +28,7 @@
 <div class="bar"><button id="runPause">Pause run</button><button id="runResume">Resume run</button><button id="runStop">Stop run</button></div>
 <p class="note" id="runControlNote" role="status"></p>
 <h2 class="sub">Findings</h2><div id="findingsList" aria-live="polite"></div>
-<h2 class="sub">Discovered hosts</h2><div class="bar"><button id="findHosts" hidden>Find hosts</button><button id="mapHosts" hidden>Map hosts</button></div><p class="note" id="discoverNote" role="status"></p><p class="note" id="hostCounts" role="status"></p>
+<h2 class="sub">Discovered hosts</h2><div class="bar"><button id="findHosts" hidden>Find hosts</button><button id="mapHosts" hidden>Map hosts</button><button class="primary" id="goAll" hidden>Go</button></div><p class="note" id="discoverNote" role="status"></p><p class="note" id="hostCounts" role="status"></p>
 <div id="hostList" aria-live="polite"></div>
 <div id="scopeForm" hidden><label for="scopeRef">Reference you were given for these hosts</label><input id="scopeRef" maxlength="200" autocomplete="off">
 <div class="bar"><button id="scopeRequest" disabled>Request scope for selected hosts</button></div></div>
@@ -84,7 +84,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const token = sessionStorage.getItem("airt-token");
-let state, chatId = "", chatRun = "", modelList = [], live = null, busy = false, pilotTimer = null, pilotNext = 0, activityTimer = null, activityAfter = 0, findingsTimer = null, hostsTimer = null, stopTimer = null;
+let state, chatId = "", chatRun = "", modelList = [], live = null, busy = false, pilotTimer = null, pilotNext = 0, activityTimer = null, activityAfter = 0, findingsTimer = null, hostsTimer = null, stopTimer = null, goRunning = false, goAsked = "";
 const scopePicks = new Map();
 let selectableHosts = [];
 function el(tag, text, cls) {
@@ -349,7 +349,12 @@ async function pilotPoll() {
   if (p.running) pilotTimer = setTimeout(() => pilotPoll().catch(reportError), 1500);
   else if (p.summary) { await summary(); if (p.summary.command) showApproval("Run this command to open the approval prompt.\n" + p.summary.command); }
 }
-on("pilotStart","click",async () => { resetPilot(); await api("/pilot/start",{run_id:chatRun}); await pilotPoll(); });
+async function startPilot(run) {
+  if (run === chatRun) resetPilot();
+  await api("/pilot/start", {run_id: run});
+  if (run === chatRun) await pilotPoll();
+}
+on("pilotStart","click",async () => { await startPilot(chatRun); });
 on("pilotPause","click",async () => { await api("/pilot/pause",{run_id:chatRun}); message("notice","Run paused. The pilot stops before its next call."); });
 on("pilotStop","click",async () => { await api("/pilot/stop",{run_id:chatRun}); message("notice","Stopping the pilot after the current call."); });
 const eventGroups = [["blocked", /\.(blocked|refused)$|^finding\.out_of_scope$|^scope\.window_closed$/],
@@ -369,7 +374,7 @@ function resetConsole() {
   clearTimeout(activityTimer); clearTimeout(findingsTimer); clearTimeout(hostsTimer); activityAfter = 0;
   $("activityLog").replaceChildren(); $("findingsList").replaceChildren();
   scopePicks.clear(); selectableHosts = []; $("hostList").replaceChildren(); $("hostCounts").textContent = "";
-  $("findHosts").hidden = true; $("mapHosts").hidden = true; $("discoverNote").textContent = "";
+  $("findHosts").hidden = true; $("mapHosts").hidden = true; $("goAll").hidden = true; $("discoverNote").textContent = "";
   $("scopeForm").hidden = true; $("scopeNote").textContent = ""; $("scopeCommand").hidden = true; $("scopeCommand").textContent = "";
   $("activityBudget").textContent = ""; $("runControlNote").textContent = "";
   $("consoleBox").hidden = !consoleRun();
@@ -402,7 +407,7 @@ async function findingsPoll() {
   clearTimeout(findingsTimer); findingsTimer = later(findingsPoll, 10000);
 }
 function pickedHosts() { return selectableHosts.filter(h => scopePicks.get(h)); }
-function updateScopeButton() { $("scopeRequest").disabled = !pickedHosts().length; }
+function updateScopeButton() { $("scopeRequest").disabled = goRunning || !pickedHosts().length; }
 function hostRow(h) {
   const row = el("div", null, "hostrow"), selectable = h.state === "discovered_unapproved" && h.host;
   const words = {in_scope: "in scope", discovered_unapproved: "discovered, not approved", out_of_scope: "out of scope"};
@@ -419,19 +424,23 @@ function hostRow(h) {
 }
 function showHosts(v) {
   const c = v.counts;
-  $("findHosts").hidden = !v.can_discover; $("mapHosts").hidden = !v.can_map;
+  $("findHosts").hidden = !v.can_discover; $("mapHosts").hidden = !v.can_map; $("goAll").hidden = !v.can_map;
   $("hostCounts").textContent = (c.in_scope || 0) + " in scope · " + (c.discovered_unapproved || 0) + " discovered, not approved · " + (c.out_of_scope || 0) + " out of scope";
   selectableHosts = v.hosts.filter(h => h.state === "discovered_unapproved" && h.host).map(h => h.host);
   $("hostList").replaceChildren(...(v.hosts.length ? v.hosts.map(hostRow) : [el("p", "No hosts discovered yet.", "muted")]));
   $("scopeForm").hidden = !selectableHosts.length;
   updateScopeButton();
 }
+async function hostsLoad(run) {
+  const v = await api("/inventory?run_id=" + encodeURIComponent(run));
+  if (run !== consoleRun()) return null;
+  showHosts(v);
+  return v;
+}
 async function hostsPoll() {
   clearTimeout(hostsTimer);
   if (!consoleRun() || document.hidden) return;
-  const run = consoleRun(), v = await api("/inventory?run_id=" + encodeURIComponent(run));
-  if (run !== consoleRun()) return;
-  showHosts(v);
+  if (!await hostsLoad(consoleRun())) return;
   clearTimeout(hostsTimer); hostsTimer = later(hostsPoll, 15000);
 }
 document.addEventListener("visibilitychange", () => {
@@ -454,7 +463,7 @@ async function mapWatch(run) {
   for (;;) {
     const v = await api("/recon/progress?run_id=" + encodeURIComponent(run) + "&after=" + after);
     after = v.next;
-    if (run !== consoleRun()) return;
+    if (run !== consoleRun()) return null;
     const last = v.events.filter(e => e.host).pop();
     if (v.running) {
       if (last) message("discoverNote", "Mapping " + last.host + ": " + last.step);
@@ -464,25 +473,74 @@ async function mapWatch(run) {
     const r = v.summary || {stopped: "unknown"};
     message("discoverNote", r.stopped ? "Stopped: " + (MAP_STOPS[r.stopped] || r.stopped) + "." : "Mapped " + r.hosts + " hosts: " + r.steps_run + " steps, " + r.refused + " refused.");
     await hostsPoll();
-    return;
+    return r;
   }
 }
-on("mapHosts", "click", async () => {
-  const button = $("mapHosts"), run = consoleRun();
-  button.disabled = true;
-  try {
-    await api("/recon/map", {run_id: run});
-    message("discoverNote", "Mapping hosts.");
-    await mapWatch(run);
-  } finally { button.disabled = false; }
-});
-on("scopeRequest", "click", async () => {
-  const hosts = pickedHosts(), ref = $("scopeRef").value.trim();
-  if (!hosts.length) return;
-  if (!ref) { message("scopeNote", "Enter the reference you were given for these hosts.", true); return; }
-  const r = await api("/scope/request", {run_id: consoleRun(), hosts, authorization_ref: ref});
+async function mapStart(run) {
+  await api("/recon/map", {run_id: run});
+  message("discoverNote", "Mapping hosts.");
+  return await mapWatch(run);
+}
+async function scopeRequestFor(run, hosts) {
+  const ref = $("scopeRef").value.trim();
+  if (!ref) { message("scopeNote", "Enter the reference you were given for these hosts.", true); return false; }
+  const r = await api("/scope/request", {run_id: run, hosts, authorization_ref: ref});
   message("scopeNote", "Scope request " + r.amendment_id + " recorded. To approve it, run this in your terminal:");
   $("scopeCommand").textContent = r.command; $("scopeCommand").hidden = false;
+  return true;
+}
+on("mapHosts", "click", async () => {
+  const button = $("mapHosts");
+  button.disabled = true;
+  try { await mapStart(consoleRun()); } finally { button.disabled = false; }
+});
+on("scopeRequest", "click", async () => {
+  const hosts = pickedHosts();
+  if (!hosts.length) return;
+  await scopeRequestFor(consoleRun(), hosts);
+});
+const GO_POLL_MS = 3000, GO_WAIT_LIMIT_MS = 15 * 60 * 1000;
+async function goWaitForScope(run, hosts) {
+  const until = Date.now() + GO_WAIT_LIMIT_MS;
+  for (;;) {
+    await new Promise(done => setTimeout(done, GO_POLL_MS));
+    if (run !== consoleRun()) return false;
+    const v = await hostsLoad(run);
+    if (!v) return false;
+    if (hosts.every(h => v.hosts.some(x => x.host === h && x.state === "in_scope"))) return true;
+    if (Date.now() >= until) {
+      message("discoverNote", "The scope request is still waiting for your approval. Run the command under the host list, approve the popup, then press Go again.");
+      return false;
+    }
+  }
+}
+on("goAll", "click", async () => {
+  if (goRunning) return;
+  const run = consoleRun(), hosts = pickedHosts();
+  goRunning = true;
+  for (const id of ["goAll", "mapHosts", "scopeRequest"]) $(id).disabled = true;
+  try {
+    const listed = hosts.length ? await hostsLoad(run) : null;
+    if (hosts.length && !listed) return;
+    const need = hosts.filter(h => !listed.hosts.some(x => x.host === h && x.state === "in_scope"));
+    if (need.length) {
+      const asked = run + " " + need.slice().sort().join(" ");
+      if (goAsked !== asked) {                 // a second press for the same hosts waits; it files no second request
+        if (!await scopeRequestFor(run, need)) return;
+        goAsked = asked;
+      }
+      message("discoverNote", "Waiting for your approval: run the command under the host list in your terminal and approve the popup.");
+      if (!await goWaitForScope(run, need)) return;
+    }
+    if (run !== consoleRun()) return;
+    const r = await mapStart(run);
+    if (!r || r.stopped) return;
+    try { await startPilot(run); } catch (e) { message("discoverNote", "Hosts mapped. The pilot did not start: " + e.message, true); return; }
+    if (run === consoleRun()) message("discoverNote", "Hosts mapped. The pilot started.");
+  } finally {
+    goRunning = false;
+    $("goAll").disabled = false; $("mapHosts").disabled = false; updateScopeButton();
+  }
 });
 async function runControl(name) {
   const r = await api("/run/" + name, {run_id: consoleRun()});

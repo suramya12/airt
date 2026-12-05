@@ -999,6 +999,121 @@ def test_browser_map_hosts_shows_the_final_line(workspace, monkeypatch):
             browser.close()
 
 
+def go_source():
+    """The page's Go flow: the button handler and every function it calls."""
+    page = Path(ui.__file__).with_name("index.html").read_text(encoding="utf-8")
+    names = ("mapWatch", "mapStart", "scopeRequestFor", "goWaitForScope", "startPilot", "hostsLoad")
+    parts = [re.search(r"async function " + name + r"\(.*?\n}\n", page, re.S).group(0) for name in names]
+    parts.append(re.search(r'on\("goAll".*?\n}\);\n', page, re.S).group(0))
+    return page, "\n".join(parts)
+
+
+def test_go_button_posts_only_the_scope_map_and_pilot_routes_and_has_named_limits():
+    page, source = go_source()
+    assert '<button class="primary" id="goAll" hidden>Go</button>' in page
+    assert set(re.findall(r'api\("(/[a-z/]+)', source)) == {"/scope/request", "/recon/map", "/recon/progress",
+                                                           "/pilot/start", "/inventory"}
+    assert "fetch(" not in source
+    for word in ("amend_scope", "authorize_active", "decide", "review_finding", "decide_retest"):
+        assert word not in source and word not in page          # the page issues no approving route or command
+    assert re.search(r"const GO_POLL_MS = 3000, GO_WAIT_LIMIT_MS = 15 \* 60 \* 1000;", page)
+    assert "setTimeout(done, GO_POLL_MS)" in source and "Date.now() + GO_WAIT_LIMIT_MS" in source
+    assert "Waiting for your approval: run the command under the host list" in source
+    assert "goAsked !== asked" in source                 # a second press for the same hosts files no second request
+    assert 'for (const id of ["goAll", "mapHosts", "scopeRequest"])' in source
+    assert "if (goRunning) return;" in source and re.search(r"finally \{\s*goRunning = false;", source)
+
+
+def test_browser_go_maps_then_starts_the_pilot_and_stops_at_a_map_stop(pilot_env, monkeypatch):  # noqa: F811
+    ws, _ = pilot_env
+    stopped = []
+
+    def fake(run_id, emit, cancelled):
+        emit({"host": "lab.example.test", "step": "resolve_dns", "ok": True, "code": None})
+        return {"run_id": run_id, "hosts": 1, "steps_run": 2, "refused": 0, "stopped": stopped[0] if stopped else None}
+
+    with_map_stage(monkeypatch, fake)
+    with running(ui.LocalServer()) as server, sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page(viewport={"width": 900, "height": 900})
+            plain = make_run(server, ws)["run_id"]
+            run_id = attack_run(server)["run_id"]
+            page.goto(f"http://{server.host}/#{server.token}")
+            go = page.get_by_role("button", name="Go", exact=True)      # settings exist here: no first-run dialog
+            page.locator("#run").select_option(plain)
+            expect(page.locator("#hostCounts")).to_contain_text("in scope")
+            expect(go).to_be_hidden()                                    # a run that cannot map hosts has no Go
+            page.locator("#run").select_option(run_id)
+            expect(go).to_be_visible()
+            stopped.append("active_not_authorized")
+            go.click()
+            expect(page.locator("#discoverNote")).to_have_text("Stopped: the run is not approved yet.")
+            expect(go).to_be_enabled()
+            assert not StubEngine.instances                              # a stopped map never starts the pilot
+            stopped.clear()
+            go.click()
+            expect(page.locator("#discoverNote")).to_have_text("Hosts mapped. The pilot started.")
+            expect(go).to_be_enabled()
+            assert [e.run_id for e in StubEngine.instances] == [run_id]
+        finally:
+            browser.close()
+
+
+def test_browser_go_files_one_scope_request_and_waits_for_the_approval_it_cannot_give(pilot_env, monkeypatch):  # noqa: F811
+    ws, _ = pilot_env
+    name, approved, requests = "www.lab.example.test", [], []
+    with_map_stage(monkeypatch, lambda run_id, emit, cancelled: {"run_id": run_id, "hosts": 1, "steps_run": 1,
+                                                                 "refused": 0, "stopped": None})
+    real_view, real_invoke = ui.run_inventory, bridge.invoke
+
+    def view(run_id):                       # stands in for the analyst's popup approval, which the page cannot give
+        out = real_view(run_id)
+        for h in out["hosts"]:
+            if approved and h["host"] == name:
+                h["state"] = "in_scope"
+        return out
+
+    def invoke(op, args):
+        if op == "request_scope_amendment":
+            requests.append(args["hosts"])
+        return real_invoke(op, args)
+
+    monkeypatch.setattr(ui, "run_inventory", view)
+    monkeypatch.setattr(bridge, "invoke", invoke)
+    with running(ui.LocalServer()) as server, sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page(viewport={"width": 900, "height": 900})
+            run_id = attack_run(server)["run_id"]
+            store = Store(data_root())
+            try:
+                assets.note_target(store, run_id, name, "203.0.113.100", "certificate_transparency")
+            finally:
+                store.close()
+            page.goto(f"http://{server.host}/#{server.token}")
+            page.locator("#run").select_option(run_id)
+            go = page.get_by_role("button", name="Go", exact=True)
+            expect(page.locator("#hostList label").filter(has_text=name).locator("input")).to_be_checked()
+            go.click()
+            expect(page.locator("#scopeNote")).to_contain_text("Enter the reference")      # no reference, no request
+            expect(go).to_be_enabled()
+            assert requests == []
+            page.locator("#scopeRef").fill("Case 400")
+            go.click()
+            expect(page.locator("#discoverNote")).to_contain_text("Waiting for your approval")
+            expect(page.locator("#scopeCommand")).to_contain_text("amend_scope")           # the analyst's own command
+            expect(go).to_be_disabled()
+            page.wait_for_timeout(3500)                                 # one poll: still waiting, nothing mapped
+            expect(page.locator("#discoverNote")).to_contain_text("Waiting for your approval")
+            assert requests == [[name]] and not StubEngine.instances
+            approved.append(True)
+            expect(page.locator("#discoverNote")).to_have_text("Hosts mapped. The pilot started.", timeout=10000)
+            assert requests == [[name]] and [e.run_id for e in StubEngine.instances] == [run_id]
+        finally:
+            browser.close()
+
+
 def test_browser_discovered_hosts_default_ticks_and_button(workspace, monkeypatch):
     ws, run_id = discovered(workspace, monkeypatch)
     with running(ui.LocalServer()) as server, sync_playwright() as pw:
