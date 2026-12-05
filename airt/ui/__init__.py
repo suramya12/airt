@@ -19,10 +19,10 @@ from urllib.parse import parse_qs, urlsplit
 
 import yaml
 
-from .. import bridge, chat_workers, credentials, pilot, recon_stage, redact, review_chat as chat
-from ..common import OpError, data_root, kit_root, load_config, projects_dir
+from .. import bridge, chat_workers, credentials, pilot, recon_stage, redact, review_chat as chat, scorecard, secretcheck, standing
+from ..common import OpError, data_root, kit_root, load_config, projects_dir, time_display
 from ..providers import PRESETS, _backend, remove_key, save_settings, update_section
-from ..intake import BUDGET_PRESETS, RECON_PRESETS
+from ..intake import BUDGET_PRESETS, RECON_PRESETS, add_up_front
 from ..netscope import HostRule, normalize_host
 from ..providers.client import Provider
 from ..scope import load_manifest, origin_of
@@ -54,10 +54,18 @@ SCOPE_HOSTS_MAX = 50
 RUN_CONTROLS = {"/run/pause": "pause", "/run/resume": "resume", "/run/stop": "stop"}
 # The two exports the Command view offers. A path picks its operation from this table, never from the body.
 EXPORTS = {"/export/activity": ("export_activity", {"format": "jsonl"}),
+           "/export/pack": ("export_session_pack", {}),
            "/export/secrets": ("export_secret_queue", {"format": "csv"})}
+LIVE_ACTIONS, DRIFT_ROWS, NEEDS_ROWS, REACH_ROWS = 40, 50, 20, 40
+UP_FRONT_LABELS = {"consequential_actions": "Consequential actions", "state_changes": "State-changing proofs",
+                   "proof_markers": "Proof markers", "identity_checks": "Credential identity checks"}
+UP_FRONT_KEYS = {*UP_FRONT_LABELS, "hop_limit", "marker_prefix", "marker_approver", "check_providers", "check_approver"}
+MARKER_DESTINATION, MARKER_TTL_HOURS = "console", 24
+RUN_HOURS_MAX, APPROVAL_GRACE_MINUTES = 24, 30          # run length in hours; the approval outlasts the run by this long
 COMMAND_VERDICTS = ("not_reviewed", "detected", "detected_late", "not_detected", "telemetry_unavailable")
 COMMAND_LIMITS = {"techniques": 30, "paths": 30, "leads": 50, "markers": 50}
 COMMAND_TEXT = 300
+BRAND_NAME, BRAND_NAME_MAX, BRAND_ORG_MAX, LOGO_MAX = "TSUBA", 24, 60, 512 * 1024
 EVENTS_DEFAULT, EVENTS_MAX = 100, 500
 # Payload keys the activity viewer may show, and the event types whose payload it summarises. Anything else shows
 # the type only; payload_json, hashes and every other key stay on the server.
@@ -82,6 +90,58 @@ def _public_settings():
                                "max_usd_per_run", "max_tokens_per_run", "workers") if k in cfg}
     out["mode"] = _mode(cfg)
     return out
+
+
+def _brand_text(value, limit, default):
+    """A brand text from config.yaml: one line of at most `limit` characters, else the default."""
+    if not isinstance(value, str):
+        return default
+    text = " ".join(value.split())
+    return text if text and len(text) <= limit and text.isprintable() else default
+
+
+def _brand_section():
+    try:
+        section = load_config().get("brand")
+    except (OpError, OSError, yaml.YAMLError, AttributeError):
+        return {}
+    return section if isinstance(section, dict) else {}
+
+
+def _logo_type(head):
+    if head.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if head.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+def _brand_logo():
+    """(bytes, content type) of the configured logo, or None when it is unset, missing, too big or not PNG, JPEG or WebP.
+    The type comes from the file's first bytes, not its name."""
+    value = _brand_section().get("logo")
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        path = Path(os.path.expandvars(os.path.expanduser(value.strip())))
+        path = path if path.is_absolute() else kit_root() / path
+        if not path.is_file() or path.stat().st_size > LOGO_MAX:
+            return None
+        data = path.read_bytes()[:LOGO_MAX + 1]
+    except (OSError, ValueError):
+        return None
+    kind = _logo_type(data[:12])
+    return (data, kind) if kind and len(data) <= LOGO_MAX else None
+
+
+def _brand():
+    section = _brand_section()
+    minutes, label = time_display()
+    return {"name": _brand_text(section.get("name"), BRAND_NAME_MAX, BRAND_NAME),
+            "org": _brand_text(section.get("org"), BRAND_ORG_MAX, ""), "logo": _brand_logo() is not None,
+            "time": {"offset_minutes": minutes, "label": label}}
 
 
 def _mode(cfg=None):
@@ -136,11 +196,61 @@ def _intake_attack_path(body, effort):
     return name, {"recon_domain": name, "recon_preset": EFFORTS[effort], **flags}
 
 
+def _up_front(raw, autonomy_full, assessor):
+    """The sections of the manifest the start dialog's "Approve up front" card asks for, from the analyst's numbers:
+    {standing, markers, secret_checks, hop_limit}, each only when the analyst set it (a 0 or an empty chain depth
+    writes nothing). The manifest checks every value again when it is loaded."""
+    if raw in (None, {}):
+        return {}
+    if not isinstance(raw, dict) or raw.keys() - UP_FRONT_KEYS:
+        raise OpError("Unexpected up-front field.", "bad_input")
+    numbers = {}
+    for key, label in UP_FRONT_LABELS.items():
+        value = raw.get(key, 0)
+        if type(value) is not int or not 0 <= value <= standing.MAX_EACH:
+            raise OpError(f"{label} is a whole number from 0 to {standing.MAX_EACH}.", "bad_input")
+        if value:
+            numbers[key] = value
+    hop = raw.get("hop_limit")
+    if hop is not None and (type(hop) is not int or not 0 <= hop <= 12):
+        raise OpError("Chain depth is a whole number from 0 to 12, or empty for no limit.", "bad_input")
+    for key in ("marker_prefix", "marker_approver", "check_approver"):
+        if not isinstance(raw.get(key, ""), str):
+            raise OpError("The up-front text fields must be strings.", "bad_input")
+    providers = raw.get("check_providers", [])
+    if not isinstance(providers, list) or not all(isinstance(p, str) for p in providers):
+        raise OpError("Credential identity checks take a list of providers.", "bad_input")
+    for key, what in (("state_changes", "State-changing proofs"), ("proof_markers", "Proof markers")):
+        if key in numbers and not autonomy_full:
+            raise OpError(f"{what} need model requests, which Autonomy full turns on. Tick Autonomy full under More "
+                          f"options, or set {what} to 0.", "bad_input")
+    out = {}
+    if numbers:
+        out["standing"] = numbers
+    if "proof_markers" in numbers:
+        prefix, approver = raw.get("marker_prefix", "").strip(), raw.get("marker_approver", "").strip()
+        if not prefix or not approver:
+            raise OpError("Proof markers need a destination URL prefix and the name of the person at the client who "
+                          "approved that destination.", "bad_input")
+        owner = " ".join(str(assessor or "").split())[:100]
+        out["markers"] = {"enabled": True, "owner": owner if len(owner) >= 2 else "AIRT", "ttl_hours": MARKER_TTL_HOURS,
+                          "destinations": [{"name": MARKER_DESTINATION, "url_prefix": prefix, "approved_by": approver}]}
+    if "identity_checks" in numbers:
+        approver = raw.get("check_approver", "").strip()
+        if not providers or not approver:
+            raise OpError("Credential identity checks need at least one provider and the name of the person at the "
+                          "client who agreed to them.", "bad_input")
+        out["secret_checks"] = {"enabled": True, "providers": providers, "approved_by": approver}
+    if hop is not None:
+        out["hop_limit"] = hop
+    return out
+
+
 def _intake(body):
     text_fields = {"authorization_ref", "environment", "project", "credential_profile", "account_alias",
                    "checklist_path", "active_testing", "assessor", "effort", "mode", "domain"}
     flag_fields = {"recon_default_credentials", "recon_cloud_checks"}
-    if body.keys() - (text_fields | flag_fields | {"origins", "autonomy_full", *INTAKE_BUDGETS}):
+    if body.keys() - (text_fields | flag_fields | {"origins", "autonomy_full", "up_front", "run_hours", *INTAKE_BUDGETS}):
         raise OpError("Unexpected engagement field.", "bad_input")
     if any(not isinstance(body[key], str) for key in text_fields & body.keys()):
         raise OpError("Engagement text fields must be strings.", "bad_input")
@@ -173,6 +283,12 @@ def _intake(body):
         origins = _intake_origins(body.get("origins"))
     if effort in EFFORTS and body.keys() & INTAKE_BUDGETS.keys():
         raise OpError("An effort preset sets the budgets. Choose custom to enter your own numbers.", "bad_input")
+    run_hours = body.get("run_hours")
+    if run_hours is not None:
+        if type(run_hours) is not int or not 1 <= run_hours <= RUN_HOURS_MAX:
+            raise OpError(f"Run length is a whole number of hours from 1 to {RUN_HOURS_MAX}.", "bad_input")
+        if effort == "custom":
+            raise OpError("Run length goes with an effort preset. Choose a preset, or set the minutes by hand.", "bad_input")
     budgets = {key: body.get(key, default) for key, default in INTAKE_BUDGETS.items()}
     if effort == "custom" and any(type(value) is not int or value <= 0 for value in budgets.values()):
         raise OpError("Request, minute, and concurrency budgets must be positive integers.", "bad_input")
@@ -203,9 +319,19 @@ def _intake(body):
         args["budgets"] = budgets
     if body.get("assessor"):
         args["assessor"] = body["assessor"]
+    up_front = _up_front(body.get("up_front"), autonomy_full, body.get("assessor"))
+    if run_hours:           # the same minutes key the effort preset writes; the approval outlasts the run by half an hour
+        up_front = {**up_front, "budgets": {"max_minutes": run_hours * 60},
+                    "decisions": {"ttl_minutes": run_hours * 60 + APPROVAL_GRACE_MINUTES}}
     ok, manifest = bridge.invoke("create_manifest", args)
     if not ok:
         raise OpError(manifest["error"], manifest["code"])
+    if up_front:
+        try:
+            add_up_front(manifest["path"], up_front)
+        except OpError:
+            Path(manifest["path"]).unlink(missing_ok=True)        # nothing started: take the new manifest back
+            raise
     ok, run = bridge.invoke("start_engagement", {
         "target_url": origins[0], "scope_id": scope_id, "credential_profile": profile, "checklist_path": checklist,
     })
@@ -486,18 +612,136 @@ def _command_markers(r):
                         for m in (r.get("markers") or [])[:COMMAND_LIMITS["markers"]]]}
 
 
+def _no_query(url):
+    """A target address without its query string or fragment: those are where tokens travel."""
+    text = " ".join(str(url or "").split())
+    cut = min((i for i in (text.find("?"), text.find("#")) if i >= 0), default=len(text))
+    return redact.scrub(text[:cut])[:COMMAND_TEXT]
+
+
+def _command_live(run_id):
+    """The latest actions AIRT sent, newest first, from the same record the activity export reads."""
+    store = Store(data_root())
+    try:
+        store.get_run(run_id)
+        found = scorecard.actions(store, run_id)[-LIVE_ACTIONS:]
+    finally:
+        store.close()
+    return [{"action_id": a["action_id"], "ts_utc": a["ts_utc"], "method": _clip(a.get("method")),
+             "technique": _clip(a.get("technique")), "attack": _clip(a.get("attack_id")), "target": _no_query(a.get("target")),
+             "status": a.get("status") if type(a.get("status")) is int else None,
+             "outcome": "blocked" if a.get("outcome") == "blocked_by_control" else _clip(a.get("outcome"))}
+            for a in reversed(found)]
+
+
+def _command_drift(r):
+    counts = r.get("counts") if isinstance(r.get("counts"), dict) else {}
+    found = {"findings_changed": int(counts["findings_changed"])} if type(counts.get("findings_changed")) is int else {}
+    return {"counts": {"holding": int(counts.get("holding") or 0), "changed": int(counts.get("changed") or 0), **found},
+            "unchecked": int(r.get("unchecked") or 0),
+            "failed": [{"finding_id": _clip(f.get("finding_id")), "code": _clip(f.get("code")), "at": _clip(f.get("at"))}
+                       for f in (r.get("failed") or [])[:DRIFT_ROWS] if isinstance(f, dict)],
+            "findings": [{"finding_id": _clip(f.get("finding_id")), "title": _clip(f.get("title")),
+                          "severity": _clip(f.get("severity")), "state": "changed" if f.get("state") == "changed" else "holding",
+                          "target": _no_query(f.get("target")),
+                          "changed_at": _clip(f.get("changed_at")), "last_checked_at": _clip(f.get("last_checked_at")),
+                          "blocked": bool(f.get("blocked"))}
+                         for f in (r.get("findings") or [])[:DRIFT_ROWS]]}
+
+
+def _command_reach(r):
+    """The reach map reduced to what the Reach panel shows: per asset, whether each claim is shown and its label."""
+    counts = r.get("counts") if isinstance(r.get("counts"), dict) else {}
+    assets = [a for a in (r.get("assets") or []) if isinstance(a, dict)]
+
+    def claim(a, key):
+        c = a.get(key) if isinstance(a.get(key), dict) else {}
+        return c, bool(c.get("shown")), len(c.get("evidence_ids") or [])
+
+    rows = []
+    for a in assets[:REACH_ROWS]:
+        reach, reach_shown, reach_n = claim(a, "reach")
+        access, access_shown, access_n = claim(a, "access")
+        perm, perm_shown, perm_n = claim(a, "permission")
+        found = a.get("findings") if isinstance(a.get("findings"), dict) else {}
+        rows.append({"asset": _clip(a.get("asset")), "likely_decoy": a.get("verdict") == "likely_decoy",
+                     "reach": {"shown": reach_shown, "evidence": reach_n},
+                     "access": {"shown": access_shown, "evidence": access_n, "account": _clip(access.get("account"))},
+                     "permission": {"shown": perm_shown, "evidence": perm_n,
+                                    "operations": ", ".join(_clip(o) or "" for o in (perm.get("operations") or [])[:REACH_ROWS])[:COMMAND_TEXT]},
+                     "findings": int(found.get("total") or 0)})
+    return {"vantage": _clip(r.get("vantage")), "assets": rows, "more": max(0, len(assets) - REACH_ROWS),
+            "counts": {k: int(counts.get(k) or 0) for k in ("reach", "access", "permission", "not_reached", "onward", "onward_out_of_scope")}}
+
+
+def _next_command(next_action, run_id):
+    """The command that approves the run, from the status operation's own next_action text, with this machine's
+    launcher. The same command renews an approval that ran out."""
+    if isinstance(next_action, str) and next_action.strip():
+        launcher = ".\\airt.cmd" if os.name == "nt" else "./airt.sh"
+        return f"{launcher} {_clip(next_action)}"
+    return _approval_command(run_id)
+
+
+def _decision_command(d):
+    """The command the waiting operation gives for a pending decision, with this machine's launcher. The text before
+    the explanation in brackets is the command; the console shows it and never runs it."""
+    launcher = ".\\airt.cmd" if os.name == "nt" else "./airt.sh"
+    return str(d.get("how_to_confirm") or "").split(" (")[0].replace(".\\airt.ps1", launcher, 1)[:200]
+
+
+def _command_needs(run_id, errors):
+    """What waits for the analyst: the run approval, pending decisions and scope requests, each with the command to
+    run in a terminal. The console shows these commands and never runs them. Also what is left of each number the
+    analyst approved up front."""
+    out = {"authorized": None, "expired": False, "standing": None, "items": []}
+    ok, auth = bridge.invoke("authz_status", {"run_id": run_id})
+    if ok:
+        out["authorized"] = bool(auth.get("authorized"))
+        if isinstance(auth.get("standing"), dict):
+            out["standing"] = {str(k): {n: int(v.get(n) or 0) for n in ("asked", "limit", "used")}
+                               for k, v in auth["standing"].items() if isinstance(v, dict)}
+        if not out["authorized"]:
+            made = auth.get("authorization") if isinstance(auth.get("authorization"), dict) else {}
+            out["expired"] = auth.get("reason") == "expired"
+            out["items"].append({"kind": "approval", "what": "Renew the run approval" if out["expired"] else "Approve the run",
+                                 "since": _clip(made.get("created_at")), "command": _next_command(auth.get("next_action"), run_id)})
+    else:
+        errors["approval"] = auth["code"]
+    ok, wait = bridge.invoke("waiting", {"run_id": run_id})
+    if ok:
+        for d in (wait.get("pending_decisions") or [])[:NEEDS_ROWS]:
+            out["items"].append({"kind": "decision", "what": _clip(d.get("action") or d.get("reason") or "A decision"),
+                                 "since": _clip(d.get("created_at")),
+                                 "command": _decision_command(d)})
+        for a in (wait.get("scope_amendments") or [])[:NEEDS_ROWS]:
+            out["items"].append({"kind": "scope", "what": "Scope change: " + (_clip(a.get("reason")) or "requested"),
+                                 "since": _clip(a.get("requested_at")), "command": _clip(a.get("command")) or ""})
+    else:
+        errors["waiting"] = wait["code"]
+    return out
+
+
 def run_command_view(run_id):
-    """The Command view of a run: four read-only operations reduced to the fields the page shows. An operation that
+    """The Command view of a run: read-only operations reduced to the fields the page shows. An operation that
     fails gives null for its key and its error code under errors. Fingerprints, evidence ids and what a secret opens
     stay on the server."""
     reads = (("scorecard", "detection_scorecard", _command_scorecard), ("paths", "list_paths", _command_paths),
-             ("secrets", "list_secrets", _command_secrets), ("markers", "list_markers", _command_markers))
+             ("secrets", "list_secrets", _command_secrets), ("markers", "list_markers", _command_markers),
+             ("drift", "list_drift", _command_drift))
     out, errors = {"run_id": run_id}, {}
     for key, op_name, reduce in reads:
         ok, result = bridge.invoke(op_name, {"run_id": run_id})
         out[key] = reduce(result) if ok else None
         if not ok:
             errors[key] = result["code"]
+    try:
+        out["live"] = _command_live(run_id)
+    except (OpError, sqlite3.Error) as exc:
+        out["live"], errors["live"] = None, getattr(exc, "code", "unavailable")
+    ok, result = bridge.invoke("reach_map", {"run_id": run_id})      # read-only; a missing or failing op hides the panel
+    out["reach"] = _command_reach(result) if ok else None
+    out["needs"] = _command_needs(run_id, errors)
     return {**out, "errors": errors}
 
 
@@ -585,7 +829,8 @@ class Handler(BaseHTTPRequestHandler):
                     with self.server.lock:
                         self.respond(200, {"chat": _public_settings(), "presets": PRESETS, "runs": chat.runs(),
                                            "chats": chat.list_chats(), "keychain": _backend() is not None,
-                                           "efforts": _efforts(), "recon_presets": _recon_presets()})
+                                           "efforts": _efforts(), "recon_presets": _recon_presets(),
+                                           "check_providers": secretcheck.provider_ids()})
                     return
                 if urlsplit(self.path).path == "/recon/progress":
                     self.respond(200, self.recon_progress(parse_qs(urlsplit(self.path).query)))
@@ -596,6 +841,15 @@ class Handler(BaseHTTPRequestHandler):
                 route = urlsplit(self.path)
                 if route.path == "/findings":
                     self.respond(200, run_findings(_query_run(parse_qs(route.query))))
+                    return
+                if route.path == "/brand":
+                    self.respond(200, _brand())
+                    return
+                if route.path == "/brand/logo":
+                    logo = _brand_logo()
+                    if logo is None:
+                        raise OpError("No logo is set.", "not_found")
+                    self.respond(200, logo[0], logo[1])
                     return
                 if route.path == "/command":
                     self.respond(200, run_command_view(_query_run(parse_qs(route.query))))
@@ -640,6 +894,9 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError
             if self.path == "/recon/discover":      # outside the server lock: a slow lookup must not hold up Stop
                 self.respond(200, self.recon_discover(body))
+                return
+            if self.path in EXPORTS:                # likewise: the session pack builds a report and takes a while
+                self.respond(200, self.export_file(body))
                 return
             with self.server.lock:
                 if self.path == "/chat":
@@ -689,14 +946,6 @@ class Handler(BaseHTTPRequestHandler):
                 if job is not None and job.running:
                     job.cancel.set()                 # and so does a host mapping
             return result
-        if self.path in EXPORTS:
-            run_id = _pilot_run_id(body)
-            op_name, args = EXPORTS[self.path]
-            ok, result = bridge.invoke(op_name, {"run_id": run_id, **args})
-            if not ok:
-                raise OpError(result["error"], result["code"])
-            count = result.get("records", result.get("rows"))
-            return {"run_id": run_id, "path": result["path"], "count": count if type(count) is int else 0}
         if self.path == "/scope/request":
             return self.scope_request(body)
         if self.path == "/recon/map":
@@ -722,6 +971,20 @@ class Handler(BaseHTTPRequestHandler):
                 return {**result, "approval_command": _approval_command(run_id)}
             return result
         raise OpError("Unknown route.", "not_found")
+
+    def export_file(self, body):
+        """Write one of the export files. The operation comes from EXPORTS, never from the body. Only the file path and
+        a count go back, plus the pack's note when it left a file out."""
+        run_id = _pilot_run_id(body)
+        op_name, args = EXPORTS[self.path]
+        ok, result = bridge.invoke(op_name, {"run_id": run_id, **args})
+        if not ok:
+            raise OpError(result["error"], result["code"])
+        count = len(result["files"]) if isinstance(result.get("files"), list) else result.get("records", result.get("rows"))
+        out = {"run_id": run_id, "path": result["path"], "count": count if type(count) is int else 0}
+        if result.get("note"):
+            out["note"] = _clip(result["note"])
+        return out
 
     def scope_request(self, body):
         """File a scope amendment request for hosts recon found. It records a waiting item and returns the command the

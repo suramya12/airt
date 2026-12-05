@@ -217,6 +217,29 @@ def create_manifest(project, scope_id, origins, authorization_ref, environment,
     }
 
 
+def add_up_front(path, sections: dict) -> None:
+    """Add what the analyst approves up front (standing, markers, secret_checks, hop_limit) and the run length (budgets,
+    decisions) to a manifest that create_manifest just wrote. The budgets and decisions mappings merge into the ones
+    the manifest has; the other sections replace. Not an operation: only the console's start dialog calls it, with the analyst's own
+    numbers. The manifest is loaded and checked before it replaces the file; on a refusal the file stays as it was and
+    the manifest's own error is raised."""
+    from pathlib import Path
+    dest = Path(path)
+    text = dest.read_text(encoding="utf-8")
+    manifest = yaml.safe_load(text)
+    for key, value in sections.items():
+        manifest[key] = {**(manifest.get(key) or {}), **value} if key in ("budgets", "decisions") else value
+    header = "".join(line for line in text.splitlines(keepends=True) if line.startswith("#"))
+    tmp = dest.with_suffix(".yaml.tmp")
+    tmp.write_text(header + yaml.safe_dump(manifest, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    try:
+        load_manifest(tmp)
+    except OpError:
+        tmp.unlink(missing_ok=True)
+        raise
+    tmp.replace(dest)
+
+
 @op((), (), "List the approved engagement manifests available to start from.")
 def list_scopes():
     out = []

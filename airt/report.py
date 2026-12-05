@@ -15,8 +15,8 @@ import re
 import uuid
 from pathlib import Path
 
-from . import __version__, auditlog, components, coverage as coverage_engine, critique, findings, paths, markers, report_components, report_markers, report_paths, report_scorecard, report_surface, scorecard
-from .common import OpError, data_root, now_iso
+from . import __version__, auditlog, components, coverage as coverage_engine, critique, drift, findings, paths, markers, reach, report_components, report_drift, report_markers, report_paths, report_reach, report_scorecard, report_surface, scorecard
+from .common import OpError, data_root, local_stamp, now_iso, time_display
 from .evidence import checked_bytes
 from .ops import _truthy, op
 from .report_doc import build_docx, build_html, build_pdf
@@ -61,6 +61,11 @@ SCHEMA_DOC = {
                     "{stop_id, finding_id, asset, next_step, performed (always false), tier (observed|inferred|assumed), "
                     "why_stopped (stop_line|hop_limit|scope|budget), reasons[], evidence_ids[], opens}. A stop line "
                     "records a further step AIRT found possible and did not take.",
+    "reach_map": "For each in-scope asset three separate claims: reach (it answered AIRT), access (it accepted a "
+                 "sign-in or a session) and permission (it allowed a named operation), each with its evidence ids. "
+                 "assets[] {asset, kind, reach, access, permission, level, verdict, findings}, not_reached[], onward[] "
+                 "(stop lines: performed is always false, hop, beyond_hop_limit), decoys[], limits, counts and note. "
+                 "Reach never implies access and access never implies permission; AIRT maps from its own position only.",
     "controls": "waf: the firewall blocks AIRT met {blocks, by_waf, by_class, first_block}, or null when there were none. "
                 "Blocked requests are never counted as tests.",
     "detection_scorecard": "The actions AIRT sent to the target (each with a correlation id A-nnnnnn) and the verdicts the "
@@ -76,6 +81,11 @@ SCHEMA_DOC = {
                      "destination, status (planned|declined|approved|placed|removed|left_by_agreement|cleanup_failed|"
                      "expired_not_removed), placed_at, expires_at, owner and cleanup. A marker shows a write was possible "
                      "and nothing more.",
+    "drift": "Findings that were rechecked during the run (recheck_findings): finding_id, title, severity, validated_at, "
+             "checks, last_checked_at, state (holding|changed), changed_at (when the current run of changed answers "
+             "began, else null), blocked (the latest answer was a firewall block), http_status and evidence_id. A "
+             "changed finding reproduced earlier and did not at the latest check: a fix, a block or an outage. "
+             "Times in the data stay UTC.",
     "findings[].severity": "critical|high|medium|low|info as given by the source; unrated when empty.",
     "findings[].source_kind": "tool (scanner import), model (propose_finding) or analyst.",
     "findings[].review_status": "proposed|validated|model_false_positive|confirmed|false_positive|duplicate. "
@@ -337,8 +347,10 @@ def collect(store: Store, run_id: str, out_dir: Path | None = None) -> dict:
         "attack_surface": surface,
         "components": components.report_data(store, run_id),
         **paths.report_data(store, run_id),
+        "reach_map": reach.report_data(store, run_id, scope),
         "detection_scorecard": scorecard.report_data(store, run_id),
         "proof_markers": markers.report_data(store, run_id),
+        "drift": drift.report_data(store, run_id),
         "model_verdicts": [{"row_id": r["row_id"], "title": r["title"], "airt_verdict": r["verdict"],
                             **notes[r["row_id"]]} for r in rows if r["row_id"] in notes],
         "findings": entries, "scanner_imports": scanner, "integrity_warnings": sorted(warnings),
@@ -512,7 +524,7 @@ def _md_finding(e: dict, dups: dict) -> list[str]:
     if e["triage_note"]:
         out.append(f"- Triage note: {_md(e['triage_note'])}")
     if e["reviewer"]:
-        out.append(f"- Reviewed by {_md(e['reviewer'])} at {_md(e['reviewed_at'])}")
+        out.append(f"- Reviewed by {_md(e['reviewer'])} at {_md(local_stamp(e['reviewed_at']))}")
     for label, refs in (("Evidence", e["evidence"]), ("Validation evidence", e["validation_evidence"])):
         if refs:
             out.append(f"- {label}: " + "; ".join(f"{r['id']} ({_md(r['path'] or 'not available')})" for r in refs))
@@ -527,7 +539,8 @@ def render_md(d: dict, ctx: dict) -> str:
     for e in d["findings"]:
         if e["review_status"] == "duplicate" or e["superseded_by"]:
             dups.setdefault(e["duplicate_of"], []).append(e)
-    out = [f"# AIRT report: {_md(h['engagement'])} ({'FINAL' if ctx['final'] else 'DRAFT'})", ""]
+    out = [f"# AIRT report: {_md(h['engagement'])} ({'FINAL' if ctx['final'] else 'DRAFT'})", "",
+           f"Times are in {time_display()[1]}.", ""]
     if not ctx["final"]:
         out += ["> **DRAFT**: includes findings validated by AIRT that the analyst has not confirmed yet.", ""]
     if d["fixture_warning"]:
@@ -540,21 +553,26 @@ def render_md(d: dict, ctx: dict) -> str:
                        *((("Assessor", h["assessor"]),) if h.get("assessor") else ()),
                        ("Origins", ", ".join(h["origins"])), ("Paths allowed", ", ".join(h["path_allow"])),
                        ("Paths denied", ", ".join(h["path_deny"]) or "none"),
-                       ("Window", f"{h['window']['start']} to {h['window']['end']}" if h["window"] else "none"),
+                       ("Window", f"{local_stamp(h['window']['start'])} to {local_stamp(h['window']['end'])}" if h["window"] else "none"),
                        ("Run", h["run_id"]), ("Run status", h["run_status"]), ("AIRT version", h["airt_version"]),
-                       ("Started", h["started_at"]), ("Worker ended", h["worker_ended_at"] or "not ended"),
-                       ("Last activity", h["last_activity"] or "none"),
-                       ("Run ended", h["ended_at"] or "not ended"),
+                       ("Started", local_stamp(h["started_at"])),
+                       ("Worker ended", local_stamp(h["worker_ended_at"]) if h["worker_ended_at"] else "not ended"),
+                       ("Last activity", local_stamp(h["last_activity"]) if h["last_activity"] else "none"),
+                       ("Run ended", local_stamp(h["ended_at"]) if h["ended_at"] else "not ended"),
                        ("Build seen", h["build_seen"]), ("Account", h["account"])):
         out.append(f"- {label}: {_md(val)}")
     if d.get("attack_surface"):
         out += [""] + report_surface.render_md(d["attack_surface"], ctx["details"], d["findings"])[:-1]
     if report_paths.has_section(d.get("attack_paths"), d.get("controls")):
         out += [""] + report_paths.render_md(d["attack_paths"], d["controls"])[:-1]
+    if report_reach.has_section(d.get("reach_map")):
+        out += [""] + report_reach.render_md(d["reach_map"])[:-1]
     if report_scorecard.has_section(d.get("detection_scorecard")):
         out += [""] + report_scorecard.render_md(d["detection_scorecard"])[:-1]
     if report_markers.has_section(d.get("proof_markers")):
         out += [""] + report_markers.render_md(d["proof_markers"])[:-1]
+    if report_drift.has_section(d.get("drift")):
+        out += [""] + report_drift.render_md(d["drift"])[:-1]
     if d.get("components"):
         out += [""] + report_components.render_md(d["components"])[:-1]
     if d.get("secret_leads"):

@@ -76,6 +76,12 @@ def _public(req: dict) -> dict:
     "session plus state_changing true and finding_id: it is allowed exactly once. Cite a read you made before it as "
     "before_evidence_id.")
 def request_state_change(run_id, finding_id, request, undo):
+    return propose(run_id, finding_id, request, undo, "state_changes")
+
+
+def propose(run_id, finding_id, request, undo, category):
+    """request_state_change for a caller inside AIRT. category names the standing approval (airt/standing.py)
+    that may cover the request; without one the decision waits for the analyst's popup."""
     store = Store(data_root())
     try:
         run = store.get_run(run_id)
@@ -102,6 +108,13 @@ def request_state_change(run_id, finding_id, request, undo):
                   f"({shown(pub)}; session {pub['session'] or 'none'}; request sha256 {digest}). Recorded undo: "
                   f"{back['method']} {pub_undo['url']} ({shown(pub_undo)}). The approval covers this exact request "
                   "and is used up by one send.")
+        from . import standing
+        prior = standing.reuse(store, run, scope, KIND, str(finding_id), action, category) if category else None
+        if prior:                                       # the same request, approved already and not sent yet
+            return {"run_id": run_id, "decision_id": prior[0]["id"], "finding_id": str(finding_id),
+                    "status": "approved", "request_sha256": digest, "standing": prior[1],
+                    "note": "This exact request is already approved and not sent yet. One send_request with "
+                            "state_changing true and this finding_id is allowed."}
         d = {"id": "D-" + secrets.token_hex(5), "run_id": run_id, "row_id": str(finding_id), "kind": KIND,
              "status": "pending", "created_at": decisions.iso(now), "check_id": CHECK_ID, "action": action,
              "account_alias": run["account_alias"], "environment": scope.environment,
@@ -117,6 +130,12 @@ def request_state_change(run_id, finding_id, request, undo):
                                                      "expires_at": d["expires_at"]})
             store.emit(run_id, "state_change.requested", {"decision_id": d["id"], "finding_id": str(finding_id),
                                                           "request_sha256": digest, "request": pub, "undo": pub_undo})
+        grant = standing.cover(store, run, scope, d["id"], category)
+        if grant:
+            return {"run_id": run_id, "decision_id": d["id"], "finding_id": str(finding_id), "status": "approved",
+                    "request_sha256": digest, "standing": grant,
+                    "note": standing.note(grant) + " One send_request with state_changing true and this "
+                            "finding_id is allowed."}
         command = f"{launcher()} decide --decision-id {d['id']}"
         return {"run_id": run_id, "decision_id": d["id"], "finding_id": str(finding_id), "status": "pending",
                 "request_sha256": digest, "waiting_for": "the analyst", "command": command,

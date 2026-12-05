@@ -11,8 +11,8 @@ import html
 import io
 import re
 
-from . import report_components, report_markers, report_paths, report_scorecard, report_surface
-from .common import OpError
+from . import report_components, report_drift, report_markers, report_paths, report_reach, report_scorecard, report_surface
+from .common import OpError, local_stamp, time_display
 
 BLUE, DARK, BORDER, INK = "1F4E79", "1F4E79", "2E75B6", "1A1A1A"
 SEV_COLOR = {"critical": "7B1FA2", "high": "C62828", "medium": "EF6C00", "low": "2E7D32", "info": "1565C0",
@@ -229,9 +229,9 @@ def build_html(d: dict, ctx: dict, pngs: dict) -> str:
          f"<p><span class='badge {'final' if final else 'draft'}'>{mode}</span></p>"
          + _kv_table((("Authorization reference", h["authorization_ref"]), ("Environment", h["environment"]),
                       *((("Assessor", h["assessor"]),) if h.get("assessor") else ()),
-                      ("Origins", ", ".join(h["origins"])), ("Run", h["run_id"]), ("Started", h["started_at"]),
-                      ("Report generated", d["generated_at"]), ("AIRT version", h["airt_version"])))
-         + "</div>"]
+                      ("Origins", ", ".join(h["origins"])), ("Run", h["run_id"]), ("Started", local_stamp(h["started_at"])),
+                      ("Report generated", local_stamp(d["generated_at"])), ("AIRT version", h["airt_version"])))
+         + f"<p>Times are in {_e(time_display()[1])}.</p></div>"]
     if d["fixture_warning"]:
         b.append("<p class='warn'>WARNING: this report contains sample data. " + _e("; ".join(d["fixture_reasons"]))
                  + " Fixture results are not observations of the target.</p>")
@@ -260,9 +260,9 @@ def build_html(d: dict, ctx: dict, pngs: dict) -> str:
     b.append("<h2>Scope and methodology</h2>" + _kv_table((
         ("Origins", ", ".join(h["origins"])), ("Paths allowed", ", ".join(h["path_allow"])),
         ("Paths denied", ", ".join(h["path_deny"]) or "none"),
-        ("Window", f"{h['window']['start']} to {h['window']['end']}" if h["window"] else "none"),
-        ("Run status", h["run_status"]), ("Worker ended", h["worker_ended_at"] or "not ended"),
-        ("Last activity", h["last_activity"] or "none"), ("Build seen", h["build_seen"]), ("Account", h["account"]),
+        ("Window", f"{local_stamp(h['window']['start'])} to {local_stamp(h['window']['end'])}" if h["window"] else "none"),
+        ("Run status", h["run_status"]), ("Worker ended", local_stamp(h["worker_ended_at"]) if h["worker_ended_at"] else "not ended"),
+        ("Last activity", local_stamp(h["last_activity"]) if h["last_activity"] else "none"), ("Build seen", h["build_seen"]), ("Account", h["account"]),
         ("Tools used", ", ".join(ctx["tools"]) or "none"),
         ("Shell isolation", a["shell_isolation"]),
         ("Autonomous activity", f"{a['send_request_requests']} send_request requests, {a['run_shell_commands']} shell "
@@ -272,10 +272,14 @@ def build_html(d: dict, ctx: dict, pngs: dict) -> str:
         b.append(report_surface.render_html(d["attack_surface"], ctx["details"], d["findings"]))
     if report_paths.has_section(d.get("attack_paths"), d.get("controls")):
         b.append(report_paths.render_html(d["attack_paths"], d["controls"]))
+    if report_reach.has_section(d.get("reach_map")):
+        b.append(report_reach.render_html(d["reach_map"]))
     if report_scorecard.has_section(d.get("detection_scorecard")):
         b.append(report_scorecard.render_html(d["detection_scorecard"]))
     if report_markers.has_section(d.get("proof_markers")):
         b.append(report_markers.render_html(d["proof_markers"]))
+    if report_drift.has_section(d.get("drift")):
+        b.append(report_drift.render_html(d["drift"]))
     if d.get("components"):
         b.append(report_components.render_html(d["components"]))
     if d.get("secret_leads"):
@@ -570,8 +574,9 @@ def build_docx(d: dict, ctx: dict, pngs: dict, path) -> None:
     _docx_table(doc, ("Field", "Value"), [
         ("Authorization reference", h["authorization_ref"]), ("Environment", h["environment"]),
         *((("Assessor", h["assessor"]),) if h.get("assessor") else ()),
-        ("Origins", ", ".join(h["origins"])), ("Run", h["run_id"]), ("Started", h["started_at"]),
-        ("Report generated", d["generated_at"]), ("AIRT version", h["airt_version"])])
+        ("Origins", ", ".join(h["origins"])), ("Run", h["run_id"]), ("Started", local_stamp(h["started_at"])),
+        ("Report generated", local_stamp(d["generated_at"])), ("AIRT version", h["airt_version"])])
+    doc.add_paragraph(f"Times are in {time_display()[1]}.")
     if d["fixture_warning"]:
         doc.add_paragraph("WARNING: this report contains sample data. " + "; ".join(d["fixture_reasons"])).runs[0].bold = True
     if not final:
@@ -599,9 +604,9 @@ def build_docx(d: dict, ctx: dict, pngs: dict, path) -> None:
     _docx_table(doc, ("Field", "Value"), [
         ("Origins", ", ".join(h["origins"])), ("Paths allowed", ", ".join(h["path_allow"])),
         ("Paths denied", ", ".join(h["path_deny"]) or "none"),
-        ("Window", f"{h['window']['start']} to {h['window']['end']}" if h["window"] else "none"),
-        ("Run status", h["run_status"]), ("Worker ended", h["worker_ended_at"] or "not ended"),
-        ("Last activity", h["last_activity"] or "none"), ("Tools used", ", ".join(ctx["tools"]) or "none"),
+        ("Window", f"{local_stamp(h['window']['start'])} to {local_stamp(h['window']['end'])}" if h["window"] else "none"),
+        ("Run status", h["run_status"]), ("Worker ended", local_stamp(h["worker_ended_at"]) if h["worker_ended_at"] else "not ended"),
+        ("Last activity", local_stamp(h["last_activity"]) if h["last_activity"] else "none"), ("Tools used", ", ".join(ctx["tools"]) or "none"),
         ("Shell isolation", a["shell_isolation"]),
         ("Autonomous activity", f"{a['send_request_requests']} send_request requests, {a['run_shell_commands']} shell "
                                 f"commands, {a['blocked_connections']} blocked connections")])
@@ -609,10 +614,14 @@ def build_docx(d: dict, ctx: dict, pngs: dict, path) -> None:
         report_surface.render_docx(doc, _docx_table, d["attack_surface"], ctx["details"], d["findings"])
     if report_paths.has_section(d.get("attack_paths"), d.get("controls")):
         report_paths.render_docx(doc, _docx_table, d["attack_paths"], d["controls"])
+    if report_reach.has_section(d.get("reach_map")):
+        report_reach.render_docx(doc, _docx_table, d["reach_map"])
     if report_scorecard.has_section(d.get("detection_scorecard")):
         report_scorecard.render_docx(doc, _docx_table, d["detection_scorecard"])
     if report_markers.has_section(d.get("proof_markers")):
         report_markers.render_docx(doc, _docx_table, d["proof_markers"])
+    if report_drift.has_section(d.get("drift")):
+        report_drift.render_docx(doc, _docx_table, d["drift"])
     if d.get("components"):
         report_components.render_docx(doc, _docx_table, d["components"])
     if d.get("secret_leads"):

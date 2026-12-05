@@ -136,6 +136,15 @@ class Scope:
                                "max_requests": int(mr.get("max_requests", 200)), "methods": methods}
         self.markers = self._markers(data.get("markers"))
         self.secret_checks = self._secret_checks(data.get("secret_checks"))
+        hop = data.get("hop_limit")                 # how many findings deep a chain may go before the analyst is asked
+        if hop is not None and (isinstance(hop, bool) or not isinstance(hop, int) or not 0 <= hop <= 12):
+            raise OpError("manifest hop_limit must be a whole number from 0 to 12 (how many steps a chain of findings "
+                          "may take past its first finding)", "bad_manifest")
+        self.hop_limit: int | None = hop
+        from .standing import parse as _standing            # what the analyst approves once, with a number each
+        self.standing: dict[str, int] = _standing(data.get("standing"), {
+            "model_requests": self.model_requests["enabled"], "markers": self.markers["enabled"],
+            "secret_checks": self.secret_checks["enabled"]})
         self.budgets = data.get("budgets") or {}
         w = data.get("window") or {}
         try:

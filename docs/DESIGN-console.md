@@ -152,7 +152,18 @@ The score for a run:
 
 Built so far (2.5.0): `record_stop_line` writes the stop-line record against a finding, `list_paths` lays out
 each chain of findings with its stop lines, and the report shows them under Attack paths. Both operations read
-and record; neither sends a request. The mapping of what is reachable from a confirmed weakness is not built.
+and record; neither sends a request.
+
+Built in 2.6.0: the reach map. `record_reach` records one claim about an in-scope asset (reach, access or
+permission) with the evidence that shows it, and an optional verdict (real, likely decoy, undetermined) with
+reasons. `reach_map` reads the recon inventory, the findings, those claims and the stop lines, and returns each
+asset with the three claims side by side, the in-scope assets that gave no answer, the untaken steps with their
+hop and whether the hop limit covers them, and the likely decoys. Both operations read and record.
+
+One limit holds: AIRT draws the map from its own position. It sends no request from a system it got into, so a
+segment that only a foothold can see appears in the map as an untaken step (`performed: false`) and never as a
+reached asset. The first bullet of this part describes mapping from a confirmed weakness; that mapping is not
+built.
 
 
 ## Part 4: detection scorecard

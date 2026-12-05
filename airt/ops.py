@@ -670,7 +670,8 @@ def authorize_active_with_provider(provider, run_id, decline=False) -> dict:
             return {"run_id": run_id, "auth_id": current["id"], "status": "approved",
                     "decided_at": current["decided_at"],
                     "note": "active testing is already authorized for this run"}
-        proposal = authz.popup_proposal(a, scope)
+        from . import standing
+        proposal = authz.popup_proposal(a, scope, standing.used_counts(store, run_id, scope))
         _print_auth({**a, "options": proposal.get("options")})
         digest = authz.auth_digest(a)
         proposed = authz._event_payload(store, "authorization.proposed", a["id"])
@@ -695,6 +696,8 @@ def authorize_active_with_provider(provider, run_id, decline=False) -> dict:
             if requested:
                 granted = authz.record_grants(store, approved, requested, ticked)
                 out["powers"] = {"granted": granted, "not_granted": [p for p in requested if p not in granted]}
+            if standing.requested(scope):
+                out["standing"] = standing.record(store, approved, scope, ticked)
             return out
         if answer == "declined":
             authz.decline(store, a["id"])
@@ -736,6 +739,9 @@ def authz_status(run_id):
             out["network"] = scope.net.describe()
             out["powers"] = {"requested": requested, "granted": granted,
                              "not_granted": [p for p in requested if p not in granted]}
+        from . import standing
+        if standing.requested(scope):
+            out["standing"] = standing.usage(store, run, scope)
         if not ok:
             out["next_action"] = f"authorize_active --run-id {run_id}"
         return out
@@ -943,7 +949,7 @@ for _mod in ("airt.adapters.ops", "airt.browser.ops", "airt.intake", "airt.probe
              "airt.toolbelt", "airt.retest", "airt.compare", "airt.login", "airt.traffic", "airt.worker_share", "airt.runner",
              "airt.workflow", "airt.critique", "airt.escalate", "airt.artifact", "airt.openapi", "airt.scope_amend", "airt.state_change", "airt.batch", "airt.hints", "airt.lenses", "airt.packets",
              "airt.payloads", "airt.assets", "airt.recon", "airt.infra_validate", "airt.components", "airt.leaks", "airt.paths", "airt.scorecard",
-             "airt.markers", "airt.secretcheck"):
+             "airt.markers", "airt.secretcheck", "airt.drift", "airt.reach"):
     try:
         __import__(_mod)
     except ImportError:

@@ -9,18 +9,21 @@ inferred: an action nobody reviewed stays `not_reviewed`. Nothing here sends tra
 """
 from __future__ import annotations
 
+import calendar
 import csv
 import hashlib
 import json
 import re
+import socket
+import zipfile
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
 
 import yaml
 
-from . import coverage, findings, paths, redact, waf
-from .common import OpError, data_root, now_iso
+from . import __version__, coverage, findings, paths, redact, reference, waf
+from .common import OpError, data_root, local_iso, now_iso, time_display
 from .ops import guard, op
 from .store import Store
 
@@ -427,13 +430,19 @@ def report_data(store: Store, run_id: str) -> dict:
 
 
 # ------------------------------------------------------------------ the export
-CSV_COLUMNS = ("action_id", "ts_utc", "kind", "method", "target", "host", "test_class", "test_family", "test_param",
+CSV_COLUMNS = ("action_id", "ts_utc", "time_local", "kind", "method", "target", "host", "test_class", "test_family", "test_param",
                "evidence_id", "status", "outcome", "control", "technique", "attack_id", "expected_telemetry",
                "verdict", "by", "alert_ref", "detected_at", "note")
 
 
 def _action_record(a: dict) -> dict:
-    return {"record": "action", **a}
+    """An action as the JSONL export writes it: ts_local (the analyst's zone) follows the UTC time."""
+    out: dict = {"record": "action"}
+    for k, v in a.items():
+        out[k] = v
+        if k == "ts_utc":
+            out["ts_local"] = local_iso(v)
+    return out
 
 
 def _control_blocks(store: Store, run_id: str, acts: list[dict], after: int) -> list[dict]:
@@ -475,13 +484,125 @@ def _stop_records(store: Store, run_id: str) -> list[dict]:
     return [{"record": "stop_line", **{k: s.get(k) for k in keys}} for s in paths.stop_lines(store, run_id)]
 
 
+# The constant fields of an OCSF Detection Finding event. Names and ids are from schema.ocsf.io, version 1.10.0, class
+# detection_finding (uid 2004); an activity record states what AIRT did, so it is informational and not an alert.
+OCSF = {"version": "1.10.0", "class_uid": 2004, "class_name": "Detection Finding", "category_uid": 2,
+        "category_name": "Findings", "activity_id": 1, "activity_name": "Create", "type_uid": 200401,
+        "severity_id": 1, "severity": "Informational", "is_alert": False, "finding_type": "Red team activity"}
+
+
+def _millis(ts: str) -> int:
+    dt = _when(ts, "ts_utc")
+    return calendar.timegm(dt.utctimetuple()) * 1000 + dt.microsecond // 1000
+
+
+def _attack(attack_id: str, fallback) -> dict:
+    """The ATT&CK entry of a technique: name from the offline reference, and the tactic only when the reference holds it."""
+    entry = next((e for e in reference._entries() if e["type"] == "attack" and e["id"] == attack_id), {})
+    out = {"technique": {"uid": attack_id, "name": entry.get("name") or fallback or attack_id}}
+    tactic = entry.get("tactic")
+    if isinstance(tactic, dict) and tactic.get("uid") and tactic.get("name"):
+        out["tactic"] = {"uid": tactic["uid"], "name": tactic["name"]}
+    return out
+
+
+def _message(record: dict) -> str:
+    """The one plain sentence both the OCSF message and the UDM description use."""
+    title = record.get("technique") or record.get("kind")
+    where = record.get("target") or record.get("host") or "the target"
+    return f"AIRT ran {title} against {where}: outcome {record.get('outcome')}."
+
+
+def ocsf_event(record: dict, run_id: str, engagement) -> dict:
+    """One OCSF Detection Finding event from an action record as the JSONL export writes it (already scrubbed). The
+    action id is the correlation id: the record has no other. Every field of the record stays under unmapped.airt."""
+    when = _millis(record["ts_utc"])
+    aid = record["action_id"]
+    title = record.get("technique") or record.get("kind")
+    info = {"uid": aid, "title": title, "created_time": when, "types": [OCSF["finding_type"]]}
+    if record.get("attack_id"):
+        info["attacks"] = [_attack(record["attack_id"], record.get("technique"))]
+    event = {"class_uid": OCSF["class_uid"], "class_name": OCSF["class_name"], "category_uid": OCSF["category_uid"],
+             "category_name": OCSF["category_name"], "activity_id": OCSF["activity_id"],
+             "activity_name": OCSF["activity_name"], "type_uid": OCSF["type_uid"], "time": when,
+             "timezone_offset": time_display()[0], "severity_id": OCSF["severity_id"], "severity": OCSF["severity"], "is_alert": OCSF["is_alert"],
+             "message": _message(record),
+             "metadata": {"version": OCSF["version"], "product": {"name": "AIRT", "vendor_name": "AIRT",
+                                                                  "version": __version__},
+                          "correlation_uid": aid, "uid": aid},
+             "finding_info": info,
+             "unmapped": {"airt": {"run_id": run_id, "engagement": engagement,
+                                   **{k: v for k, v in record.items() if k != "record"}}}}
+    return redact.scrub(event)
+
+
+# Field names of a Google SecOps UDM event, from Google's UDM field list (cloud.google.com/chronicle/docs/reference/udm-field-list).
+UDM = {"vendor_name": "AIRT", "product_name": "AIRT", "application": "AIRT", "severity": "INFORMATIONAL",
+       "http_type": "NETWORK_HTTP", "generic_type": "GENERIC_EVENT", "outcome_key": "airt_outcome",
+       "detection_key": "airt_detection", "local_key": "airt_time_local", "run_key": "airt_run_id",
+       "telemetry_key": "airt_expected_telemetry"}
+
+
+def udm_event(record: dict, run_id: str) -> dict:
+    """One UDM event from an action record as the JSONL export writes it (already scrubbed). NETWORK_HTTP when the
+    record has an http(s) target and a method, else GENERIC_EVENT. No other top-level keys than UDM's."""
+    from urllib.parse import urlsplit
+    target = str(record.get("target") or "")
+    method = record.get("method")
+    try:
+        parts = urlsplit(target)
+        port = parts.port
+    except ValueError:
+        parts, port = urlsplit(""), None
+    http = parts.scheme in ("http", "https") and bool(method)
+    title = record.get("technique") or record.get("kind")
+    event: dict = {"metadata": {"event_timestamp": _iso(_when(record["ts_utc"], "ts_utc")),
+                                "event_type": UDM["http_type"] if http else UDM["generic_type"],
+                                "vendor_name": UDM["vendor_name"], "product_name": UDM["product_name"],
+                                "product_version": __version__, "product_log_id": record["action_id"],
+                                "product_event_type": record.get("kind"), "description": _message(record)},
+                   "principal": {"hostname": socket.gethostname(), "application": UDM["application"]}}
+    if target:
+        where: dict = {}
+        if parts.scheme:
+            where["url"] = target
+        host = record.get("host") or parts.hostname
+        if host:
+            where["hostname"] = host
+        if port is None and parts.scheme in ("http", "https"):
+            port = 443 if parts.scheme == "https" else 80
+        if port is None and not parts.scheme and target.rpartition(":")[2].isdigit():
+            port = int(target.rpartition(":")[2])
+        if port is not None:
+            where["port"] = port
+        event["target"] = where
+    if http:
+        status = record.get("status")
+        event["network"] = {"application_protocol": parts.scheme.upper(),
+                            "http": {"method": str(method), **({"response_code": int(status)} if status is not None else {})}}
+    detection = (record.get("detection") or {}).get("verdict")
+    fields = [{"key": UDM["outcome_key"], "value": str(record.get("outcome"))},
+              {"key": UDM["detection_key"], "value": str(detection)},
+              {"key": UDM["local_key"], "value": str(record.get("ts_local"))},
+              {"key": UDM["run_key"], "value": str(run_id)}]
+    if record.get("expected_telemetry"):
+        fields.append({"key": UDM["telemetry_key"], "value": " | ".join(str(x) for x in record["expected_telemetry"])})
+    result: dict = {"summary": str(title), "severity": UDM["severity"], "detection_fields": fields}
+    if record.get("attack_id"):
+        tech = _attack(record["attack_id"], record.get("technique"))["technique"]
+        result["attack_details"] = {"techniques": [{"id": tech["uid"], "name": tech["name"]}]}
+    event["security_result"] = [result]
+    return redact.scrub(event)
+
+
 def _csv_text(acts: list[dict]) -> str:
     import io
     buf = io.StringIO()
     w = csv.writer(buf, lineterminator="\r\n")
     w.writerow(CSV_COLUMNS)
     for a in acts:
-        flat = {**a, **a["detection"], "expected_telemetry": " | ".join(a["expected_telemetry"])}
+        flat = {**a, **a["detection"], "time_local": local_iso(a["ts_utc"]),
+                "expected_telemetry": " | ".join(a["expected_telemetry"])}
         w.writerow([guard(flat.get(c)) for c in CSV_COLUMNS])
     return buf.getvalue()
 
@@ -491,7 +612,10 @@ def _csv_text(acts: list[dict]) -> str:
     "A-nnnnnn, time, kind, target with the query string blanked, the class it tested, the technique and ATT&CK id, "
     "the log evidence a defender should find, the verdict recorded for it), the requests a control blocked, the "
     "findings and the stop lines. format jsonl (default; first line a header with schema airt.activity/1, then one "
-    "record per line) or csv (actions only). since is an action id: only actions and control blocks after it are "
+    "record per line), csv (actions only), ocsf (actions only, one OCSF 1.10.0 Detection Finding event per line, "
+    "file name ending .ocsf.jsonl, the detection state under unmapped.airt) or udm (actions only, one Google SecOps "
+    "UDM event per line, file name ending .udm.jsonl, the detection state in security_result.detection_fields). "
+    "Every format also carries the time in the analyst's zone (config.yaml time offset and label). since is an action id: only actions and control blocks after it are "
     "written, so a reader can poll. source (up to 100 characters) is the tester's source address, for the defenders "
     "to match. Never writes headers, bodies, cookie or token values. Writes a file in the run's exports folder and "
     "returns path, format, records, sha256, last_action_id and schema; sends nothing.", exposure="passive")
@@ -500,8 +624,8 @@ def export_activity(run_id, format="jsonl", since=None, source=None):
     try:
         run = store.get_run(run_id)
         fmt = str(format or "jsonl").strip().lower()
-        if fmt not in ("jsonl", "csv"):
-            raise OpError("format must be jsonl or csv", "bad_input")
+        if fmt not in ("jsonl", "csv", "ocsf", "udm"):
+            raise OpError("format must be jsonl, csv, ocsf or udm", "bad_input")
         after = 0
         if str(since or "").strip():
             m = ACTION_ID.fullmatch(str(since).strip().upper())
@@ -516,6 +640,16 @@ def export_activity(run_id, format="jsonl", since=None, source=None):
             text_out = _csv_text(acts)
             records = len(acts)
             counts = {"actions": records}
+        elif fmt == "ocsf":
+            text_out = "".join(json.dumps(ocsf_event(redact.scrub(_action_record(a)), run_id, run["engagement_id"]),
+                                          ensure_ascii=False, separators=(",", ":")) + "\n" for a in acts)
+            records = len(acts)
+            counts = {"actions": records}
+        elif fmt == "udm":
+            text_out = "".join(json.dumps(udm_event(redact.scrub(_action_record(a)), run_id), ensure_ascii=False,
+                                          separators=(",", ":")) + chr(10) for a in acts)
+            records = len(acts)
+            counts = {"actions": records}
         else:
             found, stops = _finding_records(store, run_id), _stop_records(store, run_id)
             body = [_action_record(a) for a in acts] + blocks + found + stops
@@ -528,7 +662,7 @@ def export_activity(run_id, format="jsonl", since=None, source=None):
         data = text_out.encode("utf-8")
         out_dir = store.data_root / "exports" / run_id
         out_dir.mkdir(parents=True, exist_ok=True)
-        out = out_dir / f"activity.{fmt}"
+        out = out_dir / (f"activity.{fmt}.jsonl" if fmt in ("ocsf", "udm") else f"activity.{fmt}")
         out.write_bytes(data)
         digest = hashlib.sha256(data).hexdigest()
         last = acts[-1]["action_id"] if acts else (str(since).strip().upper() if after else None)
@@ -539,3 +673,72 @@ def export_activity(run_id, format="jsonl", since=None, source=None):
                 "last_action_id": last, "schema": SCHEMA}
     finally:
         store.close()
+
+
+PACK_README = ("AIRT session pack for run {run_id}. Times a person reads are in {zone}; stored times are UTC.",
+               "activity.jsonl: every action AIRT sent, with the control blocks, findings and stop lines (airt.activity/1).",
+               "activity.csv: the actions only, one row each, for a spreadsheet.",
+               "activity.ocsf.jsonl: the actions as OCSF 1.10.0 Detection Finding events.",
+               "activity.udm.jsonl: the actions as Google SecOps UDM events.",
+               "report.pdf: the engagement report (a draft).",
+               "report.html: the same report as one self-contained web page.",
+               "findings.json: the report's data (schema airt.findings/1).",
+               "reach-map.json: for each in-scope asset, what the evidence shows about reach, access and permission, "
+               "the steps recorded and not taken, and the likely decoys.",
+               "A verdict appears only when the defenders gave one; not_reviewed means nobody looked.")
+
+
+@op(("run_id",), (),
+    "Write the session pack for the defence team: one zip, session-pack-<run_id>.zip, in the run's exports folder with "
+    "the activity ledger as JSONL, CSV, OCSF and Google UDM (export_activity), the draft report as PDF and HTML, "
+    "findings.json and a README.txt that names each file and the time zone used for local times. A PDF that cannot be "
+    "built on this machine is left out and the result says so in note. Returns path, files [{name, bytes}], actions "
+    "and time_zone. Writes files; sends nothing to the target.", exposure="passive")
+def export_session_pack(run_id):
+    from .report import build_report
+    store = Store(data_root())
+    try:
+        store.get_run(run_id)
+        out_dir = store.data_root / "exports" / run_id
+    finally:
+        store.close()
+    sources, note = {}, None
+    exported = {fmt: export_activity(run_id, fmt) for fmt in ("jsonl", "csv", "ocsf", "udm")}
+    for fmt, name in (("jsonl", "activity.jsonl"), ("csv", "activity.csv"), ("ocsf", "activity.ocsf.jsonl"),
+                      ("udm", "activity.udm.jsonl")):
+        sources[name] = Path(exported[fmt]["path"])
+    made = build_report(run_id, "html,json", False)["files"]
+    sources["report.html"], sources["findings.json"] = Path(made["html"]), Path(made["json"])
+    from .reach import reach_map
+    reach_json = json.dumps(redact.scrub(reach_map(run_id)), indent=2, ensure_ascii=False).encode("utf-8")
+    try:
+        sources["report.pdf"] = Path(build_report(run_id, "pdf", False)["files"]["pdf"])
+    except OpError as e:
+        note = f"the PDF was left out: {e}"
+    zone = time_display()[1]
+    lines = [t.format(run_id=run_id, zone=zone) for t in PACK_README if note is None or not t.startswith("report.pdf")]
+    readme = chr(10).join(lines) + chr(10)
+    order = ("activity.jsonl", "activity.csv", "activity.ocsf.jsonl", "activity.udm.jsonl", "report.pdf", "report.html",
+             "findings.json")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "reach-map.json").write_bytes(reach_json)
+    sources["reach-map.json"] = out_dir / "reach-map.json"
+    order = (*order, "reach-map.json")
+    path = out_dir / f"session-pack-{run_id}.zip"
+    files = []
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        for name in order:
+            if name in sources:
+                data = sources[name].read_bytes()
+                z.writestr(name, data)
+                files.append({"name": name, "bytes": len(data)})
+        z.writestr("README.txt", readme.encode("utf-8"))
+        files.append({"name": "README.txt", "bytes": len(readme.encode("utf-8"))})
+    store = Store(data_root())
+    try:
+        store.emit(run_id, "activity.pack_exported", {"path": str(path), "files": [f["name"] for f in files],
+                                                      "actions": exported["ocsf"]["records"]})
+    finally:
+        store.close()
+    return {"run_id": run_id, "path": str(path), "files": files, "actions": exported["ocsf"]["records"],
+            "time_zone": zone, **({"note": note} if note else {})}

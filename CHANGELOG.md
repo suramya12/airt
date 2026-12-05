@@ -11,6 +11,11 @@ release keeps the same limits: scope from the manifest, a run-level approval for
   claim nobody verified fails until the model proves it or writes a severity note.
 - **Reach, access and permission are separate claims.** `record_stop_line` takes `establishes` (`reach`, `access`
   or `permission`) with observed evidence, and the report prints which one a stop line shows.
+- **Reach map.** `record_reach` records one claim about an in-scope asset with its evidence: it answered, it let
+  an account in, or it allowed a named operation. `reach_map` lays out each asset with the three claims side by
+  side, the in-scope assets that gave no answer, the steps AIRT recorded and left untaken, and the assets the
+  model judged a likely decoy. The report, the console and the session pack (`reach-map.json`) show it. AIRT draws
+  the map from its own position: it sends no request from a system it got into.
 - **A validation queue for leaked credentials.** `export_secret_queue` writes the secrets AIRT noticed (masked
   form, fingerprint, place) as CSV or JSON for the client. You load their answers with `import_secret_queue` or
   `confirm_secret_status`. The model may mark a secret `suspected`; it cannot record what the client said.
@@ -31,6 +36,38 @@ release keeps the same limits: scope from the manifest, a run-level approval for
   detected, no telemetry and not reviewed as five different things.
 - **Console command view.** With a run selected, the console shows the scorecard counts, techniques, attack paths,
   the credential queue and the markers, and writes the two export files. It reads only.
+- **TSUBA console.** The local console has a dark, minimal look, the TSUBA name and a status line in the header. New
+  engagement shows four fields and an effort slider; a `brand` block in `config.yaml` sets the name, organisation
+  line and logo.
+- **Approve up front.** New engagement takes your numbers for consequential actions, state-changing proofs, proof
+  markers, credential identity checks and chain depth, and a run length from 1 to 24 hours (it sets the minutes
+  budget and how long the approval lasts), and writes the matching `standing`, `markers`,
+  `secret_checks` and `hop_limit` sections into the manifest. A value the manifest refuses comes back in the dialog.
+- **Needs you.** The console lists each pending decision and the run approval with its exact terminal command and a
+  Copy button, shows how much of each up-front number is used, and the header status line names what waits for you.
+  The console shows these commands and never runs them.
+- **Live feed.** The Command view lists the latest 40 actions with their time, technique, target and outcome, shows
+  findings that stopped reproducing, adds a Stopped reproducing count, one column per detection verdict and a
+  Session pack button. Times follow the `time` setting.
+- **Approvals given once, at the start.** The manifest's `standing` section holds a number for consequential
+  actions, state-changing proofs, proof markers and identity checks. The run's popup lists each with its own tick
+  box. AIRT approves a step under a ticked box until its number runs out, records each use, and asks you past it.
+  A number counts for the whole run. `authz_status` shows what is left.
+- **An approval you can renew.** A run approval lasts `decisions.ttl_minutes` (8 hours unless you set it). Once it
+  runs out, `authorize_active` opens a new popup that says how many of each number are used. A scope amendment
+  keeps your ticks and their count, and its popup says so.
+- **A limit on chains.** `hop_limit` in the manifest caps the steps a chain of findings may take. Past it
+  `propose_finding` refuses with `hop_limit`.
+- **A fix made during the test shows up.** `recheck_findings` replays each proved URL of a finding once, unchanged,
+  and records `holds` or `changed` with the time. AIRT tries no other route. `list_drift` and the report's
+  "Changes seen during the test" table list each change. An answer checked by status code alone says so.
+- **A pack for the defence team.** `export_activity` also writes OCSF Detection Finding events and Google SecOps
+  UDM events. `export_session_pack` puts the four activity files, the PDF and HTML report and the findings JSON in
+  one zip.
+- **Your time zone.** Set `time: {offset, label}` in `config.yaml`. Exports carry that time next to UTC, and the
+  report and console print it.
+- **XBOW benchmark adapter.** `lab/xbow.py` builds a challenge of the public XBOW validation benchmarks with a
+  random flag on 127.0.0.1 and says whether a run captured it.
 - **A refused change demonstrates nothing.** A state-changing request the target answered with an error no longer
   raises a finding to `demonstrated`.
 

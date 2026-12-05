@@ -68,12 +68,14 @@ Every operation AIRT registers, generated from the code by `scripts/gen_docs.py`
 | `export_activity` | Write the run's activity ledger for a defence team: every action AIRT sent to the target (a correlation id A-nnnnnn, time, kind, target with the query string blanked, the class it tested, the technique and ATT&CK id, the log evidence a defender should find, the verdict recorded for it), the requests a control blocked, the findings and the stop lines. | passive | None | Unit tests |
 | `export_csv` | Write the checklist CSV: source columns unchanged plus AIRT columns. | passive | None | Unit tests |
 | `export_secret_queue` | Write the client's validation queue for the secrets AIRT noticed: one row per secret with fingerprint, kind, rule, masked form, where it was seen (addresses without the query string), first_seen, validation, by and note. | passive | None | Unit tests |
+| `export_session_pack` | Write the session pack for the defence team: one zip, session-pack-<run_id>.zip, in the run's exports folder with the activity ledger as JSONL, CSV, OCSF and Google UDM (export_activity), the draft report as PDF and HTML, findings.json and a README.txt that names each file and the time zone used for local times. | passive | None | Unit tests |
 | `get_row` | One row with mapping, state, verdict, evidence ids, attempts. | passive | None | Unit tests |
 | `import_detections` | Analyst only: read the verdicts the defenders filled in a JSON list or a CSV (columns action_id, verdict, by, alert_ref, detected_at, note; the action ids come from export_activity) and record each valid row like record_detection. | human_only | None | Unit tests |
 | `import_sbom` | Read a CycloneDX or SPDX JSON dependency list the analyst names (a file outside AIRT's data folder) and add its components to the run's inventory (how client_sbom). | passive | None | Unit tests |
 | `import_secret_queue` | Analyst only: read the client's filled validation queue (a csv or json file from export_secret_queue, kept outside AIRT's data directory) and record each valid row: columns fingerprint, validation, by, note. | human_only | None | Unit tests |
 | `leave_marker` | Analyst only: record that the client agreed to leave a placed marker where it is. | human_only | None | Unit tests |
 | `list_components` | The component inventory of a run: each library or product AIRT could name from the traffic it already has (script and stylesheet addresses, version banners, generator tags, response headers, exposed dependency manifests) and from a dependency list the client handed over (import_sbom), with its versions, how each was seen (url, body, header, manifest:<file>, client_sbom), the address and the evidence id. | passive | None | Unit tests |
+| `list_drift` | What recheck_findings has seen in this run. | passive | None | Unit tests |
 | `list_findings` | List findings recorded for a run, with provenance, review status and row links. | passive | None | Unit tests |
 | `list_markers` | List the run's proof markers: for each the marker id, finding, destination, address (query blanked), owner, expiry, status, the after-evidence id and the cleanup record. | passive | None | Unit tests |
 | `list_paths` | The run's attack paths: each chain of live findings (chained_from) from its first finding to its last, with the stop lines recorded for it (record_stop_line), the firewall blocks AIRT met (controls.waf) and how many leaked secrets and vulnerable components were noticed as leads. | passive | None | Unit tests |
@@ -82,10 +84,13 @@ Every operation AIRT registers, generated from the code by `scripts/gen_docs.py`
 | `next_task` | The next focused task: one open cell with its parameter role and reflection context, the payload families tried and missing, the open hints for it, the matching family bullet of the class playbook, a baseline request and what a proof needs; when no cell is open, the next reflection lens. | passive | None | Unit tests |
 | `pause` | Pause between rows; waiting rows keep waiting. | passive | None | Unit tests |
 | `plan_marker` | Plan ONE proof marker for a finding and ask the analyst to approve it. | passive | None | Unit tests |
+| `reach_map` | The run's reach map: for each in-scope asset three separate claims, each with its evidence: reach (it answered AIRT), access (it accepted a sign-in or a session) and permission (it allowed a named operation). | passive | None | Unit tests |
 | `read_skill` | Read an installed AIRT skill (workflow, playbook, report) by name, e.g. airt-run-checklist. | passive | None | Unit tests |
+| `recheck_findings` | Check again whether a proven finding still reproduces, once, and record the answer. | active | None | Unit tests |
 | `record_detection` | Analyst only: record the verdict the defenders gave for AIRT's actions. | human_only | None | Unit tests |
 | `record_lens` | Answer one reflection lens for one surface group before complete_run (coverage_status lists lenses_open with the question; groups are auth, api, site and directory prefixes like /account/). | passive | None | Unit tests |
 | `record_marker_cleanup` | Record what became of a placed marker. | passive | None | Unit tests |
+| `record_reach` | Record what the evidence shows about one in-scope asset: the reach map's claim. | passive | None | Unit tests |
 | `record_secret_status` | Record your own reading of one secret AIRT noticed (a fingerprint from list_secrets). | passive | None | Unit tests |
 | `record_stop_line` | Record where AIRT stopped on purpose (reach, prove, stop). | passive | None | Unit tests |
 | `request_secret_check` | Ask the analyst to approve ONE identity-only check of a leaked credential (a fingerprint from list_secrets). | passive | None | Unit tests |

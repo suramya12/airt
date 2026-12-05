@@ -134,7 +134,16 @@ say which and what the analyst can change.**
 - **Proof markers.** If the manifest lists `markers.destinations` and a finding needs a write shown, call
   `plan_marker`, wait for the analyst's `decide`, send `send_this` once, send `undo_this`, and record the cleanup
   with the undo's evidence. `list_markers` must show none open before `complete_run`.
-- **The defence team.** Before the report, call `export_activity` and give the analyst the path. Read
+- **Approved up front.** If `plan_marker`, `request_state_change` or `request_secret_check` answers
+  `status: approved` with a `standing` block, the analyst approved that step at the start: go on. If it answers
+  `pending`, give the analyst the `decide` command once and work on other cells until they answer. Do not stop the
+  run to wait.
+- **Hop limit.** If `propose_finding` answers `hop_limit`, the chain ends there: record the untaken step with
+  `record_stop_line` and tell the analyst.
+- **Something stopped working.** Call `recheck_findings` for that finding once. `changed` means the defenders may
+  have fixed or blocked it: report it and move on. Do not change the request to get around it. Before the report,
+  call `recheck_findings` without a finding and read `list_drift`.
+- **The defence team.** Before the report, call `export_session_pack` and give the analyst the path of the zip. Read
   `detection_scorecard` for the verdicts the defenders gave. You never record a verdict, a client's word on a
   credential or an agreement to leave a marker: those operations are the analyst's.
 

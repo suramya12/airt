@@ -153,7 +153,7 @@ def report_data(store: Store, run_id: str) -> list[dict]:
     "send_this (the exact request to send with send_request, state_changing true and this finding_id, once the "
     "analyst has approved). Afterwards record the removal with record_marker_cleanup.", exposure="passive")
 def plan_marker(run_id, finding_id, destination, request, undo, note=None):
-    from .state_change import request_state_change
+    from .state_change import propose
     store = Store(data_root())
     try:
         run = store.get_run(run_id)
@@ -196,7 +196,8 @@ def plan_marker(run_id, finding_id, destination, request, undo, note=None):
         undo_key = {"method": str(back.get("method") or "").upper(), "url": str(back.get("url") or "")}
     finally:
         store.close()
-    out = request_state_change(run_id, finding_id, sent_req, back)      # the one approval path: the popup shows this request
+    # the one approval path: the analyst's popup shows this request, unless their standing approval covers it
+    out = propose(run_id, finding_id, sent_req, back, "proof_markers")
     from .coverage import blank_query
     store = Store(data_root())
     try:

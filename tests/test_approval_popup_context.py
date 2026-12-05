@@ -52,5 +52,7 @@ def test_existing_approval_and_status_agree_on_expiry(workspace):
         writer.close()
     status = call("authz_status", run_id=run_id)
     assert not status["authorized"] and status["reason"] == "expired"
-    response = ops.authorize_active_with_provider(None, run_id)
-    assert response["status"] == "invalid" and response["reason"] == status["reason"]
+    from .test_decisions import FakeProvider
+    renewed = ops.authorize_active_with_provider(FakeProvider("approved"), run_id)   # ran out: a new popup renews it
+    assert renewed["status"] == "approved" and renewed["auth_id"] != a["id"]
+    assert call("authz_status", run_id=run_id)["authorized"]

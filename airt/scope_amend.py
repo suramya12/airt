@@ -175,7 +175,7 @@ def request_scope_amendment(run_id, reason, origins=None, paths=None, authorizat
 
 
 def _apply(store: Store, run, eng, request: dict, ref: str) -> dict:
-    from . import authz
+    from . import authz, standing
     old_path = Path(eng["manifest_path"])
     raw = old_path.read_bytes()
     old_digest = sha256_bytes(raw)
@@ -219,6 +219,8 @@ def _apply(store: Store, run, eng, request: dict, ref: str) -> dict:
             rebound = again["id"]
             if new_scope.net.requested_powers():        # the ticks carry over: an amendment grants no new power
                 authz.record_grants(store, again, new_scope.net.requested_powers(), old_powers, via="amend_scope")
+            if standing.requested(new_scope):           # so do the steps approved up front, with their count
+                standing.carry(store, old_auth["id"], again, new_scope)
         store.emit(run["run_id"], "scope.amended", {
             "id": request["id"], "old_digest": old_digest, "new_digest": new_digest,
             "added_origins": request["origins"], "added_paths": request["paths"],
@@ -250,7 +252,9 @@ def amend_scope_with_provider(provider, run_id, amendment_id, authorization_ref=
                   + (", ".join(request["origins"]) or "none") + ". ADD path prefixes: "
                   + (", ".join(request["paths"]) or "none") + _net_action(request)
                   + f". Authorization reference: {ref}. The run's "
-                  "active-testing approval is re-issued for the new scope.")
+                  "active-testing approval is re-issued for the new scope."
+                  + (" The steps you approved up front keep their numbers and what is used of them, and apply to "
+                     "the added scope too." if getattr(scope, "standing", None) else ""))
         print(f"\nAIRT scope amendment {amendment_id}", file=sys.stderr)
         for label, val in (("Action", action), ("Reason", request["reason"]), ("Environment", scope.environment),
                            ("Current digest", run["manifest_digest"])):

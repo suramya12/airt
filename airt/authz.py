@@ -73,16 +73,24 @@ def public_view(a: dict) -> dict:
     return out
 
 
-def popup_proposal(a: dict, scope=None) -> dict:
+def popup_proposal(a: dict, scope=None, standing_used: dict | None = None) -> dict:
     """Shape the authorization for the approval popup (same keys the provider renders). With a scope, the recon
     powers the manifest asks for are listed as `options`: the analyst ticks each one separately."""
     out = {"id": a["id"], "action": a["action_text"], "account_alias": a["account"],
            "environment": a["environment"], "row_id": "(run-level)", "check_id": a["exposure_class"] + "-testing",
            "reason": a["reason"], "expires_at": a["expires_at"], "effect_if_declined": a["effect_if_declined"]}
     options = power_options(scope) if scope is not None else []
+    title = "Recon powers (untick any you do not grant)"
+    if scope is not None:
+        from . import standing                  # steps the analyst may approve up front, each with its number
+        upfront = standing.options(scope, standing_used)
+        if upfront:
+            title = ("Recon powers and steps approved up front (untick any you do not grant)" if options
+                     else "Steps approved up front (untick any you do not grant)")
+            options = options + upfront
     if options:
         out["options"] = options
-        out["options_title"] = "Recon powers (untick any you do not grant)"
+        out["options_title"] = title
     return out
 
 
@@ -228,12 +236,19 @@ def _optin_text(scope) -> str:
     return text
 
 
+def _standing_text(scope) -> str:
+    """Standing approvals the manifest asks for, named in the popup (and so part of what is approved)."""
+    from . import standing
+    return standing.popup_text(scope)
+
+
 def needs_popup(scope) -> bool:
     """`auto` pre-authorizes vetted scanners only. Model-written requests, autonomous mode and recon powers
     always need the popup."""
     net = getattr(scope, "net", None)
     return (scope.active_testing != "auto" or bool((getattr(scope, "model_requests", None) or {}).get("enabled"))
-            or getattr(scope, "autonomous", False) or bool(net is not None and net.requested_powers()))
+            or getattr(scope, "autonomous", False) or bool(net is not None and net.requested_powers())
+            or bool(getattr(scope, "standing", None)))
 
 
 def approval_command(run_id: str) -> str:
@@ -264,7 +279,8 @@ def create_authorization(store: Store, run, scope, exposure_class: str = "active
         "origins": origins, "account": account, "environment": scope.environment,
         "action_text": (f"Run active security tests ({exposure_class} scans, API collection runs, "
                         f"payload checks) against {origins} as {account}" + _model_requests_text(scope)
-                        + _optin_text(scope) + network_text(scope) + _budget_text(scope)),
+                        + _optin_text(scope) + network_text(scope) + _standing_text(scope)
+                        + _budget_text(scope)),
         "reason": "Active testing sends crafted traffic to the target; it needs the analyst's go-ahead once per run.",
         "effect_if_declined": "All active rows become not assessed ('active testing declined'); passive results still delivered.",
         "expires_at": iso(expires), "nonce": secrets.token_hex(16),
@@ -385,5 +401,20 @@ def ensure_proposal(store: Store, run, scope, exposure_class: str = "active",
                         return create_authorization(store, run, scope, exposure_class, now)
                 except (ValueError, TypeError):
                     pass
+            elif _lapsed(a, scope, now):                # an approval that ran out is renewed by a new popup
+                revoke(store, a["id"], "expired")
+                return create_authorization(store, run, scope, exposure_class, now)
             return a
         return create_authorization(store, run, scope, exposure_class, now)
+
+
+def _lapsed(a: dict, scope, now: datetime) -> bool:
+    """An approved authorization whose time ran out while the engagement window is still open. Only then may a new
+    one be proposed: the analyst approves it again in the popup."""
+    try:
+        if now < parse_ts(a["expires_at"]):
+            return False
+    except (ValueError, TypeError):
+        return False
+    window = getattr(scope, "window", None)
+    return not window or now < window[1]

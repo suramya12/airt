@@ -141,6 +141,32 @@ def _finding(store: Store, finding_id: str):
     return r
 
 
+def _stored_expectation(expect_regex, status) -> dict:
+    """What a later recheck applies. A pattern the scrubber would alter is not kept: a recheck with an altered
+    pattern would report a change that never happened."""
+    if expect_regex is None:
+        return {"regex": None, "status": status}
+    text = str(expect_regex)
+    if redact.scrub(text) != text:
+        return {"regex": None, "status": status, "withheld": True}
+    return {"regex": text, "status": status}
+
+
+def _chain_depth(store: Store, finding_id: str, seen: frozenset = frozenset(), memo: dict | None = None) -> int:
+    """How many chained_from steps lie between this finding and the start of its longest chain (0 for a first
+    finding). A loop in the recorded links ends the walk. Each finding is read once per call (memo)."""
+    memo = {} if memo is None else memo
+    if finding_id in memo:
+        return memo[finding_id]
+    if finding_id in seen or len(seen) > 24:
+        return 0
+    row = store.conn.execute("SELECT chained_from FROM findings WHERE id=?", (finding_id,)).fetchone()
+    parents = _jlist(row["chained_from"]) if row else []
+    depth = 1 + max(_chain_depth(store, p, seen | {finding_id}, memo) for p in parents) if parents else 0
+    memo[finding_id] = depth
+    return depth
+
+
 def _jlist(value) -> list:
     try:
         return json.loads(value) if value else []
@@ -271,6 +297,13 @@ def propose_finding(run_id, title, severity, evidence_ids, cwe="", owasp="", cvs
             src = store.conn.execute("SELECT run_id FROM findings WHERE id=?", (cid,)).fetchone()
             if not src or src["run_id"] != run_id:
                 raise OpError(f"chained_from: '{cid}' is not a finding of this run", "bad_input")
+        if chain and scope.hop_limit is not None:
+            hop = 1 + max(_chain_depth(store, cid) for cid in chain)
+            if hop > scope.hop_limit:
+                raise OpError(f"this finding would be step {hop} of a chain, and the analyst set the hop limit to "
+                              f"{scope.hop_limit}. Do not go further on this chain: record the untaken step with "
+                              "record_stop_line (why_stopped hop_limit) and tell the analyst, who can raise the limit "
+                              "in the manifest and approve the run again", "hop_limit")
         separate = _truthy(separate) or bool(chain)
         note = _text(note, "note", 1000)
         if separate and not note and not chain:
@@ -517,7 +550,8 @@ def validate_finding(run_id, finding_id, evidence_id, expect_regex=None, expect_
                 _set(store, f["id"], triage_note=_text(f"validation failed: {why}"[:1000], "note", 1000),
                      validation_evidence=json.dumps(have + [i for i in new_ids if i not in have]))
             store.emit(run_id, "finding.validated" if passed else "finding.validation_failed",
-                       {"finding_id": f["id"], "evidence": new_ids, "checks": checks})
+                       {"finding_id": f["id"], "evidence": new_ids, "checks": checks,
+                        "expect": _stored_expectation(expect_regex if rx is not None else None, status)})
         return redact.scrub({"run_id": run_id, "finding_id": f["id"], "passed": passed,
                              "review_status": "validated" if passed else f["review_status"],
                              "replay_evidence_ids": new_ids, "checks": checks, "note": why or

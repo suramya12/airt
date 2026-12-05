@@ -1,26 +1,79 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>AIRT · Chat</title>
+<title>TSUBA · Console</title>
 <style>
-:root{color-scheme:light;--ink:#192e33;--dim:#51666a;--line:#c9d5d3;--teal:#00665d;--paper:#f6f8f6;font:16px/1.5 "Inter","Segoe UI",sans-serif;color:var(--ink);background:var(--paper)}
-*{box-sizing:border-box}body{margin:0}button,input,select,textarea{font:inherit;color:inherit}button,input,select,textarea{border:1px solid var(--line);border-radius:5px;background:white;padding:.52rem .72rem}button{cursor:pointer;font-weight:600}button:hover{border-color:var(--teal)}button:disabled{opacity:.55;cursor:default}button.primary{background:var(--teal);border-color:var(--teal);color:white}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid #4eaea2;outline-offset:2px}h1,h2,h3,p{margin:0}h1{font-size:clamp(1.55rem,2.8vw,2.2rem);letter-spacing:-.04em}h2{font-size:1.15rem}h3,label{font-weight:650;font-size:.9rem}header{border-bottom:1px solid var(--line);background:white;padding:1rem clamp(1rem,4vw,4rem);display:flex;align-items:center;gap:1rem}header strong{font:700 1.3rem "IBM Plex Mono",Consolas,monospace;letter-spacing:.09em}header span{color:var(--dim);font-size:.9rem;flex:1}main{max-width:90rem;margin:auto;display:grid;grid-template-columns:minmax(0,1fr) minmax(17rem,23rem);padding:2.2rem clamp(1rem,4vw,4rem);gap:clamp(1rem,4vw,4rem)}section,aside,form,fieldset{min-width:0}aside{border-left:1px solid var(--line);padding-left:1.5rem}aside h2{margin-bottom:.9rem}label{display:block;margin:.8rem 0 .3rem}input,select,textarea{width:100%;min-width:0}textarea{resize:vertical;min-height:4.5rem}.bar{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;margin-top:.75rem}.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.5rem}.break{border-top:1px solid var(--line);margin-top:1.5rem;padding-top:1.5rem}#thread{min-height:14rem;max-height:58vh;overflow:auto;margin:1.5rem 0;padding:0 .5rem 0 0}article,details{padding:.8rem 0;border-bottom:1px solid var(--line)}article p,.note,pre{white-space:pre-wrap;overflow-wrap:anywhere}article h3{color:var(--teal);margin-bottom:.25rem}summary{cursor:pointer;font-weight:600}pre,code{font: .85rem/1.5 "IBM Plex Mono",Consolas,monospace}pre{max-height:18rem;overflow:auto}.note,.muted{color:var(--dim);font-size:.9rem}.note{margin-top:.7rem}.error{color:#9a301f}img{max-width:100%;height:auto}.empty{padding:2rem 0;color:var(--dim)}dialog{color:var(--ink);border:1px solid var(--line);border-radius:9px;background:#fff;width:min(31rem,94vw);padding:1.6rem;box-shadow:0 16px 72px #192e3328}dialog::backdrop{background:#263d4170}dialog h2{font-size:1.55rem;letter-spacing:-.03em}fieldset{padding:0;border:0;margin:.5rem 0}fieldset label:first-child{margin-top:.4rem}#budget,#runSummary{font-variant-numeric:tabular-nums}.raw{max-height:14rem;overflow:auto}button.link{background:transparent;border:0;padding:.35rem;color:var(--teal)}[hidden]{display:none!important}
-@media(max-width:740px){main{grid-template-columns:1fr;padding-top:1.4rem}aside{border-left:0;border-top:1px solid var(--line);padding:1.2rem 0 0}#thread{min-height:8rem;max-height:45vh}header{gap:.7rem}header span{overflow-wrap:anywhere}}
-#pilotLog,#activityLog,#findingsList{max-height:14rem;overflow:auto;margin-top:.5rem}#pilotLog p,#activityLog p,#findingsList p{font:.8rem/1.45 "IBM Plex Mono",Consolas,monospace;overflow-wrap:anywhere;border-bottom:1px solid var(--line);padding:.2rem 0}#pilotCounters{font-variant-numeric:tabular-nums}
-.budget-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(7rem,1fr));gap:.5rem}input[type=checkbox]{width:auto}.sub{margin-top:1.2rem}#hostList{max-height:16rem;overflow:auto;margin-top:.5rem}.hostrow{border-bottom:1px solid var(--line);padding:.2rem 0;font-size:.85rem;overflow-wrap:anywhere}.hostrow label{margin:.1rem 0;font-weight:500;font-size:.85rem}#scopeCommand{display:block;margin-top:.4rem;overflow-wrap:anywhere}.bar label{display:flex;gap:.3rem;align-items:center;margin:0;font-weight:500}#activityBudget{font-variant-numeric:tabular-nums}.tool-summary{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(6.5rem,1fr));gap:.5rem;margin-top:.5rem}.tile{border:1px solid var(--line);border-radius:5px;background:white;padding:.5rem .6rem}.tile b{display:block;font-size:2rem;line-height:1.15;font-variant-numeric:tabular-nums;color:var(--teal)}.tile span{font-size:1rem}.tile.warn b{color:#9a301f}.tablewrap{overflow-x:auto;margin-top:.4rem}.cmd table{border-collapse:collapse;width:100%;font-size:1rem}.cmd th,.cmd td{text-align:left;border-bottom:1px solid var(--line);padding:.3rem .6rem .3rem 0;vertical-align:top;overflow-wrap:break-word}.cmd th{white-space:nowrap}.cmd h3{font-size:1.05rem}.wide{grid-column:1/-1;border-bottom:1px solid var(--line);padding-bottom:1.5rem}.wide .tiles{grid-template-columns:repeat(6,minmax(0,1fr))}.wide .tile{padding:.8rem 1rem}.wide .tile b{font-size:2.6rem}.cmdgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(1rem,3vw,3rem)}@media(max-width:740px){.cmdgrid{grid-template-columns:1fr}.wide .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}.cmd .path{border-bottom:1px solid var(--line);padding:.5rem 0}.cmd .step,.cmd .stop{margin:.2rem 0}.cmd .stop{padding-left:.7rem;border-left:3px solid #9a301f}
+:root{color-scheme:dark;--bg:#0b0d10;--surface:#14171c;--raised:#1b2027;--line:#2a3038;--ink:#e8eaed;--dim:#9aa3ad;--accent:#4da3ff;--ok:#4cc38a;--warn:#f2b84b;--bad:#ff6b5e;--on-accent:#06121f;--mono:"JetBrains Mono","IBM Plex Mono",Consolas,monospace;font:16px/1.5 "Inter","Segoe UI Variable","Segoe UI",system-ui,sans-serif;color:var(--ink);background:var(--bg)}
+*{box-sizing:border-box}body{margin:0}
+button,input,select,textarea{font:inherit;color:inherit;border:1px solid var(--line);border-radius:10px;background:var(--surface);padding:.5rem 1rem}
+button{cursor:pointer;font-weight:600}button:hover{border-color:var(--accent)}button:disabled{opacity:.5;cursor:default}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}button.primary:hover{filter:brightness(1.1)}
+button.link{background:transparent;border:0;padding:.5rem;color:var(--accent)}
+#runStop{color:var(--bad)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+h1,h2,h3,p{margin:0}h1{font-size:1.5rem;font-weight:600}h2{font-size:1.05rem;font-weight:600}h3,label{font-weight:600;font-size:.9rem}
+header{display:flex;align-items:center;gap:1rem;padding:1rem 2.5rem;background:var(--surface);border-bottom:1px solid var(--line)}
+.mark{flex:none;color:var(--ink)}#brandName{font-weight:600;font-size:1rem;letter-spacing:.18em;text-transform:uppercase}
+.vr{flex:none;width:1px;height:1.5rem;background:var(--line)}#brandOrg{color:var(--dim);font-size:.9rem;white-space:nowrap}
+#brandLogo{display:block;height:22px;width:auto;max-width:none}
+#statusWrap{flex:1;min-width:0;display:flex;align-items:center;gap:.5rem}#statusLine{min-width:0;color:var(--ink);font-size:.95rem;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--dim)}.dot.ok{background:var(--ok)}.dot.warn{background:var(--warn)}.dot.bad{background:var(--bad)}
+#providerTag{max-width:20rem;color:var(--dim);font-size:.9rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+main{max-width:90rem;margin:auto;display:grid;grid-template-columns:minmax(0,1fr) minmax(17rem,23rem);padding:2.5rem;gap:2.5rem}
+section,aside,form,fieldset{min-width:0}
+aside{align-self:start;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:1.5rem}aside h2{margin-bottom:1rem}
+label{display:block;margin:1rem 0 .25rem}
+input,select,textarea{width:100%;min-width:0}textarea{resize:vertical;min-height:5rem}
+.bar{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;margin-top:1rem}.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.5rem}
+.break{border-top:1px solid var(--line);margin-top:1.5rem;padding-top:1.5rem}
+#thread{min-height:14rem;max-height:58vh;overflow:auto;margin:1.5rem 0;padding:0 .5rem 0 0}
+article,details{padding:1rem 0;border-bottom:1px solid var(--line)}
+article p,.note,pre{white-space:pre-wrap;overflow-wrap:anywhere}article h3{color:var(--accent);margin-bottom:.25rem}
+summary{cursor:pointer;font-weight:600}
+pre,code{font:.85rem/1.5 var(--mono)}pre{max-height:18rem;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:1rem}pre:empty{display:none}
+.note,.muted{color:var(--dim);font-size:.9rem}.note{margin-top:.5rem}.error{color:var(--bad)}
+img{max-width:100%;height:auto}.empty{padding:2.5rem 0;color:var(--dim)}
+dialog{color:var(--ink);border:1px solid var(--line);border-radius:14px;background:var(--surface);width:min(31rem,94vw);max-height:94vh;padding:1.5rem;box-shadow:0 1rem 4rem color-mix(in srgb,var(--bg) 80%,transparent)}
+dialog::backdrop{background:color-mix(in srgb,var(--bg) 75%,transparent)}
+fieldset{padding:0;border:0;margin:.5rem 0}fieldset label:first-child{margin-top:.5rem}legend{font-size:.9rem;font-weight:600}
+#budget,#runSummary{font-variant-numeric:tabular-nums}.raw{max-height:14rem;overflow:auto}
+[hidden]{display:none!important}
+@media(max-width:740px){main{grid-template-columns:1fr;padding:1rem}aside{padding:1rem}#thread{min-height:8rem;max-height:45vh}header{flex-wrap:wrap;gap:.5rem;padding:1rem}#statusWrap{order:9;flex-basis:100%}}
+#pilotLog,#activityLog,#findingsList{max-height:14rem;overflow:auto;margin-top:.5rem}#pilotLog p,#activityLog p,#findingsList p{font:.8rem/1.5 var(--mono);overflow-wrap:anywhere;border-bottom:1px solid var(--line);padding:.25rem 0}#pilotCounters{font-variant-numeric:tabular-nums}
+.budget-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(7rem,1fr));gap:.5rem}input[type=checkbox]{width:auto;accent-color:var(--accent)}.sub{margin-top:1.5rem}#hostList{max-height:16rem;overflow:auto;margin-top:.5rem}.hostrow{border-bottom:1px solid var(--line);padding:.25rem 0;font:.85rem/1.5 var(--mono);overflow-wrap:anywhere}.hostrow label{margin:.25rem 0;font-weight:500;font-size:.85rem}#scopeCommand{display:block;margin-top:.5rem;overflow-wrap:anywhere}.bar label{display:flex;gap:.5rem;align-items:center;margin:0;font-weight:500}#activityBudget{font-variant-numeric:tabular-nums}.tool-summary{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+input[type=range]{appearance:none;-webkit-appearance:none;padding:0;border:0;background:transparent;height:1.5rem;--fill:50%}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(to right,var(--accent) var(--fill),var(--line) var(--fill))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;margin-top:-7px;border:0;border-radius:50%;background:var(--ink)}
+input[type=range]::-moz-range-track{height:4px;border-radius:2px;background:var(--line)}input[type=range]::-moz-range-progress{height:4px;border-radius:2px;background:var(--accent)}
+input[type=range]::-moz-range-thumb{width:18px;height:18px;border:0;border-radius:50%;background:var(--ink)}
+input[type=range]:disabled{opacity:.5}.ticks{display:flex;justify-content:space-between;margin-top:.25rem;color:var(--dim);font-size:.9rem}
+.foot{position:sticky;bottom:-1.5rem;margin:1rem 0 -1.5rem;padding:1rem 0 1.5rem;background:var(--surface)}
+#moreOptions{margin-top:1rem;padding:.5rem 0 0;border-bottom:0;border-top:1px solid var(--line)}#moreOptions details{border-bottom:0}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(6.5rem,1fr));gap:.5rem;margin-top:.5rem}.tile{border-radius:14px;background:var(--raised);padding:1rem}.tile b{display:block;font-size:2rem;line-height:1.15;font-weight:600;font-variant-numeric:tabular-nums;color:var(--ink)}.tile span{font-size:1rem;color:var(--dim)}.tile.warn b{color:var(--bad)}
+.tablewrap{overflow-x:auto;margin-top:.5rem}.cmd table{border-collapse:collapse;width:100%;font-size:1rem}.cmd th,.cmd td{text-align:left;border-bottom:1px solid var(--line);padding:.5rem 1rem .5rem 0;vertical-align:top;overflow-wrap:break-word}.cmd th{color:var(--dim);font-weight:600;white-space:nowrap}.cmd h3{font-size:1.05rem}
+.wide{grid-column:1/-1;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:1.5rem}.wide .tiles{grid-template-columns:repeat(7,minmax(0,1fr))}.wide .tile b{font-size:2.5rem}.cmdgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2.5rem}
+@media(max-width:740px){.cmdgrid{grid-template-columns:1fr}.wide .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.cmd td.nw{white-space:nowrap}.cmd th.num,.cmd td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.cmd td.bad{color:var(--bad)}
+#liveFeed{max-height:20rem;overflow-y:auto;margin-top:.5rem;font:.9rem/1.5 var(--mono)}.live{display:grid;grid-template-columns:5.5rem 6rem minmax(0,1.2fr) minmax(0,2fr) 4.5rem;gap:1rem;align-items:center;height:2rem;box-sizing:border-box;border-bottom:1px solid var(--line);white-space:nowrap}.live>span{overflow:hidden;text-overflow:ellipsis}.live.drift{color:var(--warn)}.live .bad{color:var(--bad)}.live .out{text-align:right}
+.upfront{margin-top:1.5rem;padding-top:1.5rem;border-top:1px solid var(--line)}.upfront h3{font-size:.95rem}.up{display:grid;grid-template-columns:minmax(0,1fr) 5rem;gap:1rem;align-items:center;margin-top:1rem}.up label{margin:0}.up .note{margin-top:0}.up input{text-align:right;padding-left:.5rem;padding-right:.5rem}.upmore{margin-top:.5rem;padding-left:1rem;border-left:2px solid var(--line)}.runlen{display:flex;justify-content:space-between;align-items:baseline;margin-top:1rem}.runlen label{margin:0}.runlen span{color:var(--ink);font-variant-numeric:tabular-nums}.provs{display:flex;flex-wrap:wrap;gap:.5rem 1rem;margin-top:.5rem}.provs label{display:flex;gap:.5rem;align-items:center;margin:0;font-weight:500}
+#reachBox{margin-top:1.5rem}#reachTiles{grid-template-columns:repeat(4,minmax(0,1fr))}#reachBox .tile b{font-size:2rem}.rd{display:inline-block;box-sizing:border-box;width:8px;height:8px;margin-right:.5rem;border:1px solid var(--dim);border-radius:50%}.rd.on{background:var(--accent);border-color:var(--accent)}.cmd td.claim{white-space:nowrap}.cmd td .ops{display:inline-block;margin-left:.5rem;max-width:20rem;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}.cmd .decoy{margin-left:.5rem;color:var(--warn)}
+.need{border-left:2px solid var(--warn);padding-left:1rem;margin-top:1rem}.need p{margin:0}.need .when{color:var(--dim);font-size:.9rem}.cmdline{display:flex;align-items:center;gap:.5rem;margin-top:.5rem}.cmdline code{flex:1;min-width:0;overflow-wrap:anywhere;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:.5rem}#standingList p{margin-top:.25rem;font-variant-numeric:tabular-nums}.cmd .path{border-bottom:1px solid var(--line);padding:.5rem 0}.cmd .step,.cmd .stop{margin:.25rem 0}.cmd .stop{padding-left:1rem;border-left:2px solid var(--warn)}
 </style>
-<header><strong>AIRT</strong><span id="providerTag">Local chat</span><button id="settings">Settings</button></header>
+<header><svg class="mark" width="22" height="22" viewBox="0 0 22 22" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="9.2" stroke="currentColor" stroke-width="1.6"/><rect x="9.5" y="6.5" width="3" height="9" rx="1.5" fill="currentColor"/></svg><strong id="brandName">TSUBA</strong><i class="vr" id="brandRule" hidden></i><span id="brandOrg" hidden></span><img id="brandLogo" alt="" hidden><span id="statusWrap"><i class="dot" id="statusDot"></i><span id="statusLine" role="status">Ready. Name a target to begin.</span></span><span id="providerTag">Local chat</span><button id="settings">Settings</button></header>
 <main>
 <section class="cmd wide" id="commandBox" aria-labelledby="commandHeading" hidden><h2 id="commandHeading">Command view</h2><p class="note" id="commandNote" role="status"></p>
 <div class="tiles" id="commandTiles" aria-live="polite"></div>
-<div class="cmdgrid"><div><h3 class="sub">Techniques</h3><div class="tablewrap" id="commandTechniques"></div>
-<h3 class="sub">Attack paths</h3><div id="commandPaths"></div></div>
+<p class="note" id="driftFailed" hidden></p>
+<h3 class="sub" id="liveHeading">Live</h3><div id="liveFeed" role="log" aria-live="off"></div>
+<h3 class="sub">Techniques</h3><div class="tablewrap" id="commandTechniques"></div>
+<div class="cmdgrid"><div><h3 class="sub">Attack paths</h3><div id="commandPaths"></div></div>
 <div><h3 class="sub">Leaked credentials</h3><div class="tablewrap" id="commandSecrets"></div>
-<h3 class="sub">Proof markers</h3><p id="commandMarkerCount"></p><div class="tablewrap" id="commandMarkers"></div>
-<div class="bar"><button id="exportActivity">Export activity for the alert queue</button><button id="exportSecrets">Export credential queue</button></div>
-<p class="note" id="exportNote" role="status"></p></div></div></section>
-<section aria-labelledby="heading"><h1 id="heading">AIRT chat</h1>
+<h3 class="sub">Proof markers</h3><p id="commandMarkerCount"></p><div class="tablewrap" id="commandMarkers"></div></div></div>
+<div id="reachBox" hidden><h3 class="sub">Reach</h3><div class="tiles" id="reachTiles"></div><div class="tablewrap" id="reachTable"></div>
+<p class="note" id="reachSteps"></p><p class="note" id="reachVantage"></p></div>
+<div class="bar"><button id="exportPack">Session pack</button><button id="exportSecrets">Credential queue</button></div>
+<p class="note" id="exportNote" role="status"></p></section>
+<section aria-labelledby="heading"><h1 id="heading">Chat</h1>
 <div id="thread" role="log" aria-live="polite"><p class="empty">Ask about a finding, checklist row, or evidence ID.</p></div>
 <div id="workers" aria-live="polite" hidden></div>
 <form id="composer"><label for="question">Message</label><textarea id="question" required maxlength="32000"></textarea>
@@ -29,6 +82,8 @@
 <aside><h2>Session</h2><label for="historyList">Saved chats</label><select id="historyList"><option value="">New conversation</option></select>
 <label for="run">Run for a new chat</label><div class="row"><select id="run"></select><button id="newChat">New chat</button></div>
 <div class="bar"><button id="newEngagement">New engagement</button></div>
+<div class="break" id="needsBox" hidden><h2>Needs you</h2><div id="needsList"></div></div>
+<div class="break" id="standingBox" hidden><h2>Approved up front</h2><div id="standingList"></div></div>
 <div class="break"><h2>Run evidence</h2><p class="note" id="runSummary">Choose a run to see its status and coverage.</p>
 <div class="bar" id="actions"><button id="checkApproval">Check approval</button><button data-op="status">Status</button><button data-op="waiting">Waiting</button><button data-op="build_report">Build report</button><button id="viewReport">View report</button><button data-op="open_folder">Open report folder</button></div>
 <p class="note" id="approvalStatus" role="status" hidden></p>
@@ -47,19 +102,36 @@
 <div id="activityLog" role="log"></div></div>
 <div class="break" id="pilotBox" hidden><h2>Pilot</h2>
 <p class="note">AIRT drives the test loop in code. The model only answers small JSON jobs. Approve the run first.</p>
-<div class="bar"><button class="primary" id="pilotStart">Start pilot</button><button id="pilotPause">Pause</button><button id="pilotStop">Stop</button></div>
+<div class="bar"><button id="pilotStart">Start pilot</button><button id="pilotPause">Pause</button><button id="pilotStop">Stop</button></div>
 <p class="note" id="pilotCounters" role="status"></p>
 <div id="pilotLog" role="log" aria-live="polite"></div></div></aside></main>
 <dialog id="intakeDialog" aria-labelledby="intakeTitle"><form id="intakeForm">
 <h2 id="intakeTitle">New engagement</h2>
-<label for="engagementMode">Mode</label><select id="engagementMode"><option value="assessment">Assess the target I name</option><option value="attack_path">Attack path: find hosts first</option></select>
-<div id="domainField" hidden><label for="domain">Domain</label><input id="domain" placeholder="example.com" autocomplete="off"></div>
 <label for="origins" id="originsLabel">Authorized target origins (one per line)</label><textarea id="origins" required placeholder="https://app.example"></textarea>
 <label for="authorizationRef">Authorization reference</label><input id="authorizationRef" required>
 <label for="environment">Environment</label><input id="environment" required placeholder="Staging">
-<label for="assessor">Assessor name</label><input id="assessor" maxlength="120" autocomplete="name">
-<label for="effort">Effort</label><select id="effort"><option value="minimal">Minimal</option><option value="medium" selected>Medium</option><option value="maximum">Maximum</option><option value="custom">Custom</option></select>
+<label for="effortSlider">Effort</label><input type="range" id="effortSlider" min="0" max="2" step="1" value="1">
+<div class="ticks" aria-hidden="true"><span>Quick</span><span>Standard</span><span>Deep</span></div>
+<div class="runlen"><label for="runLength">Run length</label><span id="runLengthValue">4 hours</span></div>
+<input type="range" id="runLength" min="1" max="24" step="1" value="4">
+<p class="note">AIRT stops at this time, and your approval lasts this long.</p>
 <p class="note" id="effortNote"></p>
+<div class="upfront"><h3>Approve up front</h3>
+<p class="note">AIRT asks you before each of these. Set how many it may do without asking; 0 means it asks every time.</p>
+<div class="up"><div><label for="upConsequential">Consequential actions</label><p class="note">A logout and similar one-off steps</p></div><input type="number" id="upConsequential" min="0" max="500" step="1" value="0"></div>
+<div class="up"><div><label for="upStateChanges">State-changing proofs</label><p class="note">One approved change per finding, each with its undo</p></div><input type="number" id="upStateChanges" min="0" max="500" step="1" value="0"></div>
+<div class="up"><div><label for="upMarkers">Proof markers</label><p class="note">One synthetic record in a place the client approved</p></div><input type="number" id="upMarkers" min="0" max="500" step="1" value="0"></div>
+<div class="upmore" id="markerFields" hidden><label for="markerPrefix">Destination URL prefix</label><input id="markerPrefix" autocomplete="off">
+<label for="markerApprover">Approved by (name at the client)</label><input id="markerApprover" maxlength="100" autocomplete="off"></div>
+<div class="up"><div><label for="upChecks">Credential identity checks</label><p class="note">One request to the provider that issued a leaked credential</p></div><input type="number" id="upChecks" min="0" max="500" step="1" value="0"></div>
+<div class="upmore" id="checkFields" hidden><div class="provs" id="checkProviders"></div>
+<label for="checkApprover">Approved by (name at the client)</label><input id="checkApprover" maxlength="100" autocomplete="off"></div>
+<div class="up"><div><label for="upChain">Chain depth</label><p class="note">How many steps a chain of findings may take before AIRT asks</p></div><input type="number" id="upChain" min="0" max="12" step="1" placeholder="none"></div>
+</div>
+<details id="moreOptions"><summary>More options</summary>
+<label for="engagementMode">Mode</label><select id="engagementMode"><option value="assessment">Assess the target I name</option><option value="attack_path">Attack path: find hosts first</option></select>
+<div id="domainField" hidden><label for="domain">Domain</label><input id="domain" placeholder="example.com" autocomplete="off"></div>
+<label for="assessor">Assessor name</label><input id="assessor" maxlength="120" autocomplete="name">
 <div id="reconFields" hidden><p class="note" id="reconNote"></p>
 <label><input type="checkbox" id="reconCredentials"> Try vendor default sign-ins (at most 5 tries per sign-in page)</label>
 <label><input type="checkbox" id="reconCloud"> Check cloud storage exposure (asks the cloud providers)</label></div>
@@ -69,6 +141,7 @@
 <label for="accountAlias">Account alias for the named profile</label><input id="accountAlias">
 <label for="checklistPath">Local checklist path</label><input id="checklistPath" placeholder="Bundled WSTG black-box checklist">
 </details>
+<label><input type="checkbox" id="budgetsByHand"> Set budgets by hand</label>
 <fieldset id="budgetFields"><legend>Budgets</legend><div class="budget-fields">
 <div><label for="requestBudget">Requests</label><input id="requestBudget" type="number" min="1" value="5000" required></div>
 <div><label for="minuteBudget">Minutes</label><input id="minuteBudget" type="number" min="1" value="240" required></div>
@@ -77,8 +150,9 @@
 <fieldset><label for="activeTesting">Active testing</label><select id="activeTesting"><option value="approve">Approve: the analyst approves in the popup</option><option value="auto">Auto: routine scans are pre-authorized</option></select>
 <label><input type="checkbox" id="autonomyFull"> Autonomy full</label>
 <p class="note">Lets the model or the pilot send its own requests and run tools. You still approve the run yourself in the popup.</p></fieldset>
+</details>
 <p class="note" id="intakeNote" role="status" hidden></p>
-<div class="bar"><button class="primary" id="createEngagement">Create engagement</button><button id="closeIntake" type="button">Close</button></div>
+<div class="bar foot"><button class="primary" id="createEngagement">Create engagement</button><button id="closeIntake" type="button">Close</button></div>
 </form></dialog>
 <dialog id="wizard" aria-labelledby="settingsTitle"><form id="prefs"><h2 id="settingsTitle">Chat settings</h2>
 <fieldset><label for="provider">Provider</label><select id="provider"></select>
@@ -93,6 +167,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const token = sessionStorage.getItem("airt-token");
+let connected = true, runFacts = {status: "", findings: null, requests: null, authorized: null, expired: false, pending: 0};
 let state, chatId = "", chatRun = "", modelList = [], live = null, busy = false, pilotTimer = null, pilotNext = 0, activityTimer = null, activityAfter = 0, findingsTimer = null, commandTimer = null, hostsTimer = null, stopTimer = null, goRunning = false, goAsked = "";
 const scopePicks = new Map();
 let selectableHosts = [];
@@ -106,11 +181,61 @@ async function request(path, body) {
   const opts = {headers: {Authorization: "Bearer " + token}};
   if (body !== undefined) Object.assign(opts, {method: "POST", body: JSON.stringify(body),
     headers: {...opts.headers, "Content-Type": "application/json"}});
-  const r = await fetch(path, opts);
+  let r;
+  try { r = await fetch(path, opts); } catch (e) { connected = false; showStatus(); throw new Error("Connection lost. Retrying."); }
+  if (!connected) { connected = true; showStatus(); }
   if (!r.ok) throw new Error((await r.json()).error || ("HTTP " + r.status));
   return r;
 }
 async function api(path, body) { return (await request(path, body)).json(); }
+const DONE_STATES = ["stopped", "finished", "complete", "completed"];
+function statusState() {
+  if (!connected) return ["Connection lost. Retrying.", "bad"];
+  if (!consoleRun()) return ["Ready. Name a target to begin.", "dim"];
+  const s = runFacts.status, n = runFacts.findings, r = runFacts.requests, done = DONE_STATES.includes(s);
+  const found = n == null ? "" : n + (n === 1 ? " finding" : " findings");
+  if (!done && runFacts.authorized === false) return [runFacts.expired ? "Your approval ran out. Renew it to continue." : "Waiting on your approval in the popup.", "warn"];
+  if (!done && runFacts.pending) return [runFacts.pending + (runFacts.pending === 1 ? " item needs you." : " items need you."), "warn"];
+  if (!s) return ["Loading the run.", "dim"];
+  if (s === "paused") return ["Paused.", "dim"];
+  if (s === "stopping") return ["Stopping.", "dim"];
+  if (done) return ["Run complete." + (found ? " " + found + "." : ""), "dim"];
+  const used = r == null ? "" : r + (r === 1 ? " request" : " requests") + " used";
+  return ["Running." + (found || used ? " " + [found, used].filter(Boolean).join(", ") + "." : ""), "ok"];
+}
+function showStatus() {
+  const [text, tone] = statusState();
+  $("statusLine").textContent = text; $("statusDot").className = "dot " + tone;
+}
+let timeZone = {offset_minutes: 0, label: "UTC"};
+function zoned(iso) {
+  const text = String(iso || ""), t = Date.parse(/(Z|[+][0-9:]+)$/.test(text) ? text : text + "Z");
+  return Number.isNaN(t) ? null : new Date(t + timeZone.offset_minutes * 60000).toISOString();
+}
+function fmtClock(iso) { const z = zoned(iso); return z ? z.slice(11, 19) : "-"; }
+function fmtDateTime(iso) { const z = zoned(iso); return z ? z.slice(0, 10) + " " + z.slice(11, 16) : "-"; }
+function agoText(iso) {
+  const z = zoned(iso); if (!z) return "";
+  const m = Math.max(0, Math.round((Date.now() - Date.parse(z) + timeZone.offset_minutes * 60000) / 60000));
+  return m < 1 ? "just now" : m < 60 ? m + " min ago" : Math.floor(m / 60) + " h " + (m % 60) + " min ago";
+}
+async function loadBrand() {
+  const b = await api("/brand");
+  if (b.time) timeZone = b.time;
+  $("liveHeading").textContent = "Live · " + timeZone.label;
+  $("brandName").textContent = b.name; document.title = b.name + " · Console";
+  $("brandOrg").textContent = b.org; $("brandOrg").hidden = !b.org;
+  let shown = false;
+  if (b.logo) {
+    try {
+      const url = URL.createObjectURL(await (await request("/brand/logo")).blob()), img = $("brandLogo");
+      img.onload = () => URL.revokeObjectURL(url);
+      img.onerror = () => { img.hidden = true; $("brandRule").hidden = !$("brandOrg").textContent; URL.revokeObjectURL(url); };
+      img.src = url; img.hidden = false; shown = true;
+    } catch (e) { shown = false; }
+  }
+  $("brandRule").hidden = !(b.org || shown);
+}
 function message(id, text, error=false) {
   $(id).textContent = text;
   $(id).classList.toggle("error", error);
@@ -261,22 +386,59 @@ function showApproval(text) {
   message("approvalStatus", text);
 }
 function attackPath() { return $("engagementMode").value === "attack_path"; }
+const EFFORT_STOPS = ["minimal", "medium", "maximum"], EFFORT_WORDS = ["Quick", "Standard", "Deep"];
+function effortValue() { return $("budgetsByHand").checked ? "custom" : EFFORT_STOPS[Number($("effortSlider").value)]; }
+function showUpFront() {
+  const markers = Number($("upMarkers").value) > 0, checks = Number($("upChecks").value) > 0;
+  $("markerFields").hidden = !markers; $("markerPrefix").required = markers; $("markerApprover").required = markers;
+  $("checkFields").hidden = !checks; $("checkApprover").required = checks;
+}
+function upFront() {
+  const num = id => Number($(id).value || 0), chain = $("upChain").value.trim();
+  const picked = [...$("checkProviders").querySelectorAll("input:checked")].map(b => b.value);
+  if (num("upChecks") > 0 && !picked.length) throw new Error("Tick at least one provider for the credential identity checks.");
+  return {consequential_actions: num("upConsequential"), state_changes: num("upStateChanges"), proof_markers: num("upMarkers"),
+    identity_checks: num("upChecks"), hop_limit: chain === "" ? null : Number(chain),
+    marker_prefix: $("markerPrefix").value.trim(), marker_approver: $("markerApprover").value.trim(),
+    check_providers: picked, check_approver: $("checkApprover").value.trim()};
+}
+let runMoved = false;
+function showRunLength() {
+  const slider = $("runLength"), hours = Number(slider.value);
+  slider.disabled = $("budgetsByHand").checked;
+  slider.style.setProperty("--fill", (hours - 1) / 23 * 100 + "%");
+  $("runLengthValue").textContent = hours + (hours === 1 ? " hour" : " hours");
+  slider.setAttribute("aria-valuetext", $("runLengthValue").textContent);
+}
 function showEffort() {
-  const attack = attackPath();
+  const attack = attackPath(), slider = $("effortSlider");
   $("domainField").hidden = !attack; $("reconFields").hidden = !attack;
   $("originsLabel").textContent = "Authorized target origins (one per line)" + (attack ? ", optional" : "");
   $("origins").required = !attack;
-  $("effort").querySelector("option[value=custom]").disabled = attack;
-  if (attack && $("effort").value === "custom") $("effort").value = "medium";
-  const effort = $("effort").value, e = state.efforts[effort], r = state.recon_presets[effort];
+  $("budgetsByHand").disabled = attack;
+  if (attack) { $("budgetsByHand").checked = false; $("moreOptions").open = true; }
+  slider.disabled = $("budgetsByHand").checked;
+  slider.style.setProperty("--fill", Number(slider.value) * 50 + "%");
+  slider.setAttribute("aria-valuetext", EFFORT_WORDS[Number(slider.value)]);
+  const effort = effortValue(), e = state.efforts[effort], r = state.recon_presets[effort];
+  if (!runMoved && e) $("runLength").value = Math.min(24, Math.max(1, Math.ceil(e.max_minutes / 60)));
+  showRunLength();
   $("budgetFields").hidden = $("budgetFields").disabled = effort !== "custom";
-  $("effortNote").textContent = e ? e.max_requests.toLocaleString() + " requests, " + e.max_minutes + " minutes, concurrency " + e.max_concurrency : "";
+  $("effortNote").textContent = e ? e.max_requests.toLocaleString() + " requests, " + (effort === "custom" ? e.max_minutes : Number($("runLength").value) * 60) + " minutes, concurrency " + e.max_concurrency : "";
   $("reconNote").textContent = attack && r ? "Asks for: " + r.powers.map(p => p.replaceAll("_", " ").replace(/^(dns|tls)\b/, m => m.toUpperCase())).join(", ") + (r.ports.length ? ". Ports " + r.ports.join(", ") : ". No port scan") + ". You approve each power in the popup." : "";
 }
-on("effort", "change", showEffort);
+on("effortSlider", "input", () => { runMoved = false; showEffort(); });
+on("runLength", "input", () => { runMoved = true; showEffort(); });
+for (const id of ["upMarkers", "upChecks"]) $(id).addEventListener("input", showUpFront);
+on("budgetsByHand", "change", showEffort);
 on("engagementMode", "change", showEffort);
 on("newEngagement", "click", () => {
-  showEffort();
+  $("moreOptions").open = false;
+  if (!$("checkProviders").children.length) $("checkProviders").replaceChildren(...(state.check_providers || []).map(id => {
+    const label = el("label"), box = document.createElement("input");
+    box.type = "checkbox"; box.value = id; label.append(box, document.createTextNode(" " + id)); return label;
+  }));
+  showEffort(); showUpFront();
   $("intakeNote").hidden = true;
   $("intakeDialog").showModal();
   $("origins").focus();
@@ -288,7 +450,7 @@ on("intakeForm", "submit", async () => {
   submit.disabled = true;
   $("intakeNote").hidden = true;
   try {
-    const effort = $("effort").value;
+    const effort = effortValue();
     const budgets = effort !== "custom" ? {} : {
       max_requests: Number($("requestBudget").value),
       max_minutes: Number($("minuteBudget").value),
@@ -298,6 +460,7 @@ on("intakeForm", "submit", async () => {
     const attackFields = !attack ? {} : {mode: "attack_path", domain: $("domain").value.trim(), recon_default_credentials: $("reconCredentials").checked, recon_cloud_checks: $("reconCloud").checked};
     const run = await api("/intake", {
       ...budgets,
+      ...(effort === "custom" ? {} : {run_hours: Number($("runLength").value)}),
       ...attackFields,
       effort,
       assessor: $("assessor").value,
@@ -309,10 +472,11 @@ on("intakeForm", "submit", async () => {
       account_alias: $("accountAlias").value,
       checklist_path: $("checklistPath").value,
       active_testing: $("activeTesting").value,
-      autonomy_full: $("autonomyFull").checked
+      autonomy_full: $("autonomyFull").checked,
+      up_front: upFront()
     });
     $("intakeDialog").close();
-    $("intakeForm").reset(); showEffort();
+    $("intakeForm").reset(); runMoved = false; showEffort(); showUpFront();
     message("notice", "Created run " + run.run_id);
     await refresh();
     $("run").value = run.run_id;
@@ -387,6 +551,7 @@ function resetConsole() {
   $("scopeForm").hidden = true; $("scopeNote").textContent = ""; $("scopeCommand").hidden = true; $("scopeCommand").textContent = "";
   $("activityBudget").textContent = ""; $("runControlNote").textContent = "";
   $("consoleBox").hidden = !consoleRun(); $("commandBox").hidden = !consoleRun();
+  runFacts = {status: "", findings: null, requests: null, authorized: null, expired: false, pending: 0}; showStatus();
 }
 async function activityPoll() {
   clearTimeout(activityTimer);
@@ -397,12 +562,13 @@ async function activityPoll() {
   for (const e of a.events) {
     if (e.id <= activityAfter) continue;
     activityAfter = e.id;
-    const group = eventGroup(e.type), p = el("p", e.ts_utc.slice(11, 19) + " " + e.type + (e.summary === e.type ? "" : " " + e.summary));
+    const group = eventGroup(e.type), p = el("p", fmtClock(e.ts_utc) + " " + e.type + (e.summary === e.type ? "" : " " + e.summary));
     p.dataset.group = group; p.hidden = !groupShown(group); log.append(p);
   }
   while (log.children.length > MAX_ACTIVITY_LINES) log.firstChild.remove();
   if (stick) log.scrollTop = log.scrollHeight;
   const b = a.budget;
+  runFacts.status = a.run_status; runFacts.requests = b.requests_used; showStatus();
   $("activityBudget").textContent = "Requests " + b.requests_used + " / " + (b.max_requests == null ? "no cap" : b.max_requests) + " · run " + a.run_status;
   clearTimeout(activityTimer); activityTimer = later(activityPoll, a.events.length >= ACTIVITY_PAGE ? 0 : 2000);
 }
@@ -413,23 +579,30 @@ async function findingsPoll() {
   if (run !== consoleRun()) return;
   $("findingsList").replaceChildren(...(f.findings.length ? f.findings.map(x => el("p",
     x.severity + " · " + x.title + " · " + x.status + " · " + x.urls + (x.urls === 1 ? " URL" : " URLs") + " · claim " + (x.claim || "none"))) : [el("p", "No findings yet.", "muted")]));
+  runFacts.findings = f.findings.length; showStatus();
   clearTimeout(findingsTimer); findingsTimer = later(findingsPoll, 10000);
 }
 const VERDICT_LABELS = {not_reviewed: "Not reviewed", detected: "Detected", detected_late: "Detected late", not_detected: "Not detected", telemetry_unavailable: "No telemetry"};
 const SHOWS = {reach: "shows reach", access: "shows access", permission: "shows permission"};
 function clearCommand() {
-  for (const id of ["commandTiles", "commandTechniques", "commandPaths", "commandSecrets", "commandMarkers"]) $(id).replaceChildren();
-  for (const id of ["commandNote", "commandMarkerCount", "exportNote"]) $(id).textContent = "";
+  for (const id of ["commandTiles", "liveFeed", "commandTechniques", "commandPaths", "commandSecrets", "commandMarkers", "needsList", "standingList", "reachTiles", "reachTable"]) $(id).replaceChildren();
+  for (const id of ["commandNote", "commandMarkerCount", "exportNote", "reachSteps", "reachVantage"]) $(id).textContent = "";
+  $("driftFailed").hidden = true; $("reachBox").hidden = true;
+  $("needsBox").hidden = true; $("standingBox").hidden = true;
 }
-function dataTable(headers, rows) {
+function dataTable(headers, rows, cols = {}) {
   const t = el("table"), head = el("tr");
-  for (const h of headers) head.append(el("th", h));
+  headers.forEach((h, i) => head.append(el("th", h, cols[i] === "num" ? "num" : null)));
   t.append(head);
-  for (const r of rows) { const tr = el("tr"); for (const c of r) tr.append(el("td", c == null || c === "" ? "-" : String(c))); t.append(tr); }
+  for (const r of rows) {
+    const tr = el("tr");
+    r.forEach((c, i) => {
+      const cell = c !== null && typeof c === "object" ? c : {v: c};
+      tr.append(el("td", cell.v == null || cell.v === "" ? "-" : String(cell.v), [cols[i], cell.cls].filter(Boolean).join(" ") || null));
+    });
+    t.append(tr);
+  }
   return t;
-}
-function verdictText(v) {
-  return Object.entries(VERDICT_LABELS).filter(([k]) => v[k]).map(([k, label]) => label + " " + v[k]).join(" · ") || "none";
 }
 function tile(label, value, warn) {
   const t = el("div", null, warn ? "tile warn" : "tile");
@@ -447,20 +620,102 @@ function pathView(p, i) {
   for (const s of p.stop_lines) d.append(el("p", "Stopped before: " + s.next_step + " on " + s.asset + " · " + (s.tier || "no") + " tier" + (SHOWS[s.establishes] ? " · " + SHOWS[s.establishes] : ""), "stop"));
   return d;
 }
+function liveRow(a) {
+  const row = el("div", null, "live"), out = a.outcome === "blocked" ? "blocked" : a.status != null ? String(a.status) : a.outcome === "error" ? "error" : "-";
+  row.append(el("span", fmtClock(a.ts_utc)), el("span", a.action_id), el("span", (a.technique || "Request") + (a.attack ? " " + a.attack : "")),
+    el("span", (a.method ? a.method + " " : "") + (a.target || "-")), el("span", out, out === "blocked" ? "out bad" : "out"));
+  return row;
+}
+function driftRow(f) {
+  const row = el("div", null, "live drift");
+  row.append(el("span", fmtClock(f.changed_at)), el("span", f.finding_id), el("span", "Stopped reproducing"), el("span", f.target || f.title || ""), el("span", "changed", "out"));
+  return row;
+}
+function showLive(v) {
+  const moves = v.drift ? v.drift.findings.filter(f => f.state === "changed" && f.changed_at).map(f => ({at: Date.parse(zoned(f.changed_at)), row: driftRow(f)})) : [];
+  const acts = (v.live || []).map(a => ({at: Date.parse(zoned(a.ts_utc)), row: liveRow(a)}));
+  const rows = [...acts, ...moves].sort((x, y) => (y.at || 0) - (x.at || 0)).map(x => x.row);
+  if (v.live === null) $("liveFeed").replaceChildren(el("p", "This record is unavailable (" + (v.errors.live || "error") + ").", "error"));
+  else $("liveFeed").replaceChildren(...(rows.length ? rows : [el("p", "No actions sent yet.", "muted")]));
+}
+function claimCell(claim, label, text, tip) {
+  const td = el("td", null, "claim"), dot = el("i", null, claim.shown ? "rd on" : "rd");
+  td.title = tip || label + (claim.shown ? " shown" : " not shown");
+  td.append(dot);
+  if (claim.shown) td.append(el("span", text));
+  return td;
+}
+function reachRow(a) {
+  const tr = el("tr"), name = el("td", a.asset || "-"), perm = a.permission.operations;
+  if (a.likely_decoy) name.append(el("span", "likely decoy", "decoy"));
+  tr.append(name, claimCell(a.reach, "Reach", String(a.reach.evidence)),
+    claimCell(a.access, "Access", (a.access.account ? a.access.account + " · " : "") + a.access.evidence),
+    claimCell(a.permission, "Permission", String(a.permission.evidence), perm || null),
+    el("td", String(a.findings), "num"));
+  if (perm && a.permission.shown) tr.children[3].append(el("span", perm, "ops"));
+  return tr;
+}
+function showReach(r) {
+  const c = r ? r.counts : null;
+  $("reachBox").hidden = !r || (!r.assets.length && !c.onward);
+  if ($("reachBox").hidden) return;
+  $("reachTiles").replaceChildren(tile("Reached", c.reach), tile("Signed in", c.access), tile("Operation allowed", c.permission), tile("In scope, no answer", c.not_reached));
+  const t = el("table"), head = el("tr");
+  ["Asset", "Reach", "Access", "Permission", "Findings"].forEach((h, i) => head.append(el("th", h, i === 4 ? "num" : null)));
+  t.append(head, ...r.assets.map(reachRow));
+  $("reachTable").replaceChildren(...(r.assets.length ? [t] : []), ...(r.more ? [el("p", "and " + r.more + " more", "muted")] : []));
+  $("reachSteps").textContent = c.onward ? c.onward + (c.onward === 1 ? " step" : " steps") + " recorded and not taken (" + c.onward_out_of_scope + " outside the approved scope)" : "";
+  $("reachSteps").hidden = !c.onward;
+  $("reachVantage").textContent = r.vantage || ""; $("reachVantage").hidden = !r.vantage;
+}
+function copyButton(command) {
+  const b = el("button", "Copy", "link");
+  b.onclick = () => navigator.clipboard.writeText(command).then(() => { b.textContent = "Copied"; setTimeout(() => { b.textContent = "Copy"; }, 2000); }).catch(reportError);
+  return b;
+}
+const UP_LABELS = {consequential_actions: "Consequential actions", state_changes: "State-changing proofs", proof_markers: "Proof markers", identity_checks: "Credential identity checks"};
+function showNeeds(n) {
+  const items = n ? n.items : [];
+  runFacts.authorized = n ? n.authorized : null;
+  runFacts.expired = !!(n && n.expired);
+  runFacts.pending = items.filter(i => i.kind !== "approval").length;
+  $("needsBox").hidden = !items.length;
+  $("needsList").replaceChildren(...items.map(i => {
+    const d = el("div", null, "need");
+    d.append(el("p", i.what), el("p", i.since ? agoText(i.since) : "Waiting for you", "when"));
+    if (i.command) { const line = el("div", null, "cmdline"); line.append(el("code", i.command), copyButton(i.command)); d.append(line); }
+    return d;
+  }));
+  const rows = n && n.standing ? Object.entries(n.standing) : [];
+  $("standingBox").hidden = !rows.length;
+  $("standingList").replaceChildren(...rows.map(([k, u]) => el("p", (UP_LABELS[k] || k) + ": " + (u.limit ? u.used + " of " + u.limit + " used" : "not approved"))));
+  showStatus();
+}
 function showCommand(v) {
-  const s = v.scorecard, by = s ? s.by_verdict : {};
+  const s = v.scorecard, by = s ? s.by_verdict : {}, d = v.drift;
   $("commandNote").textContent = s && !s.actions ? "No actions sent yet." : s ? s.reviewed + " of " + s.actions + " actions reviewed by the defenders." : "";
-  $("commandTiles").replaceChildren(tile("Actions sent", s && s.actions), ...Object.entries(VERDICT_LABELS).map(([k, label]) => tile(label, s && by[k], k === "not_detected" && s && by[k] > 0)));
+  $("commandTiles").replaceChildren(tile("Actions sent", s && s.actions), ...Object.entries(VERDICT_LABELS).map(([k, label]) => tile(label, s && by[k], k === "not_detected" && s && by[k] > 0)),
+    tile("Stopped reproducing", d && (d.counts.findings_changed ?? d.counts.changed), d && (d.counts.findings_changed ?? d.counts.changed) > 0));
+  const failed = d ? d.failed : [];
+  $("driftFailed").hidden = !failed.length;
+  $("driftFailed").textContent = failed.length + (failed.length === 1 ? " recheck could not be made." : " rechecks could not be made.");
+  $("driftFailed").title = failed.map(f => f.finding_id).join(", ");
+  showLive(v);
   $("commandTechniques").replaceChildren(...missing(v, "scorecard", "No actions sent yet.", s ? s.techniques : [], () => [dataTable(
-    ["Technique", "ATT&CK", "Actions", "Blocked by a control", "Verdicts"], s.techniques.map(t => [t.technique, t.attack, t.actions, t.blocked_by_control, verdictText(t.verdicts)]))]));
+    ["Technique", "ATT&CK", "Actions", "Blocked by a control", "Detected", "Late", "Not detected", "No telemetry", "Unreviewed"],
+    s.techniques.map(t => [t.technique, t.attack, t.actions, t.blocked_by_control, t.verdicts.detected, t.verdicts.detected_late,
+      {v: t.verdicts.not_detected, cls: t.verdicts.not_detected > 0 ? "bad" : ""}, t.verdicts.telemetry_unavailable, t.verdicts.not_reviewed]),
+    {1: "nw", 2: "num", 3: "num", 4: "num", 5: "num", 6: "num", 7: "num", 8: "num"})]));
   $("commandPaths").replaceChildren(...missing(v, "paths", "No attack paths recorded yet.", v.paths || [], () => v.paths.map(pathView)));
   const k = v.secrets;
   $("commandSecrets").replaceChildren(...missing(v, "secrets", "No leaked credentials seen yet.", k ? k.leads : [], () => [dataTable(
-    ["Kind", "Masked", "Places seen", "Validation", "Identity check"], k.leads.map(x => [x.kind, x.masked, x.seen, x.validation, x.identity_check ? x.identity_check.outcome + (x.identity_check.provider ? " (" + x.identity_check.provider + ")" : "") : "not checked"]))]));
+    ["Kind", "Masked", "Places seen", "Validation", "Identity check"], k.leads.map(x => [x.kind, x.masked, x.seen, x.validation, x.identity_check ? x.identity_check.outcome + (x.identity_check.provider ? " (" + x.identity_check.provider + ")" : "") : "not checked"]), {2: "nw"})]));
   const m = v.markers;
   $("commandMarkerCount").textContent = m ? m.open + " open of " + m.count + " proof markers." : "";
   $("commandMarkers").replaceChildren(...missing(v, "markers", "No proof markers planned yet.", m ? m.markers : [], () => [dataTable(
-    ["Marker", "Finding", "Destination", "Status", "Placed", "Expires"], m.markers.map(x => [x.marker_id, x.finding_id, x.destination, x.status, x.placed_at, x.expires_at]))]));
+    ["Marker", "Finding", "Destination", "Status", "Placed", "Expires"], m.markers.map(x => [x.marker_id, x.finding_id, x.destination, x.status, fmtDateTime(x.placed_at), fmtDateTime(x.expires_at)]), {0: "nw", 1: "nw", 3: "nw", 4: "nw", 5: "nw"})]));
+  showReach(v.reach);
+  showNeeds(v.needs);
 }
 async function commandPoll() {
   clearTimeout(commandTimer);
@@ -468,17 +723,17 @@ async function commandPoll() {
   const run = consoleRun(), v = await api("/command?run_id=" + encodeURIComponent(run));
   if (run !== consoleRun()) return;
   showCommand(v);
-  clearTimeout(commandTimer); commandTimer = later(commandPoll, 10000);
+  clearTimeout(commandTimer); commandTimer = later(commandPoll, 5000);
 }
 async function exportRecord(button, path) {
   const run = consoleRun();
   button.disabled = true;
   try {
     const r = await api(path, {run_id: run});
-    if (run === consoleRun()) message("exportNote", "Saved " + r.count + " records to " + r.path);
+    if (run === consoleRun()) message("exportNote", "Saved " + r.count + (path === "/export/pack" ? (r.count === 1 ? " file" : " files") : " records") + " to " + r.path + (r.note ? ". " + r.note : ""));
   } finally { button.disabled = false; }
 }
-on("exportActivity", "click", () => exportRecord($("exportActivity"), "/export/activity"));
+on("exportPack", "click", () => exportRecord($("exportPack"), "/export/pack"));
 on("exportSecrets", "click", () => exportRecord($("exportSecrets"), "/export/secrets"));
 function pickedHosts() { return selectableHosts.filter(h => scopePicks.get(h)); }
 function updateScopeButton() { $("scopeRequest").disabled = goRunning || !pickedHosts().length; }
@@ -679,6 +934,6 @@ on("composer","submit",async () => {
     budget(await api("/sessions/"+chatId)); await runSpend(); await summary(); message("notice","");
   } finally { live=null; lock(false); $("question").focus(); }
 });
-refresh().then(async () => { await selectChat(""); if (!state.chat.model) showSettings(); }).catch(reportError);
+Promise.all([loadBrand().catch(() => {}), refresh()]).then(async () => { await selectChat(""); if (!state.chat.model) showSettings(); }).catch(reportError);
 </script>
 </html>

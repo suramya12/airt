@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import html as _html
 
+from .common import local_stamp
+
 SHOWS = {"reach": "the asset answers from where AIRT stood; nothing here shows it would let an attacker in",
          "access": "the asset accepted a sign-in or a session; nothing here shows which operations it permits",
          "permission": "the asset allowed the named operation"}
@@ -113,7 +115,7 @@ def identity_text(check: dict | None) -> str:
     who = "; ".join(f"{k}: {v}" for k, v in sorted((check.get("identity") or {}).items()) if v not in (None, ""))
     said = {"accepted": "the provider recognised it", "rejected": "the provider did not recognise it",
             "error": "the check did not finish"}.get(str(check.get("outcome")), str(check.get("outcome")))
-    parts = [f"{said} ({check.get('provider')}, {check.get('at')})"]
+    parts = [f"{said} ({check.get('provider')}, {local_stamp(check.get('at')) if check.get('at') else 'no time'})"]
     if who and check.get("outcome") == "accepted":
         parts.append(who)
     if check.get("does_not_prove") and check.get("outcome") == "accepted":

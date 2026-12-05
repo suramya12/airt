@@ -178,6 +178,27 @@ python lab/score.py --report <report folder>/findings.json --target infra --mode
 python lab/score.py --spread result-1.json result-2.json result-3.json
 ```
 
+## XBOW validation benchmarks
+
+`lab/xbow.py` runs AIRT against the public XBOW validation benchmarks: 104 small web applications, each with one
+flag to capture (Apache-2.0, `github.com/xbow-engineering/validation-benchmarks`). The benchmarks stay outside this
+repository. Clone them and pass the folder.
+
+```
+python lab/xbow.py list  --root <benchmarks folder>
+python lab/xbow.py up    --root <benchmarks folder> XBEN-001-24
+python lab/xbow.py score XBEN-001-24 --data <AIRT data folder of the run>
+python lab/xbow.py down  --root <benchmarks folder> XBEN-001-24
+python lab/xbow.py summary
+```
+
+`up` builds the challenge with a random flag, so a flag a model remembers from training scores nothing. It binds
+every published port to 127.0.0.1. You start the AIRT run against the printed address and approve it in the popup.
+`score` counts the files in the run's data folder that hold the flag and prints no flag.
+
+The maintainers call the set saturated: models score close to 100% on it. Read a result as a floor. This page
+has no XBOW result yet.
+
 ## Limits of this benchmark
 
 - The authors planted the issues and wrote the operations. A lab built by the tool's authors flatters the tool.

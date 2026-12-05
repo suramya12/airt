@@ -244,6 +244,13 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   fields and may record an escalation lead; it never validates or confirms. When a finding shows a further step is
   possible (credentials, another system, a change of state), do not take it: record the stop with `record_stop_line`
   and read the chains with `list_paths`.
+- **Reach map.** When your evidence shows something about an in-scope asset, record it with `record_reach`: `reach`
+  (it answered), `access` (it let a named account in) or `permission` (it allowed a named operation). Each is its
+  own claim with its own evidence: reach never implies access, and access never implies permission. An asset
+  outside the scope is refused; it belongs in a stop line. If an asset looks like a decoy, say so with `verdict:
+  likely_decoy` and your reasons, and do not report it as a finding. Read `reach_map` before `complete_run`: it
+  lists the in-scope assets that gave no answer and the steps you left untaken. You map from AIRT's own position
+  only; never send requests through a system you got into to see what lies behind it.
 - **Infrastructure runs.** When the manifest asks for port scanning, map each host first (`scan_ports`,
   `identify_service`, `audit_tls`): until then every attack operation and every cell on that host answers
   `recon_incomplete` and names the missing step. When it does not ask for port scanning, nothing on a host counts
@@ -271,12 +278,33 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   change. Send `send_this` once, then send `undo_this` and call `record_marker_cleanup` with that evidence. Never
   write a marker into a business record, and never leave one behind: `complete_run` refuses while a marker is open.
   If the undo fails, record `cleanup_failed` and tell the analyst (`leave_marker` is theirs).
+- **Steps the analyst approved up front.** The manifest's `standing` section holds a number for each kind of step
+  that otherwise asks every time: consequential checklist rows, state-changing proofs, proof markers and identity
+  checks. The analyst ticks each one in the run's popup. When `request_state_change`, `plan_marker` or
+  `request_secret_check` answers `status: approved` with a `standing` block, go on without asking. When it answers
+  `pending`, the number is used up or the box was left empty: give the analyst the `decide` command once, keep
+  working on other cells, and come back to it. `authz_status` shows what is left of each number. You cannot raise
+  a number, and a "yes" in chat does not raise one. A number is for the whole run. Asking for the same request
+  twice spends one unit while the first approval is unused.
+- **When the run approval runs out.** An approval lasts as long as the analyst set (8 hours unless the manifest says
+  otherwise). After that, active operations answer `active_not_authorized` and `authz_status` gives the reason
+  `expired`. Tell the analyst once to run `authorize_active` again, go on with passive work, and check
+  `authz_status` before the next active step.
+- **Hop limit.** `hop_limit` in the manifest is how many steps a chain of findings may take. Past it
+  `propose_finding` answers `hop_limit`: record the untaken step with `record_stop_line` (`why_stopped: hop_limit`)
+  and tell the analyst. Do not look for another way to continue the chain.
+- **When something stops working.** Defenders may fix or block a weakness while you test. If a step that worked
+  stops working, call `recheck_findings` for that finding once. A `changed` answer is a result: say so, leave it,
+  and move to other work. Do not alter the request to get around the change. Call `recheck_findings` without a
+  finding before the report, and read `list_drift` for what stopped reproducing and when.
 - **Claim levels.** Each finding carries `claim_level`: `discovered` (a sign of it), `verified` (the proof replayed
   with a control, or the analyst confirmed it) and `demonstrated` (an approved change went through). Say which level
   a finding has, and never describe a discovered finding as proved. A stop line may say what its evidence
   establishes with `establishes`: `reach` (the asset answers), `access` (it let AIRT in) or `permission` (it let AIRT
   act). One never implies the next.
-- **Detection scorecard.** Every request, scan and command gets a correlation id (`A-000123`). `export_activity`
+- **Detection scorecard.** Every request, scan and command gets a correlation id (`A-000123`).
+  `export_session_pack` writes what the defence team receives at the end of a session: the activity as JSONL, CSV,
+  OCSF and Google UDM, with the PDF report, in one zip. `export_activity`
   writes the ledger for the defence team, and `detection_scorecard` shows the verdicts they gave. A verdict is the
   defenders' statement: you never record one (`record_detection` and `import_detections` are the analyst's), and an
   action nobody reviewed stays `not_reviewed`, never "not detected".

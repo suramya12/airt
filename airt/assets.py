@@ -348,6 +348,7 @@ RECON_GATED = {
     "send_requests": "each item, as a send_request of its own",
     "validate_finding": "the hosts of the manifest's origins, when the evidence is a request (not recon evidence)",
     "recheck_scanner_findings": "the hosts of the manifest's origins",
+    "recheck_findings": "the hosts of the manifest's origins",
     "retest_replay": "the hosts of the manifest's origins",
     "zap_active_scan": "the hosts of the manifest's origins",
     "burp_scan": "the hosts of the manifest's origins",

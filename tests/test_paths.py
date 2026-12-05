@@ -374,3 +374,32 @@ def test_claim_level_is_discovered_then_verified_then_demonstrated(run):
     sql(ws, "UPDATE findings SET review_status='false_positive' WHERE id=?", b)
     row = dict(sql(ws, "SELECT * FROM findings WHERE id=?", b)[0])
     assert findings.claim_level(row, {b}) == "discovered"
+
+
+# ---------------------------------------------------------------- the analyst's hop limit
+def test_a_chain_stops_at_the_hop_limit_the_analyst_set(run):
+    ws, run_id, ev, base = run
+    ws.manifest.write_text(ws.manifest.read_text(encoding="utf-8") + "\nhop_limit: 1\n", encoding="utf-8")
+    sql(ws, "UPDATE runs SET manifest_digest=? WHERE run_id=?", __import__("hashlib").sha256(ws.manifest.read_bytes()).hexdigest(), run_id)
+    a = finding(run_id, base, "First step", "/a", ev)
+    b = finding(run_id, base, "Second step", "/b", ev, parents=[a])                # hop 1: inside the limit
+    assert code(lambda: finding(run_id, base, "Third step", "/c", ev, parents=[b])) == "hop_limit"
+    assert code(lambda: finding(run_id, base, "Third step", "/c", ev, parents=[a, b])) == "hop_limit"   # the longest chain counts
+    assert finding(run_id, base, "Another second step", "/d", ev, parents=[a])     # a sibling at hop 1 is fine
+    out = stop(run_id, b, why_stopped="hop_limit")                                 # the untaken step is still recorded
+    assert out["why_stopped"] == "hop_limit" and out["performed"] is False
+
+
+@pytest.mark.parametrize("value", [-1, 13, True, "2", 1.5])
+def test_a_bad_hop_limit_is_refused(value):
+    import yaml
+    from pathlib import Path
+
+    from airt.scope import Scope
+
+    from .conftest import KIT
+    data = yaml.safe_load((KIT / "projects" / "demo" / "engagements" / "demo-local.yaml").read_text(encoding="utf-8"))
+    assert Scope(dict(data), "d", Path("x.yaml")).hop_limit is None
+    assert Scope(dict(data, hop_limit=0), "d", Path("x.yaml")).hop_limit == 0
+    data["hop_limit"] = value
+    assert code(lambda: Scope(data, "d", Path("x.yaml"))) == "bad_manifest"

@@ -116,14 +116,37 @@ Chat mode switches between Pilot and Agent (today's chat).
 **Console panels.** With a run selected, the side panel adds three things and a Command view opens across the top
 of the page. None of them approves anything.
 
-- **Command view** shows six counts from the detection scorecard (actions sent and the five verdict states), the
-  techniques AIRT used, each attack path with its stop lines, the leaked credentials (masked) with their validation
-  state, and the proof markers with how many are still in place. It refreshes every 10 seconds. Two buttons write
-  files for other teams: the activity ledger for the alert queue and the credential queue for the client.
+- **Command view** shows seven counts (actions sent, the five detection verdicts and the findings that stopped
+  reproducing), the Live feed, the techniques AIRT used with one column per verdict, each attack path with its stop
+  lines, the leaked credentials (masked) with their validation state, and the proof markers with how many are still
+  in place. It refreshes every 5 seconds. Session pack writes one zip for other teams (the activity ledger in four formats, the
+  report as HTML and PDF, the findings as JSON and a README) and names its path and file count; Credential queue writes the queue
+  for the client.
+- **Live feed** sits under the counts. It lists the latest 40 actions AIRT sent, newest first: the time, the action
+  id, the technique with its ATT&CK id, the target without its query string and the outcome. A request that AIRT's
+  scope check or a firewall blocked shows "blocked" in red. A finding that stopped reproducing appears at the time
+  AIRT saw the change, marked with an amber edge. Times use the `time` setting in `config.yaml` (an offset and a
+  label such as IST), and the heading shows the label.
+- **Needs you** opens above Run evidence only when the run waits for you: for its approval or for a decision. Each
+  row says what it is and how long it has waited, and shows the exact command to run in your own terminal. When the
+  run approval runs out, the row reads "Renew the run approval" and shows the same `authorize_active` command; the
+  numbers you approved up front keep counting across the renewal. Copy
+  puts the command on the clipboard; the console never runs it. Below it, one line per category you approved up
+  front shows how many were used, such as "Proof markers: 2 of 5 used". The status line in the header says the same
+  in one sentence, with a dot: green while the run goes, amber when it needs you, red when the connection is lost.
 
-- **New engagement** takes an optional assessor name (shown in the report header) and an effort: Minimal, Medium
-  (the default), Maximum or Custom. The first three use the light, standard and deep budget presets and show their
-  numbers; Custom shows the budget fields.
+- **New engagement** asks for the target origins, an authorization reference, the environment and an effort on a
+  slider: Quick, Standard (the default) or Deep. The three stops use the light, standard and deep budget presets and
+  show their numbers. **Approve up front** sits under the slider. You set how many consequential actions,
+  state-changing proofs, proof markers and credential identity checks AIRT may do without asking, and how many
+  steps a chain of findings may take (empty means no limit). 0 means AIRT asks every time. Proof markers also need
+  a destination URL prefix and the name of the person at the client who approved it; identity checks need the
+  providers and an approver. **Run length** sits under Effort: a slider from 1 to 24 hours that starts at the
+  effort's minutes rounded up to whole hours. AIRT stops at that time and your approval lasts half an hour longer
+  than the run. The console writes these into the new manifest. The numbers take effect when you run
+  the approval command, and the Approve up front card does not approve anything itself. State-changing proofs and
+  proof markers need model requests, which Autonomy full turns on. More options holds the mode, an assessor name (shown in the report header), the project and
+  checklist fields, active testing and Set budgets by hand, which shows the budget fields.
 - **Run control**: Pause run, Resume run and Stop run (Stop asks for a second click). **Findings** lists the run's
   findings with severity, status and number of affected URLs, refreshed every 10 seconds.
 - **Activity** is a read-only feed of the run's event log, refreshed every 2 seconds while the tab is visible. It
@@ -139,10 +162,15 @@ of scope) and a third-party flag. Tick the hosts to add, enter the reference you
 selected hosts: AIRT records a waiting request and the page shows the command to run in your own terminal, where the
 approval popup opens. Hosts behind a third party start unticked. The page never approves anything.
 
+**Brand.** The console header shows the name TSUBA with a mark. A `brand` block in `config.yaml` changes it: `name`
+(up to 24 characters), `org` (an organisation line of up to 60 characters) and `logo` (the path to a PNG, JPEG or
+WebP file of up to 512 KB). The page loads the logo from the local server, so the file stays on your machine. A
+missing or unusable logo leaves the header without one.
+
 **Attack path mode.** In New engagement, set Mode to "Attack path: find hosts first", enter one domain and choose an
-effort (Custom is not available). AIRT writes a manifest whose `network` block names that one host and asks for recon
-powers: Minimal asks for passive host discovery and DNS; Medium adds a top-100 port scan, TLS audit and web probe;
-Maximum adds a top-1000 scan, content discovery and template scan. Two boxes, both off, add vendor default sign-ins
+effort (Set budgets by hand is not available). AIRT writes a manifest whose `network` block names that one host and asks for recon
+powers: Quick asks for passive host discovery and DNS; Standard adds a top-100 port scan, TLS audit and web probe;
+Deep adds a top-1000 scan, content discovery and template scan. Two boxes, both off, add vendor default sign-ins
 (at most 5 tries per sign-in page) and the cloud storage check. The manifest only asks: you tick each power in the
 popup when you run `authorize_active` in your own terminal. Once approved, Find hosts (under Discovered hosts) asks
 the certificate logs for names under the domain. Names it finds get no traffic until you request scope for them and
@@ -244,6 +272,8 @@ allowed to test. Point the example at yours.
 | Final finding verdict | confirm or reject a finding | `review_finding` (analyst only; the model can't call it). |
 | Identity check of a leaked credential (`secret_checks` in the manifest) | one request to the provider that issued the credential | One `decide` popup per credential. |
 | Proof marker (`markers` in the manifest) | one synthetic record in a destination the client approved | One `decide` popup per marker. |
+| Steps approved up front (`standing` in the manifest) | a number each of consequential rows, state-changing proofs, proof markers and identity checks | Tick each box in the run's one popup. AIRT approves that many itself and records each use. Past the number it asks you with one `decide` popup per item, and the run goes on with other work meanwhile. |
+| Chain depth (`hop_limit` in the manifest) | how many steps a chain of findings may take | You set the number. Past it AIRT records the step it did not take and tells you. |
 | What other people said | a defender's verdict, a client's word on a credential, a marker left by agreement | You record it (`record_detection`, `import_detections`, `confirm_secret_status`, `import_secret_queue`, `leave_marker`). The model can't call these. |
 
 Hard stops hold in every mode: out-of-scope hosts and paths, redirects that leave scope, the
