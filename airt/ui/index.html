@@ -28,7 +28,7 @@
 <div class="bar"><button id="runPause">Pause run</button><button id="runResume">Resume run</button><button id="runStop">Stop run</button></div>
 <p class="note" id="runControlNote" role="status"></p>
 <h2 class="sub">Findings</h2><div id="findingsList" aria-live="polite"></div>
-<h2 class="sub">Discovered hosts</h2><p class="note" id="hostCounts" role="status"></p>
+<h2 class="sub">Discovered hosts</h2><div class="bar"><button id="findHosts" hidden>Find hosts</button></div><p class="note" id="discoverNote" role="status"></p><p class="note" id="hostCounts" role="status"></p>
 <div id="hostList" aria-live="polite"></div>
 <div id="scopeForm" hidden><label for="scopeRef">Reference you were given for these hosts</label><input id="scopeRef" maxlength="200" autocomplete="off">
 <div class="bar"><button id="scopeRequest" disabled>Request scope for selected hosts</button></div></div>
@@ -43,12 +43,17 @@
 <div id="pilotLog" role="log" aria-live="polite"></div></div></aside></main>
 <dialog id="intakeDialog" aria-labelledby="intakeTitle"><form id="intakeForm">
 <h2 id="intakeTitle">New engagement</h2>
-<label for="origins">Authorized target origins (one per line)</label><textarea id="origins" required placeholder="https://app.example"></textarea>
+<label for="engagementMode">Mode</label><select id="engagementMode"><option value="assessment">Assess the target I name</option><option value="attack_path">Attack path: find hosts first</option></select>
+<div id="domainField" hidden><label for="domain">Domain</label><input id="domain" placeholder="example.com" autocomplete="off"></div>
+<label for="origins" id="originsLabel">Authorized target origins (one per line)</label><textarea id="origins" required placeholder="https://app.example"></textarea>
 <label for="authorizationRef">Authorization reference</label><input id="authorizationRef" required>
 <label for="environment">Environment</label><input id="environment" required placeholder="Staging">
 <label for="assessor">Assessor name</label><input id="assessor" maxlength="120" autocomplete="name">
 <label for="effort">Effort</label><select id="effort"><option value="minimal">Minimal</option><option value="medium" selected>Medium</option><option value="maximum">Maximum</option><option value="custom">Custom</option></select>
 <p class="note" id="effortNote"></p>
+<div id="reconFields" hidden><p class="note" id="reconNote"></p>
+<label><input type="checkbox" id="reconCredentials"> Try vendor default sign-ins (at most 5 tries per sign-in page)</label>
+<label><input type="checkbox" id="reconCloud"> Check cloud storage exposure (asks the cloud providers)</label></div>
 <details><summary>Project, credentials, and checklist</summary>
 <label for="project">Project</label><input id="project" placeholder="local">
 <label for="credentialProfile">Credential profile</label><input id="credentialProfile" placeholder="none">
@@ -246,12 +251,21 @@ function showApproval(text) {
   $("approvalStatus").hidden = false;
   message("approvalStatus", text);
 }
+function attackPath() { return $("engagementMode").value === "attack_path"; }
 function showEffort() {
-  const effort = $("effort").value, e = state.efforts[effort];
+  const attack = attackPath();
+  $("domainField").hidden = !attack; $("reconFields").hidden = !attack;
+  $("originsLabel").textContent = "Authorized target origins (one per line)" + (attack ? ", optional" : "");
+  $("origins").required = !attack;
+  $("effort").querySelector("option[value=custom]").disabled = attack;
+  if (attack && $("effort").value === "custom") $("effort").value = "medium";
+  const effort = $("effort").value, e = state.efforts[effort], r = state.recon_presets[effort];
   $("budgetFields").hidden = $("budgetFields").disabled = effort !== "custom";
   $("effortNote").textContent = e ? e.max_requests.toLocaleString() + " requests, " + e.max_minutes + " minutes, concurrency " + e.max_concurrency : "";
+  $("reconNote").textContent = attack && r ? "Asks for: " + r.powers.map(p => p.replaceAll("_", " ").replace(/^(dns|tls)\b/, m => m.toUpperCase())).join(", ") + (r.ports.length ? ". Ports " + r.ports.join(", ") : ". No port scan") + ". You approve each power in the popup." : "";
 }
 on("effort", "change", showEffort);
+on("engagementMode", "change", showEffort);
 on("newEngagement", "click", () => {
   showEffort();
   $("intakeNote").hidden = true;
@@ -271,8 +285,11 @@ on("intakeForm", "submit", async () => {
       max_minutes: Number($("minuteBudget").value),
       max_concurrency: Number($("concurrencyBudget").value)
     };
+    const attack = attackPath();
+    const attackFields = !attack ? {} : {mode: "attack_path", domain: $("domain").value.trim(), recon_default_credentials: $("reconCredentials").checked, recon_cloud_checks: $("reconCloud").checked};
     const run = await api("/intake", {
       ...budgets,
+      ...attackFields,
       effort,
       assessor: $("assessor").value,
       origins: $("origins").value.split(/\r?\n/).map(value => value.trim()).filter(Boolean),
@@ -352,6 +369,7 @@ function resetConsole() {
   clearTimeout(activityTimer); clearTimeout(findingsTimer); clearTimeout(hostsTimer); activityAfter = 0;
   $("activityLog").replaceChildren(); $("findingsList").replaceChildren();
   scopePicks.clear(); selectableHosts = []; $("hostList").replaceChildren(); $("hostCounts").textContent = "";
+  $("findHosts").hidden = true; $("discoverNote").textContent = "";
   $("scopeForm").hidden = true; $("scopeNote").textContent = ""; $("scopeCommand").hidden = true; $("scopeCommand").textContent = "";
   $("activityBudget").textContent = ""; $("runControlNote").textContent = "";
   $("consoleBox").hidden = !consoleRun();
@@ -401,6 +419,7 @@ function hostRow(h) {
 }
 function showHosts(v) {
   const c = v.counts;
+  $("findHosts").hidden = !v.can_discover;
   $("hostCounts").textContent = (c.in_scope || 0) + " in scope · " + (c.discovered_unapproved || 0) + " discovered, not approved · " + (c.out_of_scope || 0) + " out of scope";
   selectableHosts = v.hosts.filter(h => h.state === "discovered_unapproved" && h.host).map(h => h.host);
   $("hostList").replaceChildren(...(v.hosts.length ? v.hosts.map(hostRow) : [el("p", "No hosts discovered yet.", "muted")]));
@@ -418,6 +437,15 @@ async function hostsPoll() {
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) { clearTimeout(activityTimer); clearTimeout(findingsTimer); clearTimeout(hostsTimer); }
   else { activityPoll().catch(reportError); findingsPoll().catch(reportError); hostsPoll().catch(reportError); }
+});
+on("findHosts", "click", async () => {
+  const button = $("findHosts"), run = consoleRun();
+  button.disabled = true;
+  try {
+    const r = await api("/recon/discover", {run_id: run});
+    message("discoverNote", "Asked the certificate logs about " + r.domains.join(", ") + ": " + r.names + " names.");
+    if (run === consoleRun()) await hostsPoll();
+  } finally { button.disabled = false; }
 });
 on("scopeRequest", "click", async () => {
   const hosts = pickedHosts(), ref = $("scopeRef").value.trim();

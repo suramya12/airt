@@ -1,9 +1,14 @@
 """Intake writes valid manifests (open and credentialed) and start_engagement handles an open
 target: sign-in checks become not applicable, passive checks still run. No network."""
+import copy
+from pathlib import Path
+
 import pytest
+import yaml
 
 from airt import ops
-from airt.common import OpError
+from airt.common import OpError, projects_dir
+from airt.intake import RECON_PRESETS
 from airt.scope import load_manifest
 
 from .conftest import SYNTHETIC
@@ -85,3 +90,63 @@ def test_open_scope_rejects_real_profile(workspace):
         ops.call("start_engagement", {"target_url": ws.target, "scope_id": "open2",
                                       "credential_profile": "demo-local", "checklist_path": str(SYNTHETIC)})
     assert e.value.code == "open_target_no_credentials"
+
+
+# ----------------------------------------------------------------------------- attack path: the network block
+def _recon_args(ws, **extra):
+    return {"project": "demo", "scope_id": "attack-1", "origins": "https://app.example.test",
+            "authorization_ref": "TICKET-ATK-1", "environment": "staging", **extra}
+
+
+def _manifest_dict(out):
+    return yaml.safe_load(Path(out["path"]).read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("preset", sorted(RECON_PRESETS))
+def test_each_recon_preset_writes_its_network_block_and_loads(workspace, preset):
+    ws = workspace()
+    out = ops.call("create_manifest", _recon_args(ws, recon_domain=" Example.TEST. ", recon_preset=preset))
+    network = _manifest_dict(out)["network"]
+    assert network == {"hosts": ["example.test"], "ports": RECON_PRESETS[preset]["ports"],
+                       "protocols": RECON_PRESETS[preset]["protocols"], "recon": RECON_PRESETS[preset]["recon"]}
+    assert "addresses" not in network and len(network["hosts"]) == 1 and "*" not in network["hosts"][0]
+    s = load_manifest(out["path"])
+    assert s.net.recon["passive_discovery"] is True
+    assert RECON_PRESETS[preset]["recon"].get("port_scan") is None or s.net.recon["port_scan"]["profile"]
+
+
+def test_recon_presets_are_not_changed_by_the_flags(workspace):
+    ws = workspace()
+    before = copy.deepcopy(RECON_PRESETS)
+    out = ops.call("create_manifest", _recon_args(ws, recon_domain="example.test", recon_preset="deep",
+                                                  recon_default_credentials="yes", recon_cloud_checks=True))
+    recon = _manifest_dict(out)["network"]["recon"]
+    assert recon["default_credentials"] is True and recon["cloud_checks"] is True
+    assert load_manifest(out["path"]).net.recon["default_credentials"] is True
+    assert RECON_PRESETS == before
+    plain = ops.call("create_manifest", _recon_args(ws, scope_id="attack-2", recon_domain="example.test",
+                                                    recon_preset="standard"))
+    recon = _manifest_dict(plain)["network"]["recon"]
+    assert "default_credentials" not in recon and "cloud_checks" not in recon
+
+
+def test_no_network_block_without_recon_arguments(workspace):
+    ws = workspace()
+    out = ops.call("create_manifest", _recon_args(ws))
+    assert "network" not in _manifest_dict(out)
+
+
+@pytest.mark.parametrize("extra", [
+    {"recon_domain": "example"}, {"recon_domain": "*.example.test"}, {"recon_domain": "203.0.113.5"},
+    {"recon_domain": "::1"}, {"recon_domain": ("a" * 60 + ".") * 5 + "test"}, {"recon_domain": "bad name.test"},
+    {"recon_domain": 7}, {"recon_domain": ["example.test"]},
+    {"recon_domain": "example.test"}, {"recon_domain": "example.test", "recon_preset": "extreme"},
+    {"recon_domain": "example.test", "recon_preset": "light", "recon_default_credentials": True},
+    {"recon_preset": "light"}, {"recon_default_credentials": True}, {"recon_cloud_checks": True},
+])
+def test_recon_arguments_are_refused(workspace, extra):
+    ws = workspace()
+    with pytest.raises(OpError) as e:
+        ops.call("create_manifest", _recon_args(ws, **extra))
+    assert e.value.code == "bad_input"
+    assert not list((projects_dir() / "demo").glob("engagements/attack-1*"))

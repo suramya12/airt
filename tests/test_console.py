@@ -22,7 +22,7 @@ from .test_intake_ui import StubEngine, pilot_env, progress, wait_for  # noqa: F
 BASE = {"authorization_ref": "Case 314", "environment": "test"}
 NEW_ROUTES = (("GET", "/findings?run_id=RUN-x"), ("GET", "/events?run_id=RUN-x"),
               ("POST", "/run/pause"), ("POST", "/run/resume"), ("POST", "/run/stop"), ("POST", "/report/ticket"),
-              ("GET", "/inventory?run_id=RUN-x"), ("POST", "/scope/request"))
+              ("GET", "/inventory?run_id=RUN-x"), ("POST", "/scope/request"), ("POST", "/recon/discover"))
 
 
 def call(server, path, body=None, **kw):
@@ -507,7 +507,7 @@ def test_inventory_route_returns_only_the_reduced_view(workspace, monkeypatch):
         assert call(server, "/inventory")[0] == 400 and call(server, "/inventory?run_id=RUN-nope")[0] == 400
         status, out = call(server, "/inventory?run_id=" + run_id)
         assert status == 200
-        assert set(out) == {"run_id", "counts", "hosts_total", "recon_complete", "hosts"}
+        assert set(out) == {"run_id", "counts", "hosts_total", "recon_complete", "hosts", "can_discover", "domains"}
         assert out["counts"] == {"in_scope": 1, "discovered_unapproved": 2, "out_of_scope": 1} and out["hosts_total"] == 4
         for host in out["hosts"]:
             assert set(host) == {"host", "state", "reason", "source", "evidence", "addresses", "third_party"}
@@ -593,10 +593,252 @@ def test_ui_source_never_passes_an_approving_operation_to_the_bridge():
     assert {"/scope/request", "/report/ticket", "/settings", "/intake", "/panel"} <= routes
     assert not any(word in route for route in routes for word in forbidden)
     assert not (invoked | set(ui.RUN_CONTROLS.values())) & forbidden
-    assert {"inventory", "request_scope_amendment"} <= invoked
+    assert {"inventory", "request_scope_amendment", "discover_hosts"} <= invoked
+    recon_ops = {"scan_ports", "identify_service", "audit_tls", "probe_web", "discover_content", "scan_templates",
+                 "check_default_credentials", "check_cloud_exposure", "guess_hosts", "resolve_dns", "discover_hosts"}
+    assert invoked & recon_ops == {"discover_hosts"}                  # the one recon operation the console reaches
+    assert "/recon/discover" in routes
     source = Path(ui.__file__).read_text(encoding="utf-8")
     assert not re.search(r"""invoke\(\s*["'](amend_scope|authorize_active|decide\w*|review_finding)["']""", source)
     assert "innerHTML" not in Path(ui.__file__).with_name("index.html").read_text(encoding="utf-8")
+
+
+
+# ---------------------------------------------------------------- attack path mode
+ATTACK = {**BASE, "mode": "attack_path", "domain": "lab.example.test"}
+
+
+def attack_run(server, **extra):
+    status, run = call(server, "/intake", {**ATTACK, "effort": "medium", **extra})
+    assert status == 200, run
+    return run
+
+
+def manifest_yaml(run_id):
+    return yaml.safe_load(manifest_state(run_id)[1].read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("effort,preset", [("minimal", "light"), ("medium", "standard"), ("maximum", "deep")])
+def test_intake_attack_path_writes_the_recon_block_for_the_effort(workspace, effort, preset):
+    workspace()
+    with running(ui.LocalServer()) as server:
+        run = attack_run(server, effort=effort)
+        data = manifest_yaml(run["run_id"])
+        assert data["origins"] == ["https://lab.example.test"]
+        assert data["network"]["hosts"] == ["lab.example.test"] and "addresses" not in data["network"]
+        assert data["network"]["recon"] == intake.RECON_PRESETS[preset]["recon"]
+        assert data["network"]["ports"] == intake.RECON_PRESETS[preset]["ports"]
+        assert data["budgets"] == intake.BUDGET_PRESETS[preset]["budgets"]
+        assert run["approval_command"].endswith(f"authorize_active --run-id {run['run_id']}")
+        chat_id = call(server, "/sessions", {"run_id": run["run_id"]})[1]["id"]
+        assert call(server, "/panel", {"id": chat_id, "action": "authz_status"})[1]["authorized"] is False
+
+
+def test_intake_attack_path_flags_and_explicit_origins(workspace):
+    workspace()
+    with running(ui.LocalServer()) as server:
+        run = attack_run(server, recon_default_credentials=True, recon_cloud_checks=True,
+                         origins=["https://www.lab.example.test"])
+        data = manifest_yaml(run["run_id"])
+        assert data["origins"] == ["https://www.lab.example.test"]
+        assert data["network"]["recon"]["default_credentials"] is True and data["network"]["recon"]["cloud_checks"] is True
+        plain = manifest_yaml(attack_run(server)["run_id"])
+        assert "default_credentials" not in plain["network"]["recon"] and "cloud_checks" not in plain["network"]["recon"]
+
+
+def test_intake_attack_path_and_assessment_refusals(workspace):
+    ws = workspace()
+    refused = [{"effort": "custom"}, {"effort": ""}, {"effort": "medium", "max_requests": 9}, {"effort": "extreme"},
+               {"domain": ""}, {"domain": "   "}, {"domain": 5}, {"domain": "lab"},
+               {"domain": "*.example.test"}, {"domain": "203.0.113.7"}, {"domain": "a b.example.test"},
+               {"recon_cloud_checks": "yes"}, {"recon_default_credentials": 1}, {"mode": "attack"},
+               {"origins": ["https://lab.example.test/path"]}]
+    with running(ui.LocalServer()) as server:
+        for extra in refused:
+            body = {**ATTACK, "effort": "medium", **extra}
+            if extra.get("effort") == "":
+                body.pop("effort")
+            status, out = call(server, "/intake", body)
+            assert status == 400 and out["code"] == "bad_input", extra
+        status, out = call(server, "/intake", {**{k: v for k, v in ATTACK.items() if k != "domain"}, "effort": "medium"})
+        assert status == 400 and out["code"] == "bad_input"
+        assert "effort preset" in call(server, "/intake", {**ATTACK, "effort": "custom"})[1]["error"]
+        for extra in ({"domain": "lab.example.test"}, {"recon_cloud_checks": False},
+                      {"recon_default_credentials": True}, {"mode": "assessment", "domain": "lab.example.test"}):
+            status, out = call(server, "/intake", {"origins": [ws.target], **BASE, **extra})
+            assert status == 400 and out["code"] == "bad_input", extra
+        status, run = call(server, "/intake", {"origins": [ws.target], **BASE, "mode": "assessment"})
+        assert status == 200 and "network" not in manifest_yaml(run["run_id"])
+
+
+def test_state_carries_the_recon_presets(workspace):
+    workspace()
+    with running(ui.LocalServer()) as server:
+        status, state = call(server, "/state")
+        assert status == 200 and set(state["recon_presets"]) == {"minimal", "medium", "maximum"}
+        for name, preset in ui.EFFORTS.items():
+            assert state["recon_presets"][name] == {"powers": list(intake.RECON_PRESETS[preset]["recon"]),
+                                                    "ports": intake.RECON_PRESETS[preset]["ports"]}
+        assert "port_scan" in state["recon_presets"]["medium"]["powers"]
+        assert "port_scan" not in state["recon_presets"]["minimal"]["powers"]
+
+
+def set_hosts(run_id, hosts):
+    """Rewrite the network.hosts of a run's manifest on disk (the console reads it, nothing re-checks the digest)."""
+    path = manifest_state(run_id)[1]
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    data["network"]["hosts"] = hosts
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+
+
+def test_inventory_says_whether_hosts_can_be_discovered(workspace):
+    ws = workspace()
+    with running(ui.LocalServer()) as server:
+        out = call(server, "/inventory?run_id=" + attack_run(server)["run_id"])[1]
+        assert out["can_discover"] is True and out["domains"] == ["lab.example.test"]
+        plain = call(server, "/inventory?run_id=" + make_run(server, ws)["run_id"])[1]
+        assert plain["can_discover"] is False and plain["domains"] == []
+        run_id = attack_run(server)["run_id"]
+        set_hosts(run_id, ["*.lab.example.test", "lab.example.test", "www.lab.example.test", "b.example.test",
+                           "c.example.test", "d.example.test", "e.example.test", "f.example.test"])
+        out = call(server, "/inventory?run_id=" + run_id)[1]
+        assert out["domains"] == ["lab.example.test", "b.example.test", "c.example.test", "d.example.test",
+                                  "e.example.test"] and out["can_discover"] is True
+        data = manifest_yaml(run_id)
+        data["network"]["recon"].pop("passive_discovery")
+        manifest_state(run_id)[1].write_text(yaml.safe_dump(data), encoding="utf-8")
+        assert call(server, "/inventory?run_id=" + run_id)[1]["can_discover"] is False
+
+
+def test_recon_discover_refuses_bad_input_and_runs_without_hosts(workspace, monkeypatch):
+    ws = workspace()
+    seen = []
+    invoke = bridge.invoke
+    monkeypatch.setattr(bridge, "invoke", lambda name, args: (seen.append(name), invoke(name, args))[1])
+    with running(ui.LocalServer()) as server:
+        run_id = attack_run(server)["run_id"]
+        plain = make_run(server, ws)["run_id"]
+        seen.clear()
+        for body in ({}, {"run_id": "RUN-nope"}, {"run_id": 7}, {"run_id": run_id, "domain": "lab.example.test"},
+                     {"run_id": run_id, "domains": ["lab.example.test"]}, {"run_id": plain}):
+            status, out = call(server, "/recon/discover", body)
+            assert status == 400 and out["code"] == "bad_input", body
+        assert "discover_hosts" not in seen
+
+
+def test_recon_discover_passes_exactly_the_manifest_domains_and_returns_counts(workspace, monkeypatch):
+    workspace()
+    calls = []
+    invoke = bridge.invoke
+
+    def fake(name, args):
+        if name != "discover_hosts":
+            return invoke(name, args)
+        calls.append(args)
+        return True, {"run_id": args["run_id"], "found": 3, "in_scope": ["secret-a.lab.example.test"],
+                      "discovered_unapproved": ["secret-b.lab.example.test"], "evidence_id": "EV-x"}
+
+    monkeypatch.setattr(bridge, "invoke", fake)
+    with running(ui.LocalServer()) as server:
+        run_id = attack_run(server)["run_id"]
+        status, out = call(server, "/recon/discover", {"run_id": run_id})
+        assert status == 200 and out == {"domains": ["lab.example.test"], "names": 3}
+        assert calls == [{"run_id": run_id, "domain": "lab.example.test"}]
+        set_hosts(run_id, ["*.lab.example.test", "other.example.test"])
+        calls.clear()
+        status, raw = http(server, "/recon/discover", {"run_id": run_id})
+        assert status == 200 and json.loads(raw) == {"domains": ["lab.example.test", "other.example.test"], "names": 6}
+        assert [c["domain"] for c in calls] == ["lab.example.test", "other.example.test"]
+        assert b"secret-" not in raw
+
+
+def test_recon_discover_runs_one_lookup_at_a_time_and_does_not_hold_the_server_lock(workspace, monkeypatch):
+    workspace()
+    seen, held = [], []
+    invoke = bridge.invoke
+
+    def fake(name, args):
+        if name != "discover_hosts":
+            return invoke(name, args)
+        seen.append(name)
+        free = server.lock.acquire(blocking=False)       # the lookup runs on another thread: Stop must get the lock
+        held.append(not free)
+        if free:
+            server.lock.release()
+        return True, {"found": 1}
+
+    monkeypatch.setattr(bridge, "invoke", fake)
+    with running(ui.LocalServer()) as server:
+        run_id = attack_run(server)["run_id"]
+        assert server.discovering.acquire(blocking=False)
+        status, out = call(server, "/recon/discover", {"run_id": run_id})
+        assert status == 400 and out["code"] == "busy" and not seen
+        server.discovering.release()
+        assert call(server, "/recon/discover", {"run_id": run_id})[0] == 200
+        assert held == [False] and server.discovering.acquire(blocking=False)
+
+
+def test_recon_discover_stops_at_the_first_failure_with_the_ops_own_error(workspace, monkeypatch):
+    workspace()
+    calls = []
+    invoke = bridge.invoke
+
+    def fake(name, args):
+        if name == "discover_hosts":
+            calls.append(args["domain"])
+            return False, {"error": "The run is not authorized for this.", "code": "active_not_authorized"}
+        return invoke(name, args)
+
+    monkeypatch.setattr(bridge, "invoke", fake)
+    with running(ui.LocalServer()) as server:
+        run_id = attack_run(server)["run_id"]
+        set_hosts(run_id, ["lab.example.test", "other.example.test"])
+        status, out = call(server, "/recon/discover", {"run_id": run_id})
+        assert status == 400 and out == {"error": "The run is not authorized for this.", "code": "active_not_authorized"}
+        assert calls == ["lab.example.test"]
+
+
+def test_recon_discover_on_an_unapproved_run_returns_the_ops_refusal(workspace):
+    workspace()
+    with running(ui.LocalServer()) as server:
+        run_id = attack_run(server)["run_id"]
+        ok, refusal = bridge.invoke("discover_hosts", {"run_id": run_id, "domain": "lab.example.test"})
+        assert not ok
+        status, out = call(server, "/recon/discover", {"run_id": run_id})
+        assert status == 400 and out == {"error": refusal["error"], "code": refusal["code"]}
+
+
+def test_browser_attack_path_mode_shows_the_domain_and_the_approval_command(workspace):
+    workspace()
+    with running(ui.LocalServer()) as server, sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page(viewport={"width": 900, "height": 900})
+            page.goto(f"http://{server.host}/#{server.token}")
+            page.get_by_role("button", name="Close", exact=True).click()
+            page.get_by_role("button", name="New engagement").click()
+            expect(page.locator("#domain")).to_be_hidden()
+            page.locator("#effort").select_option("custom")
+            page.locator("#engagementMode").select_option("attack_path")
+            expect(page.locator("#domain")).to_be_visible()
+            assert page.locator("#effort option[value=custom]").is_disabled()
+            assert page.locator("#effort").input_value() == "medium"
+            expect(page.locator("#reconNote")).to_contain_text("port scan")
+            expect(page.locator("#reconNote")).to_contain_text("You approve each power in the popup.")
+            expect(page.get_by_label("Try vendor default sign-ins")).not_to_be_checked()
+            expect(page.get_by_label("Check cloud storage exposure")).not_to_be_checked()
+            page.locator("#domain").fill("lab.example.test")
+            page.get_by_label("Authorization reference").fill("Case 314")
+            page.get_by_label("Environment").fill("test")
+            page.get_by_role("button", name="Create engagement").click()
+            expect(page.locator("#approvalStatus")).to_contain_text("authorize_active --run-id RUN-")
+            find = page.get_by_role("button", name="Find hosts")
+            expect(find).to_be_visible()
+            find.click()                                  # the run is not approved, so the op's refusal reaches the page
+            expect(page.locator("#notice")).to_have_class(re.compile("error"))
+            expect(page.locator("#notice")).not_to_be_empty()
+        finally:
+            browser.close()
 
 
 def test_browser_discovered_hosts_default_ticks_and_button(workspace, monkeypatch):

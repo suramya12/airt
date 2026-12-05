@@ -133,6 +133,15 @@ of scope) and a third-party flag. Tick the hosts to add, enter the reference you
 selected hosts: AIRT records a waiting request and the page shows the command to run in your own terminal, where the
 approval popup opens. Hosts behind a third party start unticked. The page never approves anything.
 
+**Attack path mode.** In New engagement, set Mode to "Attack path: find hosts first", enter one domain and choose an
+effort (Custom is not available). AIRT writes a manifest whose `network` block names that one host and asks for recon
+powers: Minimal asks for passive host discovery and DNS; Medium adds a top-100 port scan, TLS audit and web probe;
+Maximum adds a top-1000 scan, content discovery and template scan. Two boxes, both off, add vendor default sign-ins
+(at most 5 tries per sign-in page) and the cloud storage check. The manifest only asks: you tick each power in the
+popup when you run `authorize_active` in your own terminal. Once approved, Find hosts (under Discovered hosts) asks
+the certificate logs for names under the domain. Names it finds get no traffic until you request scope for them and
+approve that request.
+
 `.\airt.ps1 chat` gives the same built-in chat in the terminal once a provider is saved.
 
 **Claude Code (subscription).** Open the repo folder itself in Claude Code (not a parent

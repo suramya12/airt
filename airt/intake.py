@@ -7,12 +7,15 @@ recorded verbatim. Open targets simply have no accounts.
 """
 from __future__ import annotations
 
+import copy
 import json
 import unicodedata
+from typing import Any
 
 import yaml
 
 from .common import OpError, projects_dir
+from .netscope import normalize_host
 from .ops import op
 from .scope import load_manifest
 
@@ -24,6 +27,19 @@ BUDGET_PRESETS = {
     "standard": {"budgets": {"max_requests": 3000, "max_minutes": 240, "max_concurrency": 2}},
     "deep": {"budgets": {"max_requests": 20000, "max_minutes": 720, "max_concurrency": 4},
              "max_shell_commands": 2000, "model_requests": 15000},
+}
+# create_manifest recon_preset: the network block an attack-path engagement asks for. Each power still needs the
+# analyst's approval in the popup; the manifest only asks.
+RECON_PRESETS: dict[str, dict[str, Any]] = {
+    "light": {"protocols": ["http", "tls", "dns"], "ports": [],
+              "recon": {"passive_discovery": True, "dns": {"guess_names": 0}}},
+    "standard": {"protocols": ["http", "tls", "dns", "tcp"], "ports": ["1-1024", "8000-8100", "8443"],
+                 "recon": {"passive_discovery": True, "dns": {"guess_names": 100},
+                           "port_scan": {"profile": "top100", "rate": 50}, "tls_audit": True, "web_probe": True}},
+    "deep": {"protocols": ["http", "tls", "dns", "tcp"], "ports": ["1-65535"],
+             "recon": {"passive_discovery": True, "dns": {"guess_names": 500},
+                       "port_scan": {"profile": "top1000", "rate": 100}, "tls_audit": True, "web_probe": True,
+                       "content_discovery": True, "template_scan": True}},
 }
 
 
@@ -37,6 +53,39 @@ def _assessor(v) -> str:
     if len(v) > 120 or any(unicodedata.category(c).startswith("C") for c in v):
         raise OpError("assessor must be at most 120 characters of plain text, with no control characters", "bad_input")
     return v
+
+
+def _network_block(domain, preset, default_credentials, cloud_checks) -> dict | None:
+    """The manifest's network block for an attack-path engagement: exactly one named host, never a wildcard or an
+    address, and the recon powers of the chosen preset. None when no recon_* argument was given."""
+    blank = (None, "")
+    wants_credentials, wants_cloud = _truthy(default_credentials), _truthy(cloud_checks)
+    if domain in blank:
+        if preset not in blank or wants_credentials or wants_cloud:
+            raise OpError("recon_preset, recon_default_credentials and recon_cloud_checks need recon_domain", "bad_input")
+        return None
+    if not isinstance(domain, str):
+        raise OpError("recon_domain must be a DNS name such as example.com", "bad_input")
+    if "*" in domain:
+        raise OpError("recon_domain cannot hold a wildcard", "bad_input")
+    try:
+        name = normalize_host(domain)
+    except ValueError as e:
+        raise OpError(f"recon_domain: {e}", "bad_input")
+    if "." not in name:
+        raise OpError("recon_domain must be a DNS name with at least one dot, such as example.com", "bad_input")
+    key = str(preset).strip().lower() if preset not in blank else ""
+    if key not in RECON_PRESETS:
+        raise OpError(f"recon_preset is required with recon_domain and must be one of {sorted(RECON_PRESETS)}",
+                      "bad_input")
+    if wants_credentials and key == "light":
+        raise OpError("recon_default_credentials needs web_probe, which the light preset does not ask for", "bad_input")
+    chosen = copy.deepcopy(RECON_PRESETS[key])
+    if wants_credentials:
+        chosen["recon"]["default_credentials"] = True
+    if wants_cloud:
+        chosen["recon"]["cloud_checks"] = True
+    return {"hosts": [name], "ports": chosen["ports"], "protocols": chosen["protocols"], "recon": chosen["recon"]}
 
 
 def _as_list(v, default=None):
@@ -62,21 +111,28 @@ def _as_dict(v, default=None):
     ("path_allow", "path_deny", "identity_providers", "accounts", "credential_profile",
      "window_start", "window_end", "budgets", "journeys_allowed", "policies", "tls_verify",
      "active_testing", "build_source", "overwrite", "model_requests", "autonomy", "login_hosts",
-     "budget_preset", "assessor"),
+     "budget_preset", "assessor", "recon_domain", "recon_preset", "recon_default_credentials",
+     "recon_cloud_checks"),
     "Write an approved engagement manifest from intake fields. authorization_ref is required. "
     "assessor (optional) names the person running the assessment, up to 120 characters; the report shows it. "
     "autonomy=full (the analyst's choice, off by default) lets the model send its own payloads and run "
     "shell/pentest tools through AIRT's scope proxy after one run-level popup approval. "
     "model_requests=on allows only the payloads. budget_preset light (500 requests, 30 minutes, concurrency 1), "
     "standard (3000, 240, 2) or deep (20000, 720, 4; shell 2000 and model requests 15000 when those are on) "
-    "sets the budgets; an explicit budgets object overrides the preset's matching keys.")
+    "sets the budgets; an explicit budgets object overrides the preset's matching keys. "
+    "recon_domain (one DNS name such as example.com) with recon_preset light, standard or deep adds a network block "
+    "that asks for recon powers on that one host; the analyst still approves each power in the popup. "
+    "recon_default_credentials and recon_cloud_checks (off by default) also ask for those two powers; "
+    "recon_default_credentials is refused with the light preset.")
 def create_manifest(project, scope_id, origins, authorization_ref, environment,
                     path_allow=None, path_deny=None, identity_providers=None, accounts=None,
                     credential_profile=None, window_start=None, window_end=None, budgets=None,
                     journeys_allowed=None, policies=None, tls_verify=True, active_testing="approve",
                     build_source="header", overwrite=False, model_requests="off", autonomy="off",
-                    login_hosts=None, budget_preset=None, assessor=None):
+                    login_hosts=None, budget_preset=None, assessor=None, recon_domain=None, recon_preset=None,
+                    recon_default_credentials=False, recon_cloud_checks=False):
     assessor = _assessor(assessor)
+    network = _network_block(recon_domain, recon_preset, recon_default_credentials, recon_cloud_checks)
     preset = None
     if budget_preset not in (None, ""):
         preset = str(budget_preset).strip().lower()
@@ -112,6 +168,8 @@ def create_manifest(project, scope_id, origins, authorization_ref, environment,
     }
     if assessor:
         manifest["assessor"] = assessor
+    if network:
+        manifest["network"] = network
     if _as_list(login_hosts, []):
         manifest["login_hosts"] = _as_list(login_hosts, [])
     if str(model_requests).lower() in ("on", "true", "yes", "1"):
