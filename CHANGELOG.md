@@ -3,6 +3,19 @@
 What changed for the analyst in each release, newest first. AIRT only tests targets you are authorized to test; every
 release keeps the same limits: scope from the manifest, a run-level approval for active work, secrets never in results or logs.
 
+## 2.6.1 (2026-12-06)
+
+- **A page that opens a WebSocket no longer stops the run.** In 2.6.0 the first browser operation on such a page
+  never returned. AIRT now judges a socket by the address it connects to: one on an in-scope host connects, one to
+  any other host is refused and logged as `scope.blocked`, and the page carries on either way.
+- **Apps that build their pages in script are mapped.** On a first visit 2.6.0 found no forms and no endpoints in
+  such an app. Every browser operation now waits for the page to finish loading its data and adds each API call
+  the page made to the coverage surface, with the names of its query parameters and of the JSON or form fields it
+  sent (no values). When the app routes in the fragment (`#/orders`), `browser_crawl` treats each route as a page
+  and also visits the routes the app's own scripts declare, since such an app links to few of its screens.
+- **Short cookie values stay readable.** A cookie value under 8 characters (a language code, a banner flag) is no
+  longer withheld. Withholding `en` cut those two letters out of every URL and word in a result.
+
 ## 2.6.0 (2026-12-05)
 
 - **Claim levels.** Every finding carries `claim_level`: `discovered` (a sign of the issue), `verified` (the proof

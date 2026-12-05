@@ -1,6 +1,6 @@
 # AIRT build status
 
-Updated 2026-12-05. v2.6.0 (what each release added is in the [changelog](../CHANGELOG.md); this page says how each part was tested).
+Updated 2026-12-06. v2.6.1 (what each release added is in the [changelog](../CHANGELOG.md); this page says how each part was tested).
 
 Tested on: Windows 11 Home (build 26300), Python 3.12.10, Playwright 1.49.1 (Chromium 1148),
 Codex CLI 0.172.0. Linux: lint, type check, release checks, 703 unit tests and 109 live tests pass in a Debian 12
@@ -63,8 +63,9 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 | Open target end to end via worker; worker crash surfaces in status; `@file`, `--args-file`, `--header`, `shell: none` | live (demo app) | tests/test_worker_startup.py, test_doctor_and_launchers.py |
 | **Burp** issue import + scan; HSTS/TLS-cookie mapped, offsite dropped | fixture | tests/test_adapters_burp.py (6 w/ postman) |
 | **Postman/newman** run; failed assertions recorded (unmapped, no CWE) | fixture | tests/test_adapters_postman.py |
-| **Browser** navigate / crawl / extract (passive) + interact (active) | live (demo app) | tests/test_browser.py (4) |
+| **Browser** navigate / crawl / extract (passive) + interact (active) | live (demo app) | tests/test_browser.py (5) |
 | Crawl refuses offsite + state-changing links; URLs stored without query/fragment | live (demo app) | tests/test_browser.py |
+| Crawl of a page built in script: fragment routes and script-declared routes visited, API calls become surface, in-scope WebSocket connects, another host's is refused | live (demo app) + unit | tests/test_browser.py, tests/test_browser_spa.py (5) |
 | **Intake**: create_manifest (open + credentialed), list_scopes, describe_scope | live (no network) | tests/test_intake.py (6) |
 | **Open target** (no credentials): sign-in checks → not_applicable, passive checks run | live (no network) | tests/test_intake.py |
 | Release zip from allowlist + leak scan; extract into a spaced path, setup, doctor green | live | `scripts/build_release.py` |
@@ -138,4 +139,4 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 
 ## Next
 
-[ROADMAP.md](ROADMAP.md) lists what comes after 2.6.0, in order.
+[ROADMAP.md](ROADMAP.md) lists what comes after 2.6.1, in order.

@@ -1,6 +1,6 @@
 # Roadmap
 
-What comes after 2.6.0, in order. [STATUS.md](STATUS.md) says what is tested today and how, and
+What comes after 2.6.1, in order. [STATUS.md](STATUS.md) says what is tested today and how, and
 [LIMITATIONS.md](LIMITATIONS.md) says what AIRT does not do. [Back to the README](../README.md)
 
 ## 1. Measure it with models
