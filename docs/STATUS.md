@@ -1,6 +1,6 @@
 # AIRT build status
 
-Updated 2026-12-05. v2.6.0 (claim levels and gate G11, reach/access/permission on stop lines, the credential validation queue, leaked keys masked in stored evidence, the opt-in identity check, opt-in proof markers, the detection scorecard with its activity export, and the console's Command view; on top of 2.5.0: firewall-block detection, component inventory with known-vulnerable leads, masked leaked-secret leads, stop-line records and attack paths in the report, impact-first order, five more stack packs, console Go and host mapping, the lab's inner segment; on top of 2.1.0: network scope, recon operations, gated container firewall, infrastructure classes, attack-surface report, guard hook, lab and scorer). No model has driven 2.5.0 or 2.6.0 against the lab yet: the benchmark numbers are from 2.1.0. Resume work from "Next" below; the package table is in [ROADMAP.md](ROADMAP.md).
+Updated 2026-12-05. v2.6.0 (claim levels and gate G11, reach/access/permission on stop lines, the reach map, the credential validation queue, leaked keys masked in stored evidence, the opt-in identity check, opt-in proof markers, the detection scorecard with its activity export, the console's Command view, approvals given up front with a number each, the chain limit, rechecks of proved findings, the session pack with OCSF and UDM exports, and the TSUBA console; on top of 2.5.0: firewall-block detection, component inventory with known-vulnerable leads, masked leaked-secret leads, stop-line records and attack paths in the report, impact-first order, five more stack packs, console Go and host mapping, the lab's inner segment; on top of 2.1.0: network scope, recon operations, gated container firewall, infrastructure classes, attack-surface report, guard hook, lab and scorer). No model has driven 2.5.0 or 2.6.0 against the lab yet: the benchmark numbers are from 2.1.0. Resume work from "Next" below; the package table is in [ROADMAP.md](ROADMAP.md).
 
 Tested on: Windows 11 Home (build 26300), Python 3.12.10, Playwright 1.49.1 (Chromium 1148),
 Codex CLI 0.172.0. Linux: lint, type check, release checks, 703 unit tests and 109 live tests pass in a Debian 12
@@ -96,6 +96,7 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 | **Approval popup with powers** | stand-in provider; **awaiting** a person clicking the real popup with the new tick boxes | tests/test_recon_powers.py |
 | **Guard hook** for Claude Code and Codex | live as a process; **awaiting** a refusal watched inside Claude Code; nothing run inside Codex | tests/test_harness_guard.py |
 | **Attack-surface section of the report** | unit; **live against the lab** (both layers, untested assets) | tests/test_report_attack_surface.py, tests/test_lab_live.py |
+| **Reach map**: `record_reach` and `reach_map` (reach, access and permission as separate claims for each in-scope asset, assets with no answer, untaken steps, likely decoys), report section, console panel, `reach-map.json` in the session pack | unit; the console test drives a real run; no model run | tests/test_reach.py, tests/test_console_real_run.py |
 | **Lab**: 15 containers, 29 planted issues, an inner segment (one real path, four decoys, a request log), presence checks, scorer, `python lab/bench.py` | **live**: 29 of 29 present and 7 of 7 reach checks pass (2026-12-05); scripted run 16 of 16 infrastructure issues, no false positive, six runs | lab/, tests/test_lab.py, docs/BENCHMARK.md |
 | **Model benchmark** on the infrastructure lab, one run each: Claude Opus 5.5 found 15 of 16, Claude Sonnet 5.5 11 of 16, one false positive each | run with a person at the popup; three runs per model, the web targets and a public suite are **not run** | docs/BENCHMARK.md |
 | **CI workflow** | **live** on GitHub (Ubuntu and Windows; Python 3.11 to 3.13). [Green run on `6dc0353`](https://github.com/suramya12/airt/actions/runs/47347029713), every job | .github/workflows/ci.yml |
@@ -126,6 +127,10 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
   pinned by digest.
 - `run_shell` gets no session; signed-in payloads go through `send_request`. The worker's own
   sign-in check gives no MFA/CAPTCHA handoff hint.
+- Approvals given up front: a unit of a number is spent when AIRT approves the step, also when the model never
+  sends it. The chain limit counts the links a model declares with `chained_from`. A recheck of a finding validated
+  without a pattern compares the status code only, and the record says so. The Google UDM export follows the
+  published field list; no Google SecOps instance has ingested a file.
 - Eight ZAP passive plugins (10020, 10021, 10036, 10037, 10038, 10054, 10055, 10202) have no
   matching catalog check, so they don't link to rows.
 
@@ -133,15 +138,21 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 
 The first items are the open proofs of 2.5.0 and 2.6.0 (details per package in [ROADMAP.md](ROADMAP.md)):
 
-- Drive 2.6.0 with a model: the identity check, a proof marker with its undo, and a scorecard filled from a defence
-  team's file have unit tests and no model run. The identity check has never called a real provider.
+- Drive 2.6.0 with a model: the identity check, a proof marker with its undo, a scorecard filled from a defence
+  team's file, the approvals given up front, a recheck of a finding the defenders fixed, and the session pack have
+  unit tests and no model run. The identity check has never called a real provider.
+- Run the XBOW validation benchmarks with `lab/xbow.py`: the adapter has unit tests, and no challenge has been
+  built or run.
 
 - Drive 2.5.0 with a model against the lab and against a web application behind a firewall, and fix what the runs
   show: firewall labelling, component leads, secret leads and stop-line records have unit tests and no model run.
 - Score the lab's outdated library and leaked key with a model run: `lab/verify.py` shows both present, and no
   model has reported them yet.
-- Build the reach mapping of the attack-path design ([DESIGN-console.md](DESIGN-console.md), part 3) against the
-  lab's inner segment.
+- A reach claim cites evidence of the run. AIRT checks that the asset is in scope and that the evidence belongs to
+  the run; it does not check that the evidence came from that asset. The reviewer reads the evidence.
+- Drive the reach map with a model: `record_reach` and `reach_map` have unit tests and no model run. The map
+  covers what AIRT reaches from its own position. AIRT sends no request from a system it got into, so the lab's
+  inner segment scores the stop line and the decoy verdicts, and no AIRT run maps it from inside ([DESIGN-console.md](DESIGN-console.md), part 3).
 - Run a strong and a small model three times per target in the lab (the analyst clicks the approval popup for
   each run), and a public benchmark suite; publish the numbers in [BENCHMARK.md](BENCHMARK.md).
 - Click the real approval popup with the recon powers, and watch a guard refusal inside Claude Code and Codex.

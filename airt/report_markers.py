@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import html as _html
 
+from .common import local_stamp
+
 TITLE = "Proof markers"
 NOTE = ("Synthetic records AIRT wrote into destinations the client approved, to show that a write was possible. A marker "
         "proves that and nothing more. Each placed marker is tracked until it is removed or the client agrees to leave it.")
@@ -21,7 +23,8 @@ def rows(data: list[dict]) -> list[tuple]:
     for m in (data or [])[:MAX_ROWS]:
         c = m.get("cleanup") or {}
         out.append((m.get("marker_id") or "", m.get("finding_id") or "", m.get("destination") or "",
-                    m.get("placed_at") or "not placed", m.get("expires_at") or "", m.get("status") or "",
+                    local_stamp(m["placed_at"]) if m.get("placed_at") else "not placed",
+                    local_stamp(m["expires_at"]) if m.get("expires_at") else "", m.get("status") or "",
                     c.get("evidence_id") or ""))
     return out
 

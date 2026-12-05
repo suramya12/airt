@@ -19,6 +19,13 @@
 #   max_tokens_per_run: 400000
 #   workers: 1                     # 1 to 4 parallel conversations when the coverage gate blocks
 
+# The console header shows this name, an organisation line and a logo. All three are optional.
+# The logo is a PNG, JPEG or WebP file of at most 512 KB; it stays on your machine.
+# brand:
+#   name: TSUBA                     # at most 24 characters
+#   org: Your organisation          # at most 60 characters
+#   logo: C:/Security/logo.png
+
 # Sealed runner for run_shell (optional, needs Docker; build the image with setup.ps1 -Runner / setup.sh --runner).
 # mode host (default): commands run on this computer, only HTTP(S)_PROXY points them at AIRT's scope proxy.
 # mode docker: commands run in a container whose only network path is the scope proxy; if docker is not available
@@ -31,6 +38,11 @@
 #   cpus: 2
 #   pids: 512
 #   docker: "C:/Program Files/Docker/Docker/resources/bin/docker.exe"   # default: docker on PATH, then this path (Windows). Env: AIRT_RUNNER_DOCKER
+
+# The times AIRT shows to people (console, reports, the local-time column of exports). Stored times stay UTC.
+# time:
+#   offset: "+05:30"
+#   label: IST
 
 # Scanner settings. Environment variables (AIRT_ZAP_ADDR, AIRT_ZAP_APIKEY, AIRT_BURP_ADDR,
 # AIRT_BURP_PROXY) override these values. apikey may be the key itself, "env:NAME" (an environment

@@ -208,7 +208,11 @@ def gate(store: Store, run, row, scope, now: datetime | None = None) -> tuple[st
     now = now or datetime.now(timezone.utc)
     d = latest_for_row(store, run["run_id"], row["row_id"], active_only=True)
     if d is None:
-        return "waiting", create_proposal(store, run, row, scope, now), None
+        d = create_proposal(store, run, row, scope, now)
+        from . import standing                  # a standing approval of the analyst may cover it (airt/standing.py)
+        if not standing.cover(store, run, scope, d["id"], "consequential_actions"):
+            return "waiting", d, None
+        d = get_decision(store, d["id"])
     if d["status"] == "declined":
         return "declined", d, None
     if d["status"] == "pending":

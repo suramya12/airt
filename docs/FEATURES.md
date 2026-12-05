@@ -123,6 +123,15 @@ infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to t
   never validates or confirms a finding.
 - **Escalation.** `plan_escalation` takes a proved finding and returns a brief for what it opens up. New proof is
   linked with `propose_finding(chained_from=[...])`, and the report shows the chain.
+- **Approvals given once, at the start.** The manifest's `standing` section holds a number for each kind of step
+  that asks every time: consequential checklist actions, state-changing proofs, proof markers and identity checks.
+  The run's popup lists each one with its own tick box. AIRT approves a step under a ticked box until its number
+  runs out, records each use, and asks you again past the number.
+- **A limit on chains.** `hop_limit` in the manifest caps how many steps a chain of findings may take. Past it
+  `propose_finding` refuses, and the model records the step it did not take.
+- **A fix made during the test shows up.** `recheck_findings` replays a proved finding's request once, unchanged.
+  A finding that stops reproducing gets a `changed` record with the time, and AIRT tries no other route.
+  `list_drift` and the report's "Changes seen during the test" table list each one.
 
 ### Report and keep the record
 
@@ -136,6 +145,9 @@ infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to t
   logs and exports.
 - **Retests that keep history.** Retest a fix in a new run with its own approval. The report keeps the original
   evidence next to each retest outcome, and `compare_runs` shows what changed between two engagements.
+- **A pack for the defence team.** `export_session_pack` writes one zip: the activity as JSONL, CSV, OCSF Detection
+  Finding events and Google SecOps UDM events, with the PDF and HTML report and the findings JSON. Set `time` in
+  `config.yaml` and each record carries your zone's time next to UTC.
 - **An offline reference.** `lookup_reference` answers `CWE-89`, `WSTG-INPV-05`, `T1190` or a keyword, with no
   network.
 
@@ -164,6 +176,9 @@ Since 2.6.0:
 - **Claim levels.** Each finding says how far its claim goes: discovered, verified or demonstrated. Gate G11 holds
   a High or Critical severity to a verified claim.
 - **Reach, access, permission.** A stop line states which of the three its evidence establishes.
+- **Reach map.** `record_reach` and `reach_map`: each in-scope asset with what the run showed about it (it
+  answered, it let an account in, it allowed a named operation), the assets that gave no answer and the steps
+  left untaken. AIRT draws it from its own position.
 - **Credential queue.** `export_secret_queue` and `import_secret_queue`: the client marks each leaked secret as
   real or not. AIRT masks leaked keys in stored evidence as well as in results.
 - **Identity check (opt-in).** `request_secret_check` and `check_secret`: one approved request asks the issuing

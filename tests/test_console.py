@@ -2,9 +2,13 @@
 Local server only; no target traffic."""
 import ast
 import json
+import os
 import re
+import struct
+import subprocess
 import threading
 import time
+import zlib
 from contextlib import closing
 from http.client import HTTPConnection
 from pathlib import Path
@@ -13,7 +17,7 @@ import pytest
 import yaml
 from playwright.sync_api import expect, sync_playwright
 
-from airt import assets, bridge, findings, intake, ops, recon_stage, scope_amend, ui
+from airt import assets, bridge, findings, intake, ops, recon_stage, scope_amend, scorecard, secretcheck, ui
 from airt.common import OpError, data_root
 from airt.store import Store
 
@@ -326,7 +330,7 @@ def test_page_csp_has_no_unsafe_inline_and_page_loads(workspace):
             response = conn.getresponse()
             page = response.read().decode()
             csp = response.getheader("Content-Security-Policy")
-        assert response.status == 200 and 'id="consoleBox"' in page and 'id="effort"' in page
+        assert response.status == 200 and 'id="consoleBox"' in page and 'id="effortSlider"' in page
         assert "unsafe-inline" not in csp and "unsafe-eval" not in csp and "http" not in csp
         js = re.search(r"<script>(.*?)</script>", page, re.S)[1]
         css = re.search(r"<style>(.*?)</style>", page, re.S)[1]
@@ -601,8 +605,8 @@ def test_ui_source_never_passes_an_approving_operation_to_the_bridge():
     assert not any(word in route for route in routes for word in forbidden)
     assert not (invoked | set(ui.RUN_CONTROLS.values())) & forbidden
     assert {"inventory", "request_scope_amendment", "discover_hosts"} <= invoked
-    assert "/command" in routes and set(ui.EXPORTS) == {"/export/activity", "/export/secrets"}
-    assert {op for op, _ in ui.EXPORTS.values()} == {"export_activity", "export_secret_queue"}
+    assert "/command" in routes and set(ui.EXPORTS) == {"/export/activity", "/export/pack", "/export/secrets"}
+    assert {op for op, *_ in ui.EXPORTS.values()} == {"export_activity", "export_session_pack", "export_secret_queue"}
     assert {"detection_scorecard", "list_paths", "list_secrets", "list_markers"} <= {
         n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
     allowed_recon = {"discover_hosts", "resolve_dns", "scan_ports", "identify_service", "audit_tls", "probe_web"}
@@ -835,11 +839,16 @@ def test_browser_attack_path_mode_shows_the_domain_and_the_approval_command(work
             page.get_by_role("button", name="Close", exact=True).click()
             page.get_by_role("button", name="New engagement").click()
             expect(page.locator("#domain")).to_be_hidden()
-            page.locator("#effort").select_option("custom")
+            expect(page.locator("#engagementMode")).to_be_hidden()                      # More options starts closed
+            page.get_by_text("More options", exact=True).click()
+            page.get_by_label("Set budgets by hand").check()
+            expect(page.locator("#budgetFields")).to_be_visible()
             page.locator("#engagementMode").select_option("attack_path")
             expect(page.locator("#domain")).to_be_visible()
-            assert page.locator("#effort option[value=custom]").is_disabled()
-            assert page.locator("#effort").input_value() == "medium"
+            expect(page.get_by_label("Set budgets by hand")).to_be_disabled()
+            expect(page.get_by_label("Set budgets by hand")).not_to_be_checked()
+            expect(page.locator("#budgetFields")).to_be_hidden()
+            assert page.locator("#effortSlider").input_value() == "1"
             expect(page.locator("#reconNote")).to_contain_text("port scan")
             expect(page.locator("#reconNote")).to_contain_text("You approve each power in the popup.")
             expect(page.get_by_label("Try vendor default sign-ins")).not_to_be_checked()
@@ -1151,7 +1160,7 @@ def test_browser_discovered_hosts_default_ticks_and_button(workspace, monkeypatc
 
 
 # ---------------------------------------------------------------- command view
-COMMAND_KEYS = {"run_id", "scorecard", "paths", "secrets", "markers", "errors"}
+COMMAND_KEYS = {"run_id", "scorecard", "paths", "secrets", "markers", "drift", "live", "reach", "needs", "errors"}
 PLANTED = {
     "detection_scorecard": {"run_id": "R", "actions": 3, "reviewed": 1, "note": "planted-note",
                             "by_verdict": {"not_reviewed": 2, "detected": 1, "detected_late": 0, "not_detected": 0,
@@ -1179,11 +1188,35 @@ PLANTED = {
                      "markers": [{"marker_id": "M-1", "finding_id": "F-1", "destination": "sandbox", "status": "placed",
                                   "placed_at": "2026-12-05T10:00:00Z", "expires_at": "2026-12-06T10:00:00Z",
                                   "owner": "planted-owner", "url": "planted-url", "decision_id": "planted-decision"}]},
+    "list_drift": {"run_id": "R", "note": "planted-note", "counts": {"holding": 1, "changed": 1}, "unchecked": 0,
+                   "findings": [{"finding_id": "F-1", "title": "SQL injection", "severity": "high", "validated_at": "planted-at",
+                                 "checks": 3, "last_checked_at": "2026-12-05T10:05:00Z", "state": "changed",
+                                 "changed_at": "2026-12-05T10:05:00Z", "blocked": False, "http_status": 200,
+                                 "evidence_id": "EV-planted"},
+                                {"finding_id": "F-2", "title": "Open redirect", "severity": "low", "validated_at": "planted-at",
+                                 "checks": 1, "last_checked_at": "2026-12-05T10:00:00Z", "state": "holding",
+                                 "changed_at": None, "blocked": False, "http_status": 200, "evidence_id": "EV-planted"}]},
+    "export_session_pack": {"run_id": "R", "path": "planted-folder/session-pack.zip", "actions": 3, "time_zone": "UTC",
+                            "files": [{"name": "report.html", "bytes": 10}, {"name": "activity.jsonl", "bytes": 5}],
+                            "note": "No PDF was made: planted-reason"},
+    "authz_status": {"run_id": "R", "authorized": True, "authorization": {"created_at": "2026-12-05T09:00:00Z"},
+                     "standing": {"proof_markers": {"asked": 1, "limit": 5, "used": 2, "planted": "planted-x"},
+                                  "identity_checks": {"asked": 0, "limit": 0, "used": 0}}},
+    "waiting": {"run_id": "R", "pending_decisions": [{"decision_id": "D-1", "action": "Log the session out",
+                                                      "created_at": "2026-12-05T09:30:00Z", "token": "planted-token",
+                                                      "how_to_confirm": ".\\airt.ps1 decide --decision-id D-1 (a popup opens)"}],
+                "scope_amendments": []},
 }
+ACTIONS = [{"action_id": f"A-{i}", "ts_utc": f"2026-12-05T10:{i % 60:02d}:00Z", "method": "GET",
+            "technique": "Exploit Public-Facing Application", "attack_id": "T1190", "status": 200 if i % 7 else None,
+            "target": f"https://a.test/item/{i}", "outcome": "blocked_by_control" if i == 49 else "sent"}
+           for i in range(50)]
+ACTIONS[3]["target"] = "https://a.test/login?token=planted-secret#frag"
 
 
 def plant(monkeypatch, **override):
     invoke = bridge.invoke
+    monkeypatch.setattr(scorecard, "actions", lambda store, run_id: [dict(a) for a in ACTIONS])
 
     def fake(name, args):
         if name in override:
@@ -1207,10 +1240,15 @@ def test_command_route_needs_the_token_and_returns_the_exact_shape_for_an_empty_
         assert out["secrets"] == {"count": 0, "by_validation": {"untested": 0, "suspected": 0, "client_confirmed": 0,
                                                                  "invalid": 0}, "leads": []}
         assert out["markers"] == {"count": 0, "open": 0, "markers": []}
+        assert out["drift"] == {"counts": {"holding": 0, "changed": 0, "findings_changed": 0}, "unchecked": 0, "failed": [], "findings": []}
+        assert out["live"] == []
+        assert out["needs"]["authorized"] is False and out["needs"]["standing"] in (None, {})
+        assert [i["kind"] for i in out["needs"]["items"]] == ["approval"] and "authorize_active --run-id " + run_id in out["needs"]["items"][0]["command"]
         assert call(server, "/command")[0] == 400 and call(server, "/command?run_id=../x")[0] == 400
         status, unknown = call(server, "/command?run_id=RUN-nope")           # each operation refuses: null plus its code
-        assert status == 200 and [unknown[k] for k in ("scorecard", "paths", "secrets", "markers")] == [None] * 4
-        assert set(unknown["errors"]) == {"scorecard", "paths", "secrets", "markers"} and all(unknown["errors"].values())
+        assert status == 200 and [unknown[k] for k in ("scorecard", "paths", "secrets", "markers", "drift", "live")] == [None] * 6
+        assert set(unknown["errors"]) == {"scorecard", "paths", "secrets", "markers", "drift", "live", "approval", "waiting"}
+        assert all(unknown["errors"].values()) and unknown["needs"]["items"] == []
 
 
 def test_command_route_maps_the_fields_and_drops_everything_else(workspace, monkeypatch):
@@ -1233,10 +1271,51 @@ def test_command_route_maps_the_fields_and_drops_everything_else(workspace, monk
     assert out["markers"]["markers"] == [{"marker_id": "M-1", "finding_id": "F-1", "destination": "sandbox",
                                           "status": "placed", "placed_at": "2026-12-05T10:00:00Z",
                                           "expires_at": "2026-12-06T10:00:00Z"}]
+    assert out["drift"]["counts"] == {"holding": 1, "changed": 1} and out["drift"]["unchecked"] == 0 and out["drift"]["failed"] == []
+    assert out["drift"]["findings"][0] == {"finding_id": "F-1", "title": "SQL injection", "severity": "high", "state": "changed",
+                                           "target": "", "changed_at": "2026-12-05T10:05:00Z", "last_checked_at": "2026-12-05T10:05:00Z",
+                                           "blocked": False}
+    assert out["needs"]["authorized"] is True
+    assert out["needs"]["standing"] == {"proof_markers": {"asked": 1, "limit": 5, "used": 2},
+                                        "identity_checks": {"asked": 0, "limit": 0, "used": 0}}
+    (item,) = out["needs"]["items"]
+    assert item["kind"] == "decision" and item["what"] == "Log the session out" and item["since"] == "2026-12-05T09:30:00Z"
+    assert item["command"].endswith("decide --decision-id D-1") and "popup" not in item["command"]
     text = json.dumps(out)
     assert "planted" not in text
     for lead in out["secrets"]["leads"]:
         assert not {"fingerprint", "evidence_ids", "opens"} & lead.keys()
+
+
+def test_command_route_live_is_the_latest_forty_newest_first_with_no_query_and_no_secret(workspace, monkeypatch):
+    ws = workspace()
+    with running(ui.LocalServer()) as server:
+        run_id = make_run(server, ws)["run_id"]
+        plant(monkeypatch)
+        out = call(server, "/command?run_id=" + run_id)[1]
+        live = out["live"]
+        assert len(live) == 40 == ui.LIVE_ACTIONS and [a["action_id"] for a in live][:2] == ["A-49", "A-48"]
+        assert live[-1]["action_id"] == "A-10" and live[0]["outcome"] == "blocked"
+        assert set(live[0]) == {"action_id", "ts_utc", "method", "technique", "attack", "target", "status", "outcome"}
+        assert live[1]["target"] == "https://a.test/item/48" and live[1]["attack"] == "T1190" and live[1]["outcome"] == "sent"
+        text = json.dumps(out)
+        assert "?" not in json.dumps([a["target"] for a in live]) and "planted-secret" not in text and "#frag" not in text
+        ACTIONS[40]["target"] = "https://a.test/x?api_key=AKIAIOSFODNN7EXAMPLE"                     # a value that looks like a key
+        try:
+            again = json.dumps(call(server, "/command?run_id=" + run_id)[1]["live"])
+        finally:
+            ACTIONS[40]["target"] = "https://a.test/item/40"
+        assert "AKIAIOSFODNN7EXAMPLE" not in again and "api_key" not in again
+
+
+def test_command_route_live_is_empty_for_a_run_with_no_actions_and_drift_lists_the_changed(workspace, monkeypatch):
+    ws = workspace()
+    with running(ui.LocalServer()) as server:
+        run_id = make_run(server, ws)["run_id"]
+        plant(monkeypatch)
+        monkeypatch.setattr(scorecard, "actions", lambda store, run_id: [])
+        out = call(server, "/command?run_id=" + run_id)[1]
+    assert out["live"] == [] and [f["finding_id"] for f in out["drift"]["findings"] if f["state"] == "changed"] == ["F-1"]
 
 
 def test_command_route_reports_a_failed_operation_as_null_with_its_code(workspace, monkeypatch):
@@ -1271,7 +1350,7 @@ def test_export_routes_take_the_operation_from_the_table(workspace, monkeypatch)
     with running(ui.LocalServer()) as server:
         run_id = make_run(server, ws)["run_id"]
         monkeypatch.setattr(bridge, "invoke", spy)
-        for path in ("/export/activity", "/export/secrets"):
+        for path in ("/export/activity", "/export/pack", "/export/secrets"):
             assert http(server, path, {"run_id": run_id}, auth=False)[0] == 401
         assert seen == []
         hostile = {"run_id": run_id, "op": "authorize_active", "operation": "decide", "format": "csv", "path": "/etc/x"}
@@ -1282,10 +1361,16 @@ def test_export_routes_take_the_operation_from_the_table(workspace, monkeypatch)
         assert status == 200 and set(queue) == {"run_id", "path", "count"} and queue["count"] == 0
         assert Path(queue["path"]).name == "secret-queue.csv" and Path(queue["path"]).is_file()
         assert seen == [("export_activity", "jsonl"), ("export_secret_queue", "csv")]
+        seen.clear()
+        status, pack = call(server, "/export/pack", hostile)
+        assert status == 200 and set(pack) <= {"run_id", "path", "count", "note"} and pack["count"] >= 1
+        assert Path(pack["path"]).suffix == ".zip" and Path(pack["path"]).is_file()
+        assert seen == [("export_session_pack", None)]
+        seen.clear()
         assert call(server, "/export/other", {"run_id": run_id})[0] == 404
         for body in ({}, {"run_id": 7}, {"run_id": "RUN-does-not-exist"}):
             assert call(server, "/export/activity", body)[0] == 400
-        assert [name for name, _ in seen] == ["export_activity", "export_secret_queue"]
+        assert seen == []
 
 
 def test_browser_command_view_shows_the_four_records_and_the_export_paths(workspace, monkeypatch):
@@ -1293,6 +1378,7 @@ def test_browser_command_view_shows_the_four_records_and_the_export_paths(worksp
     with running(ui.LocalServer()) as server, sync_playwright() as pw:
         run_id = make_run(server, ws)["run_id"]
         plant(monkeypatch)
+        monkeypatch.setattr(ui, "time_display", lambda: (330, "IST"))
         browser = pw.chromium.launch()
         try:
             page = browser.new_page(viewport={"width": 1400, "height": 900})
@@ -1305,14 +1391,805 @@ def test_browser_command_view_shows_the_four_records_and_the_export_paths(worksp
             expect(page.locator("#commandTiles")).to_contain_text("No telemetry")
             assert page.locator("#commandTiles .tile b").first.evaluate("e => parseFloat(getComputedStyle(e).fontSize)") >= 28
             expect(page.locator("#commandTechniques")).to_contain_text("T1190")
+            expect(page.locator("#commandTiles .tile")).to_have_count(7)
+            expect(page.locator("#commandTiles .tile.warn")).to_have_text("1Stopped reproducing")
+            expect(page.locator("#commandTechniques th")).to_have_text(
+                ["Technique", "ATT&CK", "Actions", "Blocked by a control", "Detected", "Late", "Not detected", "No telemetry", "Unreviewed"])
+            assert page.locator("#commandTechniques td").nth(4).evaluate("e => getComputedStyle(e).textAlign") == "right"
+            expect(page.locator("#liveHeading")).to_have_text("Live · IST")
+            feed = page.locator("#liveFeed")
+            expect(feed).to_have_attribute("role", "log")
+            expect(feed.locator(".live")).to_have_count(41)                       # the latest 40 actions and one finding that changed
+            first = feed.locator(".live").first
+            expect(first).to_contain_text("16:19:00")                             # 10:49 UTC shown in IST
+            expect(first).to_contain_text("A-49")
+            expect(first).to_contain_text("Exploit Public-Facing Application T1190")
+            expect(first).to_contain_text("https://a.test/item/49")
+            assert first.locator(".out").evaluate("e => [e.textContent, getComputedStyle(e).color]") == ["blocked", "rgb(255, 107, 94)"]
+            expect(feed.locator(".live").nth(1).locator(".out")).to_have_text("200")
+            drift = feed.locator(".live.drift")
+            expect(drift).to_have_count(1)
+            expect(drift).to_contain_text("F-1Stopped reproducing")
+            expect(drift).to_contain_text("15:35:00")
+            assert drift.evaluate("e => getComputedStyle(e).color") == "rgb(242, 184, 75)"
+            assert "planted" not in feed.inner_text()
+            expect(page.locator("#commandMarkers")).to_contain_text("2026-12-05 15:30")
             expect(page.locator("#commandPaths")).to_contain_text("Stopped before: Read the user table on db.example.test")
             expect(page.locator("#commandPaths")).to_contain_text("shows access")
             expect(page.locator("#commandSecrets")).to_contain_text("AKIA...20")
             expect(page.locator("#commandMarkerCount")).to_contain_text("1 open of 1")
             expect(page.locator("#commandMarkers")).to_contain_text("sandbox")
-            page.get_by_role("button", name="Export activity for the alert queue").click()
-            expect(page.locator("#exportNote")).to_contain_text("activity.jsonl")
-            page.get_by_role("button", name="Export credential queue").click()
+            page.get_by_role("button", name="Session pack").click()
+            expect(page.locator("#exportNote")).to_contain_text("Saved 2 files to planted-folder/session-pack.zip")
+            expect(page.locator("#exportNote")).to_contain_text("No PDF was made")
+            page.get_by_role("button", name="Credential queue").click()
             expect(page.locator("#exportNote")).to_contain_text("secret-queue.csv")
         finally:
             browser.close()
+
+
+def _claim(shown, n=0, **extra):
+    return {"shown": shown, "evidence_ids": [f"EV-{i}" for i in range(n)], "at": None, **extra}
+
+
+def _asset(name, level, reach, access, permission, verdict=None, total=0):
+    return {"asset": name, "kind": "host", "scope": "in_scope", "reach": {**reach, "sources": []}, "access": access,
+            "permission": {**permission, "finding_ids": []}, "level": level, "verdict": verdict, "verdict_reasons": [],
+            "findings": {"total": total, "discovered": total, "verified": 0, "demonstrated": 0}}
+
+
+OPERATIONS = ["read_orders", "export_orders", "update_orders_status", "cancel_orders_in_bulk"]
+REACH_MAP = {
+    "run_id": "R", "vantage": "Seen from the internet, with one analyst account, through the scope proxy.",
+    "limits": {"hop_limit": 2, "origins": [], "hosts": [], "addresses": [], "ports": [], "budgets": {}},
+    "assets": [
+        _asset("shop.example.test", "permission", _claim(True, 2), _claim(True, 1, account="svc-reader"),
+               _claim(True, 1, operations=OPERATIONS), total=3),
+        _asset("admin.example.test", "access", _claim(True, 1), _claim(True, 2, account="analyst"), _claim(False, operations=[]), total=1),
+        _asset("old.example.test", "reach", _claim(True, 1), _claim(False, account=None), _claim(False, operations=[]),
+               verdict="likely_decoy"),
+    ],
+    "not_reached": ["db.example.test"],
+    "onward": [{"stop_id": f"SL-{i}", "from_finding": "F-1", "from_asset": "shop.example.test", "asset": "db.example.test",
+                "in_scope": i == 0, "next_step": "Read the user table", "performed": False, "tier": "observed",
+                "why_stopped": "stop_line", "opens": "planted-opens", "hop": 1, "beyond_hop_limit": False} for i in range(2)],
+    "decoys": [{"asset": "old.example.test", "reasons": ["planted-reason"], "evidence_ids": ["EV-0"], "at": None}],
+    "counts": {"assets": 3, "reach": 3, "access": 2, "permission": 1, "not_reached": 1, "onward": 2,
+               "onward_out_of_scope": 1, "decoys": 1},
+    "note": "planted-note",
+}
+EMPTY_REACH = {"run_id": "R", "vantage": "", "limits": {}, "assets": [], "not_reached": [], "onward": [], "decoys": [],
+               "counts": dict.fromkeys(("assets", "reach", "access", "permission", "not_reached", "onward",
+                                        "onward_out_of_scope", "decoys"), 0), "note": ""}
+
+
+def test_command_route_reduces_the_reach_map_and_hides_it_when_the_operation_fails(workspace, monkeypatch):
+    ws = workspace()
+    with running(ui.LocalServer()) as server:
+        run_id = make_run(server, ws)["run_id"]
+        plant(monkeypatch, reach_map=(False, {"error": "No.", "code": "unknown_operation"}))
+        out = call(server, "/command?run_id=" + run_id)[1]
+        assert out["reach"] is None and out["errors"] == {}
+        many = {**REACH_MAP, "assets": REACH_MAP["assets"] * 15}
+        plant(monkeypatch, reach_map=(True, many))
+        out = call(server, "/command?run_id=" + run_id)[1]
+    reach = out["reach"]
+    assert len(reach["assets"]) == 40 and reach["more"] == 5 and reach["counts"]["not_reached"] == 1
+    assert reach["assets"][0] == {"asset": "shop.example.test", "likely_decoy": False, "findings": 3,
+                                  "reach": {"shown": True, "evidence": 2}, "access": {"shown": True, "evidence": 1, "account": "svc-reader"},
+                                  "permission": {"shown": True, "evidence": 1, "operations": ", ".join(OPERATIONS)}}
+    assert reach["assets"][2]["likely_decoy"] is True and "planted" not in json.dumps(out)
+
+
+def test_browser_reach_panel_shows_three_separate_claims_and_hides_when_the_map_is_empty(workspace, monkeypatch):
+    ws = workspace()
+    with running(ui.LocalServer()) as server, sync_playwright() as pw:
+        first = make_run(server, ws)["run_id"]
+        second = make_run(server, ws)["run_id"]
+        plant(monkeypatch)
+        invoke = bridge.invoke
+        monkeypatch.setattr(bridge, "invoke", lambda name, args: (True, EMPTY_REACH if args.get("run_id") == second else REACH_MAP)
+                            if name == "reach_map" else invoke(name, args))
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page(viewport={"width": 1440, "height": 900})
+            page.goto(f"http://{server.host}/#{server.token}")
+            page.get_by_role("button", name="Close", exact=True).click()
+            page.locator("#run").select_option(first)
+            panel = page.locator("#reachBox")
+            expect(panel).to_be_visible()
+            expect(panel.get_by_role("heading", name="Reach")).to_be_visible()
+            expect(page.locator("#reachTiles .tile")).to_have_text(["3Reached", "2Signed in", "1Operation allowed", "1In scope, no answer"])
+            expect(page.locator("#reachTable th")).to_have_text(["Asset", "Reach", "Access", "Permission", "Findings"])
+            rows = page.locator("#reachTable tr").filter(has=page.locator("td"))
+            expect(rows).to_have_count(3)
+            assert [rows.nth(i).locator(".rd.on").count() for i in range(3)] == [3, 2, 1]
+            assert [rows.nth(i).locator(".rd:not(.on)").count() for i in range(3)] == [0, 1, 2]
+            assert rows.nth(0).locator(".rd.on").first.evaluate("e => getComputedStyle(e).backgroundColor") == "rgb(77, 163, 255)"
+            assert rows.nth(2).locator(".rd:not(.on)").first.evaluate("e => [getComputedStyle(e).backgroundColor, getComputedStyle(e).borderTopColor]") == [
+                "rgba(0, 0, 0, 0)", "rgb(154, 163, 173)"]
+            expect(rows.nth(0).locator("td").nth(2)).to_contain_text("svc-reader")
+            expect(rows.nth(1).locator("td").nth(2)).to_contain_text("analyst")
+            expect(rows.nth(0).locator("td").nth(3)).to_have_attribute("title", ", ".join(OPERATIONS))
+            expect(rows.nth(0).locator("td").nth(4)).to_have_text("3")
+            decoy = rows.nth(2).locator(".decoy")
+            expect(decoy).to_have_text("likely decoy")
+            assert decoy.evaluate("e => getComputedStyle(e).color") == "rgb(242, 184, 75)"
+            expect(page.locator(".decoy")).to_have_count(1)
+            expect(page.locator("#reachSteps")).to_have_text("2 steps recorded and not taken (1 outside the approved scope)")
+            expect(page.locator("#reachVantage")).to_have_text(REACH_MAP["vantage"])
+            assert panel.bounding_box()["y"] > page.locator("#liveFeed").bounding_box()["y"]       # after the feed
+            shots = os.environ.get("AIRT_SHOTS")
+            if shots:
+                Path(shots).mkdir(parents=True, exist_ok=True)
+                panel.screenshot(path=str(Path(shots) / "tsuba-reach.png"))
+            page.locator("#run").select_option(second)
+            expect(panel).to_be_hidden()
+            expect(page.locator("#commandBox")).to_be_visible()
+        finally:
+            browser.close()
+
+
+# ---------------------------------------------------------------- TSUBA brand
+def write_config(root, text):
+    (root / "config.yaml").write_text(text, encoding="utf-8")
+
+
+@pytest.fixture
+def kit(tmp_path, monkeypatch):
+    """A kit folder of its own, so a test can write a config.yaml."""
+    monkeypatch.setenv("AIRT_KIT_ROOT", str(tmp_path))
+    return tmp_path
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 40
+
+
+def _chunk(kind, body):
+    return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+
+PNG_1PX = (b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+           + _chunk(b"IDAT", zlib.compress(b"\x00\x4d\xa3\xff")) + _chunk(b"IEND", b""))
+
+
+UTC = {"offset_minutes": 0, "label": "UTC"}
+
+
+def test_brand_defaults_and_needs_the_token(kit):
+    with running(ui.LocalServer()) as server:
+        for path in ("/brand", "/brand/logo"):
+            assert http(server, path, auth=False)[0] == 401
+            assert http(server, path, headers={"Host": "evil.example"})[0] == 403
+        assert call(server, "/brand") == (200, {"name": "TSUBA", "org": "", "logo": False, "time": UTC})
+        assert http(server, "/brand/logo")[0] == 404
+
+
+def test_brand_takes_name_and_org_from_the_config(kit):
+    write_config(kit, "brand:\n  name: Guard\n  org: Your organisation\n")
+    with running(ui.LocalServer()) as server:
+        assert call(server, "/brand") == (200, {"name": "Guard", "org": "Your organisation", "logo": False, "time": UTC})
+
+
+@pytest.mark.parametrize("text", ["brand: 7\n", "brand: [a, b]\n", "brand:\n  name: 12\n  org: [x]\n",
+                                  "brand:\n  name: " + "N" * 25 + "\n  org: " + "O" * 61 + "\n", "brand: {name: ''}\n",
+                                  "brand: [unclosed\n", "- just\n- a list\n"])
+def test_a_bad_brand_config_gives_the_defaults(kit, text):
+    write_config(kit, text)
+    with running(ui.LocalServer()) as server:
+        assert call(server, "/brand") == (200, {"name": "TSUBA", "org": "", "logo": False, "time": UTC})
+
+
+def test_brand_limits_hold_at_the_edge(kit):
+    write_config(kit, "brand:\n  name: " + "N" * 24 + "\n  org: " + "O" * 60 + "\n")
+    with running(ui.LocalServer()) as server:
+        assert call(server, "/brand")[1] == {"name": "N" * 24, "org": "O" * 60, "logo": False, "time": UTC}
+
+
+def test_brand_logo_of_a_wrong_type_or_too_big_or_missing_is_refused(kit):
+    cases = {"text.png": b"not an image at all", "svg.png": b"<svg xmlns='x'></svg>",
+             "gif.png": b"GIF89a" + b"\x00" * 20, "big.png": PNG + b"\x00" * (512 * 1024),
+             "gone.png": None}
+    for name, data in cases.items():
+        if data is not None:
+            (kit / name).write_bytes(data)
+        write_config(kit, f"brand:\n  logo: {json.dumps(str(kit / name))}\n")
+        with running(ui.LocalServer()) as server:
+            assert call(server, "/brand")[1]["logo"] is False, name
+            assert http(server, "/brand/logo")[0] == 404, name
+
+
+@pytest.mark.parametrize("name,data,mime", [("a.png", PNG, "image/png"), ("b.jpg", b"\xff\xd8\xff\xe0" + b"\x00" * 20, "image/jpeg"),
+                                            ("c.webp", b"RIFF\x00\x00\x00\x00WEBPVP8 " + b"\x00" * 20, "image/webp"),
+                                            ("edge.png", PNG + b"\x00" * (512 * 1024 - len(PNG)), "image/png")],
+                         ids=["png", "jpeg", "webp", "largest"])
+def test_brand_logo_is_served_with_its_type(kit, name, data, mime):
+    (kit / name).write_bytes(data)
+    write_config(kit, f"brand:\n  logo: {json.dumps(str(kit / name))}\n")
+    with running(ui.LocalServer()) as server:
+        assert call(server, "/brand")[1]["logo"] is True
+        with closing(HTTPConnection(server.host, timeout=5)) as conn:
+            conn.request("GET", "/brand/logo", headers={"Authorization": "Bearer " + server.token})
+            response = conn.getresponse()
+            assert (response.status, response.getheader("Content-Type"), response.read()) == (200, mime, data)
+            assert response.getheader("X-Content-Type-Options") == "nosniff"
+
+
+def test_brand_logo_path_may_be_relative_to_the_kit(kit):
+    (kit / "logo.png").write_bytes(PNG)
+    write_config(kit, "brand:\n  logo: logo.png\n")
+    with running(ui.LocalServer()) as server:
+        assert call(server, "/brand")[1]["logo"] is True
+
+
+def test_page_source_adds_no_url_and_no_font_or_script_import():
+    now = Path(ui.__file__).with_name("index.html").read_text(encoding="utf-8")
+    before = subprocess.run(["git", "show", "HEAD:airt/ui/index.html"], capture_output=True, text=True, encoding="utf-8",
+                            cwd=Path(ui.__file__).parents[2], check=True).stdout
+    pattern = re.compile(r"https?://[^\s\"'<>)]*")
+    assert set(pattern.findall(now)) <= set(pattern.findall(before))
+    assert not re.search(r"@import|<link|src=\"(?!blob:)|url\(", now)
+
+
+def test_page_has_the_tsuba_shell_and_the_colour_tokens():
+    now = Path(ui.__file__).with_name("index.html").read_text(encoding="utf-8")
+    for token in ("--bg:#0b0d10", "--surface:#14171c", "--raised:#1b2027", "--line:#2a3038", "--ink:#e8eaed",
+                  "--dim:#9aa3ad", "--accent:#4da3ff", "--ok:#4cc38a", "--warn:#f2b84b", "--bad:#ff6b5e"):
+        assert token in now
+    css = re.search(r"<style>(.*?)</style>", now, re.S)[1]
+    body = css.replace("--on-accent:#06121f", "")
+    assert not re.search(r"#fff\b|#ffffff|(?<![-\w])white(?![-\w])|#9a301f|#4eaea2", body, re.I)
+    assert set(re.findall(r"#[0-9a-fA-F]{6}\b", body)) <= {"#0b0d10", "#14171c", "#1b2027", "#2a3038", "#e8eaed", "#9aa3ad",
+                                                          "#4da3ff", "#4cc38a", "#f2b84b", "#ff6b5e"}
+    assert "<title>TSUBA" in now and 'id="statusLine"' in now and 'role="status"' in now.split('id="statusLine"')[1][:30]
+    assert 'type="range" id="effortSlider" min="0" max="2" step="1" value="1"' in now
+    assert "letter-spacing:-" not in css
+
+
+def test_browser_header_status_line_and_slider(workspace, monkeypatch):
+    ws = workspace()
+    monkeypatch.setattr(ui, "load_config", lambda: {})                       # no brand block from a local config.yaml
+    approved = {"on": False}
+    invoke = bridge.invoke
+
+    def fake(name, args):
+        ok, result = invoke(name, args)
+        if name == "authz_status" and ok and approved["on"]:
+            result = {**result, "authorized": True}                           # a test double for the analyst's popup click
+        return ok, result
+
+    monkeypatch.setattr(bridge, "invoke", fake)
+    with running(ui.LocalServer()) as server, sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page(viewport={"width": 1440, "height": 900})
+            page.goto(f"http://{server.host}/#{server.token}")
+            page.get_by_role("button", name="Close", exact=True).click()
+            expect(page.locator("#brandName")).to_have_text("TSUBA")
+            expect(page).to_have_title("TSUBA · Console")
+            expect(page.locator("#brandOrg")).to_be_hidden()
+            expect(page.locator("#brandLogo")).to_be_hidden()
+            expect(page.locator("#statusLine")).to_have_text("Ready. Name a target to begin.")
+            page.get_by_role("button", name="New engagement").click()
+            for visible in ("#origins", "#authorizationRef", "#environment", "#effortSlider", "#createEngagement"):
+                expect(page.locator(visible)).to_be_visible()
+            for hidden in ("#engagementMode", "#assessor", "#activeTesting", "#budgetFields", "#project"):
+                expect(page.locator(hidden)).to_be_hidden()
+            assert page.locator("#effortSlider").input_value() == "1"
+            expect(page.locator("#effortNote")).to_contain_text("requests")
+            page.locator("#effortSlider").fill("0")
+            expect(page.locator("#effortNote")).to_contain_text(f"{ui._efforts()['minimal']['max_requests']:,} requests")
+            page.locator("#effortSlider").fill("2")
+            expect(page.locator("#effortNote")).to_contain_text(f"{ui._efforts()['maximum']['max_requests']:,} requests")
+            page.get_by_label("Authorized target origins").fill(ws.target)
+            page.get_by_label("Authorization reference").fill("Case 314")
+            page.get_by_label("Environment").fill("test")
+            page.get_by_role("button", name="Create engagement").click()
+            expect(page.locator("#approvalStatus")).to_contain_text("authorize_active --run-id RUN-")
+            run_id = page.locator("#run").input_value()
+            manifest = manifest_yaml(run_id)
+            assert manifest["budgets"]["max_requests"] == ui._efforts()["maximum"]["max_requests"]
+            expect(page.locator("#statusLine")).to_have_text("Waiting on your approval in the popup.")
+            expect(page.locator("#statusDot")).to_have_class("dot warn")
+            approved["on"] = True                                            # the analyst clicked the popup in their terminal
+            expect(page.locator("#statusLine")).to_contain_text("Running. ", timeout=15000)
+            expect(page.locator("#statusDot")).to_have_class("dot ok")
+            page.get_by_role("button", name="Pause run").click()
+            expect(page.locator("#statusLine")).to_have_text("Paused.")
+            page.get_by_role("button", name="Resume run").click()
+            expect(page.locator("#statusLine")).to_contain_text("Running.")
+            page.get_by_role("button", name="Stop run").click()
+            page.get_by_role("button", name="Confirm stop").click()
+            expect(page.locator("#statusLine")).to_contain_text("Run complete.")
+            assert run_status(run_id) == "stopped"
+            assert page.locator("#statusLine").evaluate("e => getComputedStyle(e).textOverflow") == "ellipsis"
+            assert page.locator("#statusLine").evaluate("e => [getComputedStyle(e).color, getComputedStyle(e).fontSize]") == ["rgb(232, 234, 237)", "15.2px"]
+            assert page.locator("#statusDot").evaluate("e => [e.offsetWidth, getComputedStyle(e).borderRadius]") == [8, "50%"]
+        finally:
+            browser.close()
+
+
+def test_browser_header_shows_the_configured_brand_and_logo(workspace, tmp_path, monkeypatch):
+    workspace()
+    kit = tmp_path / "kit"
+    kit.mkdir()
+    monkeypatch.setenv("AIRT_KIT_ROOT", str(kit))                                # after workspace() sets its own
+    (kit / "logo.png").write_bytes(PNG_1PX)
+    write_config(kit, 'brand:\n  name: Guard\n  org: Your organisation\n  logo: "logo.png"\n')
+    with running(ui.LocalServer()) as server, sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page(viewport={"width": 1440, "height": 900})
+            page.goto(f"http://{server.host}/#{server.token}")
+            page.get_by_role("button", name="Close", exact=True).click()
+            expect(page.locator("#brandName")).to_have_text("Guard")
+            expect(page.locator("#brandName")).to_have_css("text-transform", "uppercase")
+            expect(page).to_have_title("Guard · Console")
+            expect(page.locator("#brandOrg")).to_have_text("Your organisation")
+            expect(page.locator("#brandRule")).to_be_visible()
+            logo = page.locator("#brandLogo")
+            expect(logo).to_be_visible()
+            assert logo.evaluate("e => e.src.startsWith('blob:') && e.getBoundingClientRect().height") == 22
+        finally:
+            browser.close()
+
+
+# ---------------------------------------------------------------- second pass: up front, needs you, live feed
+UP_KEYS = {"standing", "markers", "secret_checks", "hop_limit"}
+
+
+def dialog_numbers(ws, **over):
+    """What the start dialog sends under up_front, with the destination inside the target's scope."""
+    return {"consequential_actions": 0, "state_changes": 0, "proof_markers": 0, "identity_checks": 0, "hop_limit": None,
+            "marker_prefix": ws.target.rstrip("/") + "/proof/", "marker_approver": "", "check_providers": [],
+            "check_approver": "", **over}
+
+
+def test_intake_writes_each_up_front_section_from_the_dialog_values(workspace):
+    ws = workspace()
+    provider = secretcheck.provider_ids()[0]
+    sent = dialog_numbers(ws, consequential_actions=3, state_changes=2, proof_markers=5, identity_checks=4, hop_limit=2,
+                          marker_approver="Grace Hopper", check_providers=[provider], check_approver="Alan Turing")
+    with running(ui.LocalServer()) as server:
+        run = make_run(server, ws, autonomy_full=True, assessor="Ada Lovelace", up_front=sent)
+        manifest = manifest_yaml(run["run_id"])
+        status, auth = call(server, "/panel", {"id": call(server, "/sessions", {"run_id": run["run_id"]})[1]["id"],
+                                               "action": "authz_status"})
+    assert status == 200
+    assert manifest["standing"] == {"consequential_actions": 3, "state_changes": 2, "proof_markers": 5, "identity_checks": 4}
+    assert manifest["markers"] == {"enabled": True, "owner": "Ada Lovelace", "ttl_hours": 24,
+                                   "destinations": [{"name": "console", "url_prefix": ws.target.rstrip("/") + "/proof/",
+                                                     "approved_by": "Grace Hopper"}]}
+    assert manifest["secret_checks"] == {"enabled": True, "providers": [provider], "approved_by": "Alan Turing"}
+    assert manifest["hop_limit"] == 2
+    assert auth["standing"]["proof_markers"] == {"asked": 5, "limit": 0, "used": 0}      # the limit stays 0 until the analyst approves
+    assert not auth["authorized"]                                  # the numbers are approved by the analyst's command later
+
+
+def test_intake_marker_owner_falls_back_to_airt_and_a_lone_number_writes_only_its_section(workspace):
+    ws = workspace()
+    with running(ui.LocalServer()) as server:
+        run = make_run(server, ws, up_front=dialog_numbers(ws, consequential_actions=1))
+        manifest = manifest_yaml(run["run_id"])
+        assert manifest["standing"] == {"consequential_actions": 1} and not {"markers", "secret_checks", "hop_limit"} & manifest.keys()
+        run = make_run(server, ws, autonomy_full=True, up_front=dialog_numbers(ws, proof_markers=1, marker_approver="Grace Hopper"))
+        assert manifest_yaml(run["run_id"])["markers"]["owner"] == "AIRT"
+
+
+def test_intake_writes_nothing_for_zeros_and_an_empty_chain_depth(workspace):
+    ws = workspace()
+    with running(ui.LocalServer()) as server:
+        for sent in (None, {}, dialog_numbers(ws), dialog_numbers(ws, marker_approver="Grace Hopper", check_approver="Alan Turing")):
+            extra = {} if sent is None else {"up_front": sent}
+            manifest = manifest_yaml(make_run(server, ws, **extra)["run_id"])
+            assert not UP_KEYS & manifest.keys(), sent
+        zero = manifest_yaml(make_run(server, ws, up_front=dialog_numbers(ws, hop_limit=0))["run_id"])
+        assert zero["hop_limit"] == 0 and not UP_KEYS - {"hop_limit"} & zero.keys()      # 0 is a limit the analyst chose
+
+
+@pytest.mark.parametrize("over", [{"marker_approver": "Grace Hopper", "marker_prefix": ""}, {"marker_approver": ""},
+                                  {"marker_approver": "   "}], ids=["no destination", "no approver", "blank approver"])
+def test_a_markers_number_without_destination_or_approver_is_refused(workspace, over):
+    ws = workspace()
+    with running(ui.LocalServer()) as server:
+        status, out = call(server, "/intake", {"origins": [ws.target], **BASE, "autonomy_full": True,
+                                               "up_front": dialog_numbers(ws, proof_markers=2, **over)})
+    assert status == 400 and "destination URL prefix" in out["error"] and "approved that destination" in out["error"]
+
+
+def test_identity_checks_without_a_provider_or_approver_are_refused(workspace):
+    ws = workspace()
+    provider = secretcheck.provider_ids()[0]
+    with running(ui.LocalServer()) as server:
+        for over in ({"check_approver": "Alan Turing"}, {"check_providers": [provider]}):
+            status, out = call(server, "/intake", {"origins": [ws.target], **BASE, "up_front": dialog_numbers(ws, identity_checks=1, **over)})
+            assert status == 400 and "at least one provider" in out["error"], over
+
+
+def test_state_changes_and_markers_are_refused_when_model_requests_are_off(workspace):
+    ws = workspace()
+    with running(ui.LocalServer()) as server:
+        for over in ({"state_changes": 1}, {"proof_markers": 1, "marker_approver": "Grace Hopper"}):
+            status, out = call(server, "/intake", {"origins": [ws.target], **BASE, "up_front": dialog_numbers(ws, **over)})
+            assert status == 400 and "Autonomy full" in out["error"] and "model requests" in out["error"], over
+        ok = call(server, "/intake", {"origins": [ws.target], **BASE, "up_front": dialog_numbers(ws, consequential_actions=2, identity_checks=0)})
+        assert ok[0] == 200
+
+
+@pytest.mark.parametrize("over", [{"consequential_actions": -1}, {"state_changes": 501}, {"identity_checks": 1.5}, {"proof_markers": "3"},
+                                  {"hop_limit": 13}, {"hop_limit": -1}, {"hop_limit": "2"}, {"surprise": 1}],
+                         ids=["negative", "over 500", "float", "text", "chain 13", "chain -1", "chain text", "unknown key"])
+def test_up_front_numbers_outside_their_range_are_refused(workspace, over):
+    ws = workspace()
+    with running(ui.LocalServer()) as server:
+        status, out = call(server, "/intake", {"origins": [ws.target], **BASE, "autonomy_full": True,
+                                               "up_front": {**dialog_numbers(ws), **over}})
+    assert status == 400 and out["error"]
+
+
+def test_the_manifests_own_error_text_reaches_the_dialog_and_no_manifest_is_left(workspace, monkeypatch):
+    ws = workspace()
+    made, invoke = [], bridge.invoke
+
+    def spy(name, args):
+        result = invoke(name, args)
+        made.append((name, result))
+        return result
+
+    monkeypatch.setattr(bridge, "invoke", spy)
+    sent = dialog_numbers(ws, proof_markers=1, marker_approver="Grace Hopper", marker_prefix="https://elsewhere.example/proof/")
+    with running(ui.LocalServer()) as server:
+        status, out = call(server, "/intake", {"origins": [ws.target], **BASE, "autonomy_full": True, "up_front": sent})
+    assert status == 400 and "elsewhere.example" in out["error"] and "scope" in out["error"].lower()
+    assert [name for name, _ in made] == ["create_manifest"]                              # the run never started
+    assert not Path(made[0][1][1]["path"]).exists()                                       # the half-made manifest is taken back
+
+
+def test_brand_carries_the_time_setting(kit):
+    with running(ui.LocalServer()) as server:
+        assert call(server, "/brand")[1]["time"] == {"offset_minutes": 0, "label": "UTC"}
+        write_config(kit, 'time:\n  offset: "+05:30"\n  label: IST\n')
+        assert call(server, "/brand")[1]["time"] == {"offset_minutes": 330, "label": "IST"}
+        write_config(kit, 'time:\n  offset: "-08:00"\n  label: PST\n')
+        assert call(server, "/brand")[1]["time"] == {"offset_minutes": -480, "label": "PST"}
+        write_config(kit, 'time:\n  offset: nonsense\n')
+        assert call(server, "/brand")[1]["time"] == {"offset_minutes": 0, "label": "UTC"}
+
+
+def test_no_approval_operation_is_a_bridge_or_fetch_target_anywhere_in_the_console_source():
+    names = {"authorize_active", "decide", "amend_scope", "review_finding", "decide_retest", "record_detection",
+             "import_detections", "confirm_secret_status", "import_secret_queue", "leave_marker"}
+    folder = Path(ui.__file__).parent
+    for path in folder.glob("*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in ("invoke", "review_op", "request"):
+                strings = {n.value for arg in node.args for n in ast.walk(arg) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
+                assert not strings & names, (path.name, strings & names)
+        assert not {n.value for n in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+                    if isinstance(n, ast.Constant) and isinstance(n.value, str)} & names, path.name
+    page = (folder / "index.html").read_text(encoding="utf-8")
+    assert not any(re.search(r"\b" + name + r"\b", page) for name in names)
+    targets = re.findall(r"""(?:api|fetch|request)\(\s*["'`]([^"'`]*)""", page)
+    assert targets and not any(name in target for target in targets for name in names)
+    assert set(re.findall(r"""\bapi\("(/export/[a-z]+)""", page)) <= set(ui.EXPORTS)
+
+
+def test_page_shows_a_command_and_never_runs_one():
+    page = (Path(ui.__file__).parent / "index.html").read_text(encoding="utf-8")
+    assert "navigator.clipboard.writeText" in page
+    assert not re.search(r"\bapi\(\s*[\"'`]/(?:approve|authorize|decision|decide|run/approve)", page)
+
+
+APPROVALS = {"authorize_active", "decide", "amend_scope", "review_finding", "decide_retest", "record_detection",
+             "import_detections", "confirm_secret_status", "import_secret_queue", "leave_marker"}
+
+
+def test_browser_up_front_card_writes_the_analysts_numbers_into_the_manifest(workspace, monkeypatch):
+    ws = workspace()
+    monkeypatch.setattr(ui, "load_config", lambda: {})
+    provider = secretcheck.provider_ids()[0]
+    seen, invoke = [], bridge.invoke
+
+    def spy(name, args):
+        seen.append(name)
+        return invoke(name, args)
+
+    monkeypatch.setattr(bridge, "invoke", spy)
+    with running(ui.LocalServer()) as server, sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page(viewport={"width": 1440, "height": 900})
+            page.goto(f"http://{server.host}/#{server.token}")
+            page.get_by_role("button", name="Close", exact=True).click()
+            page.get_by_role("button", name="New engagement").click()
+            card = page.locator(".upfront")
+            expect(card).to_be_visible()                                                 # visible without opening More options
+            expect(card.get_by_role("heading", name="Approve up front")).to_be_visible()
+            expect(card).to_contain_text("AIRT asks you before each of these. Set how many it may do without asking; 0 means it asks every time.")
+            for field, limit in (("upConsequential", "500"), ("upStateChanges", "500"), ("upMarkers", "500"), ("upChecks", "500"), ("upChain", "12")):
+                box = page.locator("#" + field)
+                assert box.get_attribute("min") == "0" and box.get_attribute("max") == limit
+                assert box.input_value() == ("" if field == "upChain" else "0")
+                assert 70 <= box.bounding_box()["width"] <= 100
+            for label in ("Consequential actions", "State-changing proofs", "Proof markers", "Credential identity checks", "Chain depth"):
+                expect(card.get_by_text(label, exact=True)).to_be_visible()
+            for hidden in ("#markerFields", "#checkFields", "#markerPrefix", "#markerApprover", "#checkApprover"):
+                expect(page.locator(hidden)).to_be_hidden()
+            before = page.locator("#effortNote").bounding_box()["y"] < card.bounding_box()["y"] < page.locator("#moreOptions").bounding_box()["y"]
+            assert before                                                                # between Effort and More options
+            page.get_by_label("Authorized target origins").fill(ws.target)
+            page.get_by_label("Authorization reference").fill("Case 314")
+            page.get_by_label("Environment").fill("test")
+            page.locator("#upConsequential").fill("3")
+            page.locator("#upStateChanges").fill("2")
+            page.locator("#upMarkers").fill("5")
+            expect(page.locator("#markerFields")).to_be_visible()
+            expect(page.get_by_label("Destination URL prefix")).to_be_visible()
+            expect(page.get_by_label("Approved by (name at the client)").first).to_be_visible()
+            page.locator("#upChecks").fill("4")
+            expect(page.locator("#checkFields")).to_be_visible()
+            expect(page.locator("#checkProviders input")).to_have_count(len(secretcheck.provider_ids()))
+            page.locator("#upChain").fill("3")
+            page.get_by_role("button", name="Create engagement").click()               # a number without its fields is refused
+            assert "create_manifest" not in seen
+            page.locator("#markerPrefix").fill(ws.target.rstrip("/") + "/proof/")
+            page.locator("#markerApprover").fill("Grace Hopper")
+            page.locator("#checkProviders input[value=" + json.dumps(provider) + "]").check()
+            page.locator("#checkApprover").fill("Alan Turing")
+            page.locator("#moreOptions > summary").click()
+            page.locator("#autonomyFull").check()
+            page.get_by_role("button", name="Create engagement").click()
+            expect(page.locator("#approvalStatus")).to_contain_text("authorize_active --run-id RUN-")
+            manifest = manifest_yaml(page.locator("#run").input_value())
+        finally:
+            browser.close()
+    assert manifest["standing"] == {"consequential_actions": 3, "state_changes": 2, "proof_markers": 5, "identity_checks": 4}
+    assert manifest["markers"]["destinations"] == [{"name": "console", "url_prefix": ws.target.rstrip("/") + "/proof/",
+                                                    "approved_by": "Grace Hopper"}]
+    assert manifest["secret_checks"] == {"enabled": True, "providers": [provider], "approved_by": "Alan Turing"}
+    assert manifest["hop_limit"] == 3
+    assert not set(seen) & APPROVALS
+
+
+def test_browser_dialog_shows_the_manifests_own_refusal(workspace, monkeypatch):
+    ws = workspace()
+    monkeypatch.setattr(ui, "load_config", lambda: {})
+    with running(ui.LocalServer()) as server, sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page(viewport={"width": 1440, "height": 900})
+            page.goto(f"http://{server.host}/#{server.token}")
+            page.get_by_role("button", name="Close", exact=True).click()
+            page.get_by_role("button", name="New engagement").click()
+            page.get_by_label("Authorized target origins").fill(ws.target)
+            page.get_by_label("Authorization reference").fill("Case 314")
+            page.get_by_label("Environment").fill("test")
+            page.locator("#upMarkers").fill("1")
+            page.locator("#markerPrefix").fill("https://elsewhere.example/proof/")
+            page.locator("#markerApprover").fill("Grace Hopper")
+            page.locator("#moreOptions > summary").click()
+            page.locator("#autonomyFull").check()
+            page.get_by_role("button", name="Create engagement").click()
+            expect(page.locator("#intakeDialog")).to_contain_text("elsewhere.example")
+            expect(page.locator("#intakeDialog")).to_be_visible()
+        finally:
+            browser.close()
+
+
+def test_browser_needs_you_block_shows_a_copyable_command_and_the_standing_lines(workspace, monkeypatch):
+    ws = workspace()
+    monkeypatch.setattr(ui, "load_config", lambda: {})
+    seen = []
+    with running(ui.LocalServer()) as server, sync_playwright() as pw:
+        run_id = make_run(server, ws)["run_id"]
+        plant(monkeypatch)
+        recorded = bridge.invoke
+
+        def spy(name, args):
+            seen.append(name)
+            return recorded(name, args)
+
+        monkeypatch.setattr(bridge, "invoke", spy)
+        browser = pw.chromium.launch()
+        try:
+            context = browser.new_context(viewport={"width": 1440, "height": 900}, permissions=["clipboard-read", "clipboard-write"])
+            page = context.new_page()
+            page.goto(f"http://{server.host}/#{server.token}")
+            page.get_by_role("button", name="Close", exact=True).click()
+            expect(page.locator("#needsBox")).to_be_hidden()
+            page.locator("#run").select_option(run_id)
+            box = page.locator("#needsBox")
+            expect(box).to_be_visible()
+            expect(box.get_by_role("heading", name="Needs you")).to_be_visible()
+            expect(box.locator(".need")).to_have_count(1)
+            expect(box).to_contain_text("Log the session out")
+            code = box.locator(".need code")
+            expect(code).to_have_text(re.compile(r"airt\.(cmd|sh) decide --decision-id D-1$|\./airt\.sh decide --decision-id D-1$"))
+            assert "(" not in code.inner_text() and "planted" not in box.inner_text()
+            assert box.locator(".need .when").inner_text().endswith("ago")
+            assert page.locator("#needsBox").bounding_box()["y"] < page.get_by_role("heading", name="Run evidence").bounding_box()["y"]
+            expect(page.locator("#statusLine")).to_have_text("1 item needs you.")
+            expect(page.locator("#statusDot")).to_have_class("dot warn")
+            page.get_by_role("button", name="Copy").click()
+            expect(page.get_by_role("button", name="Copied")).to_be_visible()
+            assert page.evaluate("navigator.clipboard.readText()") == code.inner_text()
+            expect(page.locator("#standingList")).to_contain_text("Proof markers: 2 of 5 used")
+            expect(page.locator("#standingList")).to_contain_text("Credential identity checks: not approved")
+            assert not set(seen) & APPROVALS and "planted" not in page.content()
+        finally:
+            browser.close()
+
+
+# ---------------------------------------------------------------- final round: run length, renewal, drift rows
+def test_intake_writes_the_run_length_into_the_minutes_budget_and_the_approval_lifetime(workspace):
+    ws = workspace()
+    with running(ui.LocalServer()) as server:
+        run = make_run(server, ws, effort="medium", run_hours=10)
+        manifest = manifest_yaml(run["run_id"])
+        assert manifest["budgets"] == {"max_requests": 3000, "max_minutes": 600, "max_concurrency": 2}   # only the minutes change
+        assert manifest["decisions"]["ttl_minutes"] == 630
+        both = make_run(server, ws, effort="minimal", run_hours=1, autonomy_full=True,
+                        up_front={"state_changes": 2, "hop_limit": 1})
+        again = manifest_yaml(both["run_id"])
+        assert again["budgets"]["max_minutes"] == 60 and again["decisions"] == {"ttl_minutes": 90}
+        assert again["standing"] == {"state_changes": 2} and again["hop_limit"] == 1
+        plain = manifest_yaml(make_run(server, ws, effort="medium")["run_id"])
+        assert plain["budgets"]["max_minutes"] == 240 and "decisions" not in plain      # no run length: nothing written
+
+
+@pytest.mark.parametrize("hours,extra", [(0, {}), (25, {}), (1.5, {}), ("8", {}), (True, {}),
+                                         (4, {"effort": "custom", "max_requests": 100, "max_minutes": 60, "max_concurrency": 1})],
+                         ids=["zero", "25", "float", "text", "bool", "with custom budgets"])
+def test_a_run_length_outside_one_to_twenty_four_hours_or_with_custom_budgets_is_refused(workspace, hours, extra):
+    ws = workspace()
+    with running(ui.LocalServer()) as server:
+        status, out = call(server, "/intake", {"origins": [ws.target], **BASE, "effort": "medium", "run_hours": hours, **extra})
+    assert status == 400 and ("hours" in out["error"] or "effort preset" in out["error"])
+
+
+EXPIRED = (True, {"run_id": "R", "authorized": False, "reason": "expired", "autonomy": "full",
+                  "authorization": {"created_at": "2026-12-05T01:00:00Z", "expires_at": "2026-12-05T09:00:00Z"},
+                  "next_action": "authorize_active --run-id RUN-x"})
+FIRST = (True, {"run_id": "R", "authorized": False, "reason": "not_approved", "next_action": "authorize_active --run-id RUN-x"})
+
+
+def test_command_route_says_whether_the_approval_is_new_or_ran_out_and_gives_the_command(workspace, monkeypatch):
+    ws = workspace()
+    with running(ui.LocalServer()) as server:
+        run_id = make_run(server, ws)["run_id"]
+        plant(monkeypatch, authz_status=EXPIRED)
+        expired = call(server, "/command?run_id=" + run_id)[1]["needs"]
+        plant(monkeypatch, authz_status=FIRST)
+        first = call(server, "/command?run_id=" + run_id)[1]["needs"]
+    assert expired["expired"] is True and first["expired"] is False
+    (renew,) = [i for i in expired["items"] if i["kind"] == "approval"]
+    (approve,) = [i for i in first["items"] if i["kind"] == "approval"]
+    assert renew["what"] == "Renew the run approval" and approve["what"] == "Approve the run"
+    assert renew["since"] == "2026-12-05T01:00:00Z"
+    for item in (renew, approve):
+        assert item["command"].endswith("airt.cmd authorize_active --run-id RUN-x") or item["command"].endswith("airt.sh authorize_active --run-id RUN-x")
+
+
+def test_command_route_passes_the_drift_target_the_distinct_count_and_the_failed_rechecks(workspace, monkeypatch):
+    ws = workspace()
+    drift = {"counts": {"holding": 0, "changed": 3, "findings_changed": 1}, "unchecked": 0,
+             "failed": [{"finding_id": "F-9", "code": "target_unavailable", "at": "2026-12-05T10:06:00Z", "secret": "planted-x"}],
+             "findings": [{"finding_id": "F-1", "title": "SQL injection", "severity": "high", "state": "changed",
+                           "target": "https://a.test/api/items?token=planted-q", "basis": "status", "session": "planted-s",
+                           "changed_at": "2026-12-05T10:05:00Z", "last_checked_at": "2026-12-05T10:05:00Z", "blocked": False}]}
+    with running(ui.LocalServer()) as server:
+        run_id = make_run(server, ws)["run_id"]
+        plant(monkeypatch, list_drift=(True, drift))
+        out = call(server, "/command?run_id=" + run_id)[1]
+    assert out["drift"]["counts"] == {"holding": 0, "changed": 3, "findings_changed": 1}
+    assert out["drift"]["failed"] == [{"finding_id": "F-9", "code": "target_unavailable", "at": "2026-12-05T10:06:00Z"}]
+    assert out["drift"]["findings"][0]["target"] == "https://a.test/api/items" and "planted" not in json.dumps(out)
+
+
+def test_browser_expired_approval_status_line_and_renewal_row(workspace, monkeypatch):
+    ws = workspace()
+    monkeypatch.setattr(ui, "load_config", lambda: {})
+    seen = []
+    with running(ui.LocalServer()) as server, sync_playwright() as pw:
+        run_id = make_run(server, ws)["run_id"]
+        plant(monkeypatch, authz_status=EXPIRED)
+        planted = bridge.invoke
+
+        def spy(name, args):
+            seen.append(name)
+            return planted(name, args)
+
+        monkeypatch.setattr(bridge, "invoke", spy)
+        browser = pw.chromium.launch()
+        try:
+            context = browser.new_context(viewport={"width": 1440, "height": 900}, permissions=["clipboard-read", "clipboard-write"])
+            page = context.new_page()
+            page.goto(f"http://{server.host}/#{server.token}")
+            page.get_by_role("button", name="Close", exact=True).click()
+            page.locator("#run").select_option(run_id)
+            expect(page.locator("#statusLine")).to_have_text("Your approval ran out. Renew it to continue.")
+            expect(page.locator("#statusDot")).to_have_class("dot warn")
+            row = page.locator("#needsBox .need").first
+            expect(row).to_contain_text("Renew the run approval")
+            expect(row.locator("code")).to_have_text(re.compile(r"airt\.(cmd|sh) authorize_active --run-id RUN-x$"))
+            row.get_by_role("button", name="Copy").click()
+            assert page.evaluate("navigator.clipboard.readText()") == row.locator("code").inner_text()
+            assert not set(seen) & {"authorize_active", "decide"}
+            plant(monkeypatch, authz_status=FIRST)
+            expect(page.locator("#statusLine")).to_have_text("Waiting on your approval in the popup.", timeout=15000)
+            expect(page.locator("#needsBox .need").first).to_contain_text("Approve the run")
+        finally:
+            browser.close()
+
+
+def test_browser_drift_tile_target_failed_line_and_a_feed_of_whole_rows(workspace, monkeypatch):
+    ws = workspace()
+    monkeypatch.setattr(ui, "load_config", lambda: {})
+    drift = {"counts": {"holding": 0, "changed": 3, "findings_changed": 1}, "unchecked": 0,
+             "failed": [{"finding_id": "F-9", "code": "target_unavailable", "at": "2026-12-05T10:06:00Z"},
+                        {"finding_id": "F-8", "code": "target_unavailable", "at": "2026-12-05T10:07:00Z"}],
+             "findings": [{"finding_id": "F-1", "title": "SQL injection", "severity": "high", "state": "changed",
+                           "target": "https://a.test/api/items?x=1", "changed_at": "2026-12-05T10:05:00Z",
+                           "last_checked_at": "2026-12-05T10:05:00Z", "blocked": False}]}
+    with running(ui.LocalServer()) as server, sync_playwright() as pw:
+        run_id = make_run(server, ws)["run_id"]
+        plant(monkeypatch, list_drift=(True, drift))
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page(viewport={"width": 1440, "height": 900})
+            page.goto(f"http://{server.host}/#{server.token}")
+            page.get_by_role("button", name="Close", exact=True).click()
+            page.locator("#run").select_option(run_id)
+            expect(page.locator("#commandTiles .tile.warn")).to_have_text("1Stopped reproducing")       # not the 3 rows
+            expect(page.locator("#liveFeed .live.drift")).to_have_text(re.compile(r"F-1Stopped reproducinghttps://a\.test/api/itemschanged$"))
+            failed = page.locator("#driftFailed")
+            expect(failed).to_have_text("2 rechecks could not be made.")
+            assert failed.get_attribute("title") == "F-9, F-8"
+            assert failed.evaluate("e => getComputedStyle(e).color") == "rgb(154, 163, 173)"
+            feed = page.locator("#liveFeed")
+            height, rows = feed.evaluate("e => [getComputedStyle(e).maxHeight, getComputedStyle(e).overflowY]"), feed.locator(".live").first
+            assert height == ["320px", "auto"]
+            assert rows.evaluate("e => e.getBoundingClientRect().height") * 10 == 320
+            assert feed.evaluate("e => e.scrollHeight > e.clientHeight") and feed.evaluate("e => e.clientHeight") == 320
+        finally:
+            browser.close()
+
+
+def test_browser_run_length_slider_follows_the_effort_and_writes_the_manifest(workspace, monkeypatch):
+    ws = workspace()
+    monkeypatch.setattr(ui, "load_config", lambda: {})
+    with running(ui.LocalServer()) as server, sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page(viewport={"width": 1440, "height": 900})
+            page.goto(f"http://{server.host}/#{server.token}")
+            page.get_by_role("button", name="Close", exact=True).click()
+            page.get_by_role("button", name="New engagement").click()
+            slider, value, effort = page.locator("#runLength"), page.locator("#runLengthValue"), page.locator("#effortSlider")
+            expect(page.get_by_label("Run length")).to_be_visible()
+            expect(page.get_by_text("AIRT stops at this time, and your approval lasts this long.")).to_be_visible()
+            assert (slider.get_attribute("min"), slider.get_attribute("max"), slider.get_attribute("step")) == ("1", "24", "1")
+            assert effort.bounding_box()["y"] < slider.bounding_box()["y"] < page.locator(".upfront").bounding_box()["y"]
+            expect(value).to_have_text("4 hours")
+            expect(page.locator("#effortNote")).to_contain_text("240 minutes")
+            effort.fill("0")
+            expect(value).to_have_text("1 hour")
+            effort.fill("2")
+            expect(value).to_have_text("12 hours")
+            slider.fill("10")
+            expect(value).to_have_text("10 hours")
+            expect(page.locator("#effortNote")).to_contain_text("600 minutes")
+            assert effort.input_value() == "2"                                          # moving Run length changes only itself
+            effort.fill("1")
+            expect(value).to_have_text("4 hours")                                       # moving Effort resets it
+            slider.fill("10")
+            page.get_by_label("Authorized target origins").fill(ws.target)
+            page.get_by_label("Authorization reference").fill("Case 314")
+            page.get_by_label("Environment").fill("test")
+            page.get_by_role("button", name="Create engagement").click()
+            expect(page.locator("#approvalStatus")).to_contain_text("authorize_active --run-id RUN-")
+            manifest = manifest_yaml(page.locator("#run").input_value())
+        finally:
+            browser.close()
+    assert manifest["budgets"]["max_minutes"] == 600
+    assert manifest["decisions"] == {"ttl_minutes": 630}

@@ -86,6 +86,17 @@ GUI step with fixed rules: in-scope pages and the named tool only, never touch t
 "AIRT approval", never type secrets. Code can't enforce what a computer-control client clicks;
 the popup still needs the analyst's own click on their desktop.
 
+**Approvals given up front (opt-in, `standing`).** The manifest names a number for each kind of step that opens
+a popup every time: consequential checklist actions, state-changing proofs, proof markers and identity checks.
+The run-level popup lists each one with its own tick box, and you untick what you do not grant. AIRT records your
+ticks with the authorization. During the run it approves a step of a ticked kind until the number runs out, and it
+writes a `standing.used` event for each one. Past the number the step waits for your `decide` popup. A model has
+no operation that ticks a box, raises a number or writes these records. A grant belongs to the authorization you
+approved, and each number counts for the whole run. An approval that ran out (`decisions.ttl_minutes`, 8 hours
+unless the manifest says otherwise) is renewed with `authorize_active`: the popup lists the boxes again and says
+how many of each are used. A scope amendment re-issues the approval with the same ticks and the same count, and
+its popup says so. A request the model asks for twice spends one unit, as long as the first approval is unused.
+
 The model can trigger either popup but cannot click it. **Only approve a popup you expected,
 after reading it.**
 

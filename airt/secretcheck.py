@@ -312,6 +312,14 @@ def request_secret_check(run_id, fingerprint):
                   "credential and as whom. AIRT reads no data, changes nothing, makes no other request with the "
                   "credential and does not keep its value. Approve only if the client agreed to this check and the "
                   f"credential was issued by {provider['name']} itself. The approval is used up by one check.")
+        from . import standing
+        prior = standing.reuse(store, run, scope, KIND, fp, action, "identity_checks")
+        if prior:                                       # approved already for this credential and not used yet
+            return {"run_id": run_id, "decision_id": prior[0]["id"], "fingerprint": fp, "provider": provider["id"],
+                    "host": host, "status": "approved", "standing": prior[1], "proves": provider["proves"],
+                    "does_not_prove": provider["does_not_prove"],
+                    "note": "This check is already approved and not made yet. One check_secret call with this "
+                            "fingerprint is allowed."}
         d = {"id": "D-" + secrets.token_hex(5), "run_id": run_id, "row_id": fp, "kind": KIND,
              "status": "pending", "created_at": decisions.iso(now), "check_id": CHECK_ID, "action": action,
              "account_alias": run["account_alias"], "environment": scope.environment,
@@ -327,6 +335,12 @@ def request_secret_check(run_id, fingerprint):
                                                      "proposal_digest": proposal, "expires_at": d["expires_at"]})
             store.emit(run_id, EVENT_REQUESTED, {"decision_id": d["id"], "fingerprint": fp, "provider": provider["id"],
                                                  "host": host, "evidence_id": source["evidence_id"]})
+        grant = standing.cover(store, run, scope, d["id"], "identity_checks")
+        if grant:
+            return {"run_id": run_id, "decision_id": d["id"], "fingerprint": fp, "provider": provider["id"],
+                    "host": host, "status": "approved", "standing": grant, "proves": provider["proves"],
+                    "does_not_prove": provider["does_not_prove"],
+                    "note": standing.note(grant) + " One check_secret call with this fingerprint is allowed."}
         return {"run_id": run_id, "decision_id": d["id"], "fingerprint": fp, "provider": provider["id"], "host": host,
                 "status": "pending", "waiting_for": "the analyst", "command": f"{launcher()} decide --decision-id {d['id']}",
                 "proves": provider["proves"], "does_not_prove": provider["does_not_prove"],

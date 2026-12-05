@@ -42,6 +42,51 @@ def load_config() -> dict:
     return yaml.safe_load(p.read_text(encoding="utf-8")) or {}
 
 
+def time_display() -> tuple[int, str]:
+    """(minutes east of UTC, label) for the times AIRT shows to people, from config.yaml
+    `time: {offset: "+05:30", label: IST}`. Default (0, "UTC"). Stored times and hashes stay UTC."""
+    import re
+    try:
+        section = load_config().get("time")
+    except Exception:                                   # a broken config never breaks a timestamp
+        section = None
+    if not isinstance(section, dict):
+        return 0, "UTC"
+    m = re.fullmatch(r"([+-])(\d\d):(\d\d)", str(section.get("offset") or "").strip())
+    if not m or int(m[2]) > 14 or int(m[3]) > 59:
+        return 0, "UTC"
+    minutes = (int(m[2]) * 60 + int(m[3])) * (1 if m[1] == "+" else -1)
+    label = " ".join(str(section.get("label") or "").split())
+    if not label or len(label) > 8 or not label.isprintable():
+        label = f"UTC{m[1]}{m[2]}:{m[3]}"
+    return minutes, label
+
+
+def _local(ts) -> datetime | None:
+    try:
+        dt = ts if isinstance(ts, datetime) else datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+    except (ValueError, TypeError):
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    from datetime import timedelta
+    return dt.astimezone(timezone(timedelta(minutes=time_display()[0])))
+
+
+def local_stamp(ts, seconds: bool = False) -> str:
+    """A stored UTC time as people read it: "2026-12-08 14:05 IST". An unreadable value comes back unchanged."""
+    dt = _local(ts)
+    if dt is None:
+        return str(ts or "")
+    return dt.strftime("%Y-%m-%d %H:%M:%S" if seconds else "%Y-%m-%d %H:%M") + " " + time_display()[1]
+
+
+def local_iso(ts) -> str:
+    """A stored UTC time in ISO 8601 with the configured offset: "2026-12-08T14:05:00+05:30"."""
+    dt = _local(ts)
+    return str(ts or "") if dt is None else dt.isoformat(timespec="seconds")
+
+
 def _setting(env_name: str, key: str) -> str | None:
     return os.environ.get(env_name) or (load_config().get(key) or None)
 

@@ -7,7 +7,7 @@ import json
 import pytest
 import yaml
 
-from airt import ops, reference, scorecard
+from airt import common, ops, reference, scorecard
 from airt.store import Store
 
 from .test_depth_floors_and_critique import code, rules_fixture, send, sql, start  # noqa: F401
@@ -431,3 +431,145 @@ def test_a_control_block_alone_is_enough_for_the_section(workspace, site, rules_
     out = build(run_id)
     assert "## Detection scorecard" in out["md"] and "1 were blocked by a control" in out["md"]
     assert "<h2>Detection scorecard</h2>" in out["html"]
+
+
+# ---------------------------------------------------------------- the OCSF export
+FIXED = {"class_uid": 2004, "class_name": "Detection Finding", "category_uid": 2, "category_name": "Findings",
+         "activity_id": 1, "activity_name": "Create", "type_uid": 200401}
+
+
+def test_the_ocsf_export_is_one_detection_finding_per_action(run):
+    ws, run_id, base, ev = run
+    judge(run_id, "detected", test_class="xss_reflected", alert_ref="INC-3", note="seen in the web log")
+    judge(run_id, "not_detected", test_class="sqli")
+    judge(run_id, "telemetry_unavailable", kind="recon.scan_ports")
+    plain = ops.call("export_activity", {"run_id": run_id})
+    out = ops.call("export_activity", {"run_id": run_id, "format": "ocsf", "source": "203.0.113.9"})
+    assert out["format"] == "ocsf" and out["path"].endswith("activity.ocsf.jsonl") and out["schema"] == "airt.activity/1"
+    jsonl = [r for r in read_jsonl(plain["path"]) if r.get("record") == "action"]
+    lines = read_jsonl(out["path"])
+    assert len(lines) == len(jsonl) == out["records"] == 5
+    states = []
+    for line, rec in zip(lines, jsonl):
+        assert {k: line[k] for k in FIXED} == FIXED
+        assert line["severity_id"] == 1 and line["severity"] == "Informational" and line["is_alert"] is False
+        assert isinstance(line["time"], int) and line["time"] == line["finding_info"]["created_time"]
+        assert line["metadata"]["correlation_uid"] == rec["action_id"] == line["metadata"]["uid"] == line["finding_info"]["uid"]
+        assert line["metadata"]["version"] == "1.10.0" and line["metadata"]["product"]["name"] == "AIRT"
+        assert line["finding_info"]["attacks"][0]["technique"]["uid"] == rec["attack_id"]
+        assert "tactic" not in line["finding_info"]["attacks"][0]
+        assert line["finding_info"]["types"] == ["Red team activity"] and rec["technique"] in line["message"]
+        assert set(line) == set(FIXED) | {"time", "timezone_offset", "severity_id", "severity", "is_alert", "message", "metadata",
+                                          "finding_info", "unmapped"}
+        airt = line["unmapped"]["airt"]
+        assert airt["run_id"] == run_id and airt["engagement"] and airt["detection"] == rec["detection"]
+        assert airt["outcome"] == rec["outcome"] and airt["expected_telemetry"] == rec["expected_telemetry"]
+        assert airt["evidence_id"] == rec["evidence_id"] and airt["target"] == rec["target"]
+        states.append(airt["detection"]["verdict"])
+    assert states == ["detected", "not_detected", "not_reviewed", "not_reviewed", "telemetry_unavailable"]
+    assert lines[0]["unmapped"]["airt"]["detection"]["alert_ref"] == "INC-3"
+    assert "secret-value" not in open(out["path"], encoding="utf-8").read()
+    later = ops.call("export_activity", {"run_id": run_id, "format": "ocsf", "since": jsonl[2]["action_id"]})
+    assert later["records"] == 2 and later["last_action_id"] == jsonl[-1]["action_id"]
+
+
+def test_an_ocsf_event_without_a_technique_has_no_attacks_and_a_bad_format_is_refused(run):
+    ws, run_id, base, ev = run
+    rec = {"record": "action", "action_id": "A-000007", "ts_utc": "2026-12-05T10:00:00.123Z", "kind": "recon.future_step",
+           "target": "10.0.0.5", "outcome": "sent", "technique": None, "attack_id": None,
+           "detection": {"verdict": "not_reviewed"}}
+    event = scorecard.ocsf_event(rec, run_id, "ENG-1")
+    assert "attacks" not in event["finding_info"] and event["finding_info"]["title"] == "recon.future_step"
+    assert event["time"] == 1796464800123 == event["finding_info"]["created_time"]
+    assert event["unmapped"]["airt"]["detection"] == {"verdict": "not_reviewed"}
+    assert code(lambda: ops.call("export_activity", {"run_id": run_id, "format": "xml"})) == "bad_input"
+
+
+# ---------------------------------------------------------------- local time, UDM and the session pack
+def zone(monkeypatch, tmp_path, offset="+05:30", label="IST"):
+    kit = tmp_path / "kit"
+    kit.mkdir()
+    (kit / "config.yaml").write_text(f'time: {{offset: "{offset}", label: {label}}}\n', encoding="utf-8")
+    monkeypatch.setenv("AIRT_KIT_ROOT", str(kit))
+
+
+def test_local_time_is_added_after_the_utc_time_in_every_format(run, monkeypatch, tmp_path):
+    ws, run_id, base, ev = run
+    for case in ("default", "ist"):
+        if case == "ist":
+            zone(monkeypatch, tmp_path)
+        want = (0, "UTC") if case == "default" else (330, "IST")
+        assert common.time_display() == want
+        jsonl = [r for r in read_jsonl(ops.call("export_activity", {"run_id": run_id})["path"]) if r.get("record") == "action"]
+        for r in jsonl:
+            assert r["ts_local"] == common.local_iso(r["ts_utc"]) and list(r)[list(r).index("ts_utc") + 1] == "ts_local"
+            assert r["ts_local"].endswith("+00:00" if case == "default" else "+05:30")
+        rows = list(csv.DictReader(open(ops.call("export_activity", {"run_id": run_id, "format": "csv"})["path"],
+                                        newline="", encoding="utf-8")))
+        header = list(rows[0])
+        assert header[header.index("ts_utc") + 1] == "time_local"
+        assert [r["time_local"] for r in rows] == [common.local_iso(r["ts_utc"]) for r in rows]
+        events = read_jsonl(ops.call("export_activity", {"run_id": run_id, "format": "ocsf"})["path"])
+        assert {e["timezone_offset"] for e in events} == {want[0]}
+        assert [e["unmapped"]["airt"]["ts_local"] for e in events] == [r["ts_local"] for r in jsonl]
+        assert [e["unmapped"]["airt"]["ts_utc"] for e in events] == [r["ts_utc"] for r in jsonl]
+
+
+def test_the_udm_export_has_one_event_per_action_and_names_the_protocol_only_for_http(run):
+    ws, run_id, base, ev = run
+    judge(run_id, "detected", test_class="xss_reflected")
+    judge(run_id, "not_detected", test_class="sqli")
+    out = ops.call("export_activity", {"run_id": run_id, "format": "udm"})
+    assert out["path"].endswith("activity.udm.jsonl") and out["records"] == 5
+    jsonl = [r for r in read_jsonl(ops.call("export_activity", {"run_id": run_id})["path"]) if r.get("record") == "action"]
+    lines = read_jsonl(out["path"])
+    assert len(lines) == len(jsonl) == 5
+    for line, rec in zip(lines, jsonl):
+        assert set(line) <= {"metadata", "principal", "target", "network", "security_result"}
+        meta = line["metadata"]
+        assert meta["product_log_id"] == rec["action_id"] and meta["vendor_name"] == "AIRT" == meta["product_name"]
+        assert meta["product_event_type"] == rec["kind"] and meta["event_timestamp"].endswith("Z")
+        assert meta["description"] == scorecard._message(rec) and line["principal"]["application"] == "AIRT"
+        (result,) = line["security_result"]
+        assert result["severity"] == "INFORMATIONAL"
+        assert result["attack_details"]["techniques"][0]["id"] == rec["attack_id"]
+        fields = {f["key"]: f["value"] for f in result["detection_fields"]}
+        assert all(isinstance(f["value"], str) for f in result["detection_fields"])
+        assert fields["airt_detection"] == rec["detection"]["verdict"] and fields["airt_run_id"] == run_id
+        assert fields["airt_outcome"] == rec["outcome"] and fields["airt_time_local"] == rec["ts_local"]
+        assert "airt_expected_telemetry" in fields
+    web, shell, scan = lines[0], lines[3], lines[4]
+    assert web["metadata"]["event_type"] == "NETWORK_HTTP" and web["network"]["http"] == {"method": "GET", "response_code": 200}
+    assert web["network"]["application_protocol"] == "HTTP" and web["target"]["url"] == base + "/ok?q="
+    assert web["target"]["hostname"] == "127.0.0.1" and web["target"]["port"] == int(base.rsplit(":", 1)[1])
+    assert shell["metadata"]["event_type"] == "GENERIC_EVENT" and "network" not in shell
+    assert scan["metadata"]["event_type"] == "GENERIC_EVENT" and "network" not in scan and scan["target"] == {
+        "hostname": "10.0.0.5"}
+    assert [l["security_result"][0]["detection_fields"][1]["value"] for l in lines] == [
+        "detected", "not_detected", "not_reviewed", "not_reviewed", "not_reviewed"]
+    assert "secret-value" not in open(out["path"], encoding="utf-8").read()
+
+
+def test_the_session_pack_holds_the_exports_the_report_and_a_readme(run, monkeypatch, tmp_path):
+    import zipfile
+    ws, run_id, base, ev = run
+    assert ops.OPS["export_session_pack"].exposure == "passive" and not ops.OPS["export_session_pack"].human_only
+    out = ops.call("export_session_pack", {"run_id": run_id})
+    assert out["path"].endswith(f"session-pack-{run_id}.zip") and out["actions"] == 5 and out["time_zone"] == "UTC"
+    names = [f["name"] for f in out["files"]]
+    core = ["activity.jsonl", "activity.csv", "activity.ocsf.jsonl", "activity.udm.jsonl"]
+    assert names[:4] == core and {"report.html", "findings.json", "README.txt"} <= set(names)
+    assert "report.pdf" in names or "PDF" in out["note"]                      # no browser here: the pack still exists
+    with zipfile.ZipFile(out["path"]) as z:
+        assert sorted(z.namelist()) == sorted(names)
+        readme = z.read("README.txt").decode("utf-8")
+        assert len(readme.splitlines()) <= 12 and "UTC" in readme and all(n in readme for n in core)
+        assert [f["bytes"] for f in out["files"]] == [z.getinfo(n).file_size for n in names]
+        for name in names:
+            text = z.read(name).decode("utf-8", "replace") if not name.endswith(".pdf") else ""
+            assert "secret-value" not in text, name
+            for needle in ("Set-Cookie", "Authorization"):
+                assert needle not in text or name == "report.html", (name, needle)
+        assert json.loads(z.read("findings.json"))["detection_scorecard"]["actions"] == 5
+    zone(monkeypatch, tmp_path)
+    assert scorecard.PACK_README[0].format(run_id="R", zone=common.time_display()[1]).endswith("in IST; stored times are UTC.")
