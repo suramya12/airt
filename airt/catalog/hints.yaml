@@ -204,6 +204,28 @@ hints:
     scope: run
     skill: airt-method
 
+  # Raised by airt/components.py for each component version that matches a known-vulnerable range (known-vulns.yaml).
+  # The text is built per lead (component, version, CVE, confirmation step, classes it opens); this one is the frame.
+  - id: H-component-lead
+    when: {observation: component_lead}
+    say: >-
+      A component this target runs is in a version with a known weakness. Confirm the version with the harmless
+      step AIRT names, then test the classes it opens. A version match is a lead, not a finding.
+    consider: [known_vulnerable_version]
+    scope: run
+    skill: airt-pb-known-vulnerable-version
+
+  # Raised by airt/leaks.py for each secret a response leaked. The text is built per lead (kind, masked form,
+  # place, what it opens); this one is the frame. The value itself is never in a hint.
+  - id: H-secret-lead
+    when: {observation: secret_lead}
+    say: >-
+      A response holds what looks like a secret. Confirm it by reading the place again, report it under information
+      disclosure with the masked form, and write what it opens as inferred, not performed. Never use the value.
+    consider: [info_disclosure]
+    scope: run
+    skill: airt-pb-info-disclosure
+
 # Reflection lenses: answered per surface group before complete_run. An answer cites evidence ids or gives a
 # reason of at least 20 characters. Answering may open new cells; that is the point.
 lenses:

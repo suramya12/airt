@@ -114,6 +114,11 @@ extraction, no brute force. Stay inside scope and the request budget. A refusal 
 - `airt-fw-node-express`: Node, Express, NestJS: prototype pollution, trust proxy, guards, Swagger.
 - `airt-fw-wordpress`: WordPress: REST authorization, XML-RPC, plugins, debug logs and backups.
 - `airt-fw-firebase-supabase`: Firebase and Supabase: open rules, row-level security, anon key reach, storage.
+- `airt-fw-cognito`: Amazon Cognito: token checks, writable attributes, sign-up, identity pools.
+- `airt-fw-gitlab`: GitLab: project visibility, secrets in repositories and job logs, sign-up.
+- `airt-fw-build-pipeline`: Build services and registries: who reads, who starts, secrets in logs.
+- `airt-fw-k8s-ingress`: Kubernetes ingress: host and path routing, open tools, cluster material.
+- `airt-fw-aws-edge`: AWS load balancer and WAF: blocks, origin reach, what a flaw opens.
 
 ## Signed-in testing
 

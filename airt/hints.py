@@ -39,6 +39,8 @@ OBSERVATIONS = {
     "sessions": ("two_or_more",),
     "crawl_done": None,
     "transport": None,
+    "component_lead": None,
+    "secret_lead": None,
 }
 
 
@@ -172,6 +174,36 @@ def fire(store: Store, run_id: str, observation: str, values=None, surface: str 
         if raised:
             out.append(raised)
     return out
+
+
+def component_lead(store: Store, run_id: str, lead: dict) -> dict | None:
+    """One hint for a component version that matches a known-vulnerable range (airt/components.py leads): a question
+    that names the component, the version, where it was seen, the harmless confirmation step and the classes worth
+    testing on it. Raised once per component, version and CVE; None when it was already raised."""
+    cat = hint_by_id("H-component-lead")
+    if cat is None:
+        return None
+    seen = ", ".join(lead.get("seen") or []) or "the client's dependency list"
+    opens = [c for c in lead.get("opens") or [] if c in coverage.class_entries()]
+    say = (f"{lead['component']} {lead['version']} was seen at {seen}, and AIRT's list names {lead['cve']} "
+           f"({lead['severity']}) for that version: {lead['summary']}. Is it really that version here? Try the "
+           f"harmless step: {lead['confirm']} If it holds, which of these are worth testing on it"
+           + (": " + ", ".join(opens) if opens else "") + "? A version match is a lead, not a finding.")
+    target = f"{lead['component']} {lead['version']} {lead['cve']}"
+    return _raise(store, run_id, {**cat, "say": say, "consider": opens or cat.get("consider") or []}, target)
+
+
+def secret_lead(store: Store, run_id: str, lead: dict, url: str) -> dict | None:
+    """One hint for a secret the target leaked (airt/leaks.py): where it is, what kind, the masked form, and what to
+    do with it. Raised once per secret (its fingerprint); None when it was already raised."""
+    cat = hint_by_id("H-secret-lead")
+    if cat is None:
+        return None
+    say = (f"The response from {url} holds what looks like a secret: {lead['kind']}, {lead['masked']}. Is it real, "
+           "and should a visitor of this page be able to read it? Read the place again to confirm, report it under "
+           f"information disclosure with the masked form, and write what it opens as inferred, not performed "
+           f"({lead['opens']}). Never use the value.")
+    return _raise(store, run_id, {**cat, "say": say}, f"secret {lead['fingerprint']}")
 
 
 def attach(out: dict, delivered: list[dict]) -> dict:

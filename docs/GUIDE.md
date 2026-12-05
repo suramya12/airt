@@ -316,6 +316,24 @@ alone until you approve it with `amend_scope`.
 [SCOPE.md](SCOPE.md) has the block, [RECON.md](RECON.md) the operations, [INFRASTRUCTURE.md](INFRASTRUCTURE.md)
 the classes.
 
+## Firewalls, components, secrets and short windows
+
+- **A firewall in front of the target.** A result with `waf_block` means the firewall stopped that request. AIRT
+  does not count it as a test and does not try to get past it. Cells only blocked requests reached close as
+  `blocked` with `waf_blocked`, and the report names the firewall as a control that held. To test the application
+  behind it, ask the owner to allowlist your source address.
+- **What the target runs.** Ask "what components did you find?" (`list_components`). AIRT lists each component and
+  version it read from responses and marks versions with a known vulnerability as leads, each with a harmless step
+  that confirms it. A client's dependency list or SBOM goes in with `import_sbom`.
+- **Leaked keys and tokens.** `list_secrets` lists what the target leaked in pages, scripts and logs. You see the
+  kind, the place and a masked form such as `AKIA…[20]`. AIRT keeps the value out of results and never uses it.
+- **Attack paths.** For each proved finding the model plans an escalation. A step it must not take (credentials,
+  another system, a change) goes into a stop-line record: what the step would do, how sure AIRT is, and why it
+  stopped. The report's Attack paths section shows each chain and its stop line.
+- **A short test window.** Autonomous manifests written by `create_manifest` carry `autonomy: {order: impact}`:
+  access control, sign-in and injection cells come first on every page. Set the window or `budgets.max_minutes`;
+  `coverage_status.pace` tells the model what fits, and the report lists what stayed untested.
+
 ## The report
 
 When coverage is complete, the model builds the report on its own (or ask *"Give me the
@@ -421,7 +439,7 @@ error, the requests used and the browser pages visited. `.\airt.ps1 list_finding
 airt/              engine: typed ops, scope, proxy, checks, worker, approvals, findings, report, adapters, MCP server, chat
 airt/catalog/      checks, coverage rules (38 application and 13 infrastructure classes, families, depth floors), toolbelt, references
 runner/            sealed runner image: Dockerfile, relay, self-test probe, tool downloader
-.agents/skills/    workflow skills, 50 class playbooks, 8 framework packs; mirrored to .claude/skills/
+.agents/skills/    workflow skills, 50 class playbooks, 13 framework packs; mirrored to .claude/skills/
 AGENTS.md          runtime rules for any model driving AIRT (CLAUDE.md imports it)
 projects/demo/     sample engagement manifest, journeys, credential profile
 demo/              local vulnerable demo app for practice and tests

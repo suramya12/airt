@@ -240,13 +240,25 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   playbook read, depth, limits, sweep, duplicates, severity, report fields). For each proved finding call
   `plan_escalation`, test its chain ideas in scope, and link new proof with `propose_finding(chained_from=[id])`.
   In the built-in chat a reviewer conversation runs after the workers. It reads, runs the critique, edits report
-  fields and may record an escalation lead; it never validates or confirms.
+  fields and may record an escalation lead; it never validates or confirms. When a finding shows a further step is
+  possible (credentials, another system, a change of state), do not take it: record the stop with `record_stop_line`
+  and read the chains with `list_paths`.
 - **Infrastructure runs.** When the manifest asks for port scanning, map each host first (`scan_ports`,
   `identify_service`, `audit_tls`): until then every attack operation and every cell on that host answers
   `recon_incomplete` and names the missing step. When it does not ask for port scanning, nothing on a host counts
   as tested: close such a cell as `blocked` with the code `recon_not_requested`. `validate_finding` on recon
   evidence sends a control of its own; a finding whose control says yes stays proposed.
 - **Technology.** `browser_attack_surface` returns `tech`; `coverage_status` suggests the `airt-fw-*` skill to read.
+- **Firewall blocks.** A `send_request` result with `waf_block` was stopped by a firewall in front of the target:
+  it is no test of the application and does not count toward depth. Never reshape a request to get past the
+  firewall. When only blocked requests reached a cell, close it as `blocked` with the code `waf_blocked` and say
+  what the firewall stopped; `coverage_status.waf` counts the blocks.
+- **Components and leaked secrets.** `list_components` lists what the target runs and each known-vulnerable version
+  as a lead with a harmless confirmation step. `secrets_seen` on a result and `list_secrets` list keys and tokens the
+  target leaked, masked. Both are leads: confirm, report (the masked form only), and never use a found value.
+- **Little time.** With `autonomy.order: impact` in the manifest, `coverage_status.next` and `next_task` offer the
+  first-tier cells of every surface first, and `coverage_status.pace` says how many open cells fit in the time
+  left. Cells still open at the end stay open: the report lists them as untested.
 - **Never end your turn while `coverage_status` says incomplete, unless it reports a hard stop; then say which and
   what the analyst can change.** A Stop hook (`airt hook-stop`) and `airt chat` send you back if you try. When it
   says `complete`, call `complete_run`, then `build_report` (a draft; `final=true` after the analyst confirms).

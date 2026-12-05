@@ -127,6 +127,8 @@ class Scope:
                          # opt-in extras of autonomous mode: named in the approval popup, inert until approved
                          "import_sessions": _flag(au.get("import_sessions", False)),
                          "share_traces": _flag(au.get("share_traces", False)),
+                         # the order of open test cells: by surface (default) or impact first (airt/impact.py)
+                         "order": "impact" if str(au.get("order") or "").lower() == "impact" else "surface",
                          # `required`: run_shell runs only in the sealed container runner (config runner.mode: docker)
                          "isolation": str(iso).lower()}
         full = self.autonomy["mode"] == "full"

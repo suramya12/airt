@@ -1,48 +1,308 @@
 # Product versions with a well-known vulnerability. match_known_vulns compares what identify_service and probe_web
-# saw against these rows. A match is a lead, never a finding by itself: the proof is the version evidence plus the
-# benign check named in `confirm`. AIRT never runs an exploit. This is a seed list; add rows as you need them.
-#   product   regular expression matched against the product name (case-insensitive)
-#   from/to   first and last affected version, inclusive (numeric parts compared left to right)
+# saw against these rows; list_components compares the component inventory (airt/components.py) against the same
+# rows. A match is a lead, never a finding by itself: the proof is the version evidence plus the benign check named
+# in `confirm`. AIRT never runs an exploit. This is a seed list; add rows only when the CVE id and the affected
+# range are certain.
+#   product   regular expression matched against the product name (case-insensitive). Anchor it (^name$) when a
+#             longer name could contain it: component names are package names such as jquery-ui or ingress-nginx
+#   from/to   first and last affected version, inclusive (numeric parts compared left to right). One row per
+#             maintained branch when the fix was backported
+#   opens     optional: coverage class ids (airt/catalog/coverage-rules.yaml) worth testing on the component
+#             once the lead is confirmed; list_components and the hint it raises name them
+#   source    optional: the address of the advisory
 rules:
-  - {product: "apache httpd", from: "2.4.49", to: "2.4.49", cve: CVE-2021-41773, severity: High, cwe: CWE-22,
+  - {product: "apache[ -]httpd", from: "2.4.49", to: "2.4.49", cve: CVE-2021-41773, severity: High, cwe: CWE-22,
+     opens: [path_traversal, exposed_files],
      summary: "Path traversal and file disclosure in Apache HTTP Server 2.4.49",
      confirm: "Confirm the exact version from the Server header or an error page. Do not send the traversal."}
-  - {product: "apache httpd", from: "2.4.49", to: "2.4.50", cve: CVE-2021-42013, severity: Critical, cwe: CWE-22,
+  - {product: "apache[ -]httpd", from: "2.4.49", to: "2.4.50", cve: CVE-2021-42013, severity: Critical, cwe: CWE-22,
+     opens: [path_traversal, exposed_files],
      summary: "Path traversal (incomplete fix) in Apache HTTP Server 2.4.49 and 2.4.50",
      confirm: "Confirm the exact version from the Server header or an error page. Do not send the traversal."}
   - {product: "openssh", from: "8.5", to: "9.7p1", cve: CVE-2024-6387, severity: High, cwe: CWE-362,
      summary: "Signal handler race in OpenSSH server (regreSSHion) on glibc Linux",
      confirm: "Confirm the banner version and the operating system. Distributions backport fixes: check the package version with the owner."}
-  - {product: "nginx", from: "0.6.18", to: "1.20.0", cve: CVE-2021-23017, severity: High, cwe: CWE-193,
+  - {product: "^nginx", from: "0.6.18", to: "1.20.0", cve: CVE-2021-23017, severity: High, cwe: CWE-193,
      summary: "Off-by-one in the nginx resolver",
      confirm: "Confirm the Server header version. Only configurations with a resolver directive are affected: ask the owner."}
   - {product: "vsftpd", from: "2.3.4", to: "2.3.4", cve: CVE-2011-2523, severity: Critical, cwe: CWE-78,
+     opens: [command_injection],
      summary: "Backdoored vsftpd 2.3.4 download",
      confirm: "Confirm the banner. Do not trigger the backdoor."}
   - {product: "proftpd", from: "1.3.5", to: "1.3.5", cve: CVE-2015-3306, severity: Critical, cwe: CWE-284,
      summary: "Unauthenticated file copy through mod_copy in ProFTPD 1.3.5",
      confirm: "Confirm the banner. Do not send SITE CPFR or CPTO."}
   - {product: "exim", from: "4.87", to: "4.91", cve: CVE-2019-10149, severity: Critical, cwe: CWE-78,
+     opens: [command_injection],
      summary: "Remote command execution in Exim 4.87 to 4.91",
      confirm: "Confirm the SMTP banner version."}
   - {product: "tomcat", from: "9.0.0", to: "9.0.30", cve: CVE-2020-1938, severity: Critical, cwe: CWE-284,
+     opens: [info_disclosure],
      summary: "AJP file read and inclusion (Ghostcat) in Apache Tomcat",
      confirm: "Confirm the version and that the AJP port (8009) answers. Do not read files through AJP."}
   - {product: "tomcat", from: "8.5.0", to: "8.5.50", cve: CVE-2020-1938, severity: Critical, cwe: CWE-284,
+     opens: [info_disclosure],
      summary: "AJP file read and inclusion (Ghostcat) in Apache Tomcat",
      confirm: "Confirm the version and that the AJP port (8009) answers. Do not read files through AJP."}
   - {product: "microsoft iis", from: "6.0", to: "6.0", cve: CVE-2017-7269, severity: Critical, cwe: CWE-119,
      summary: "WebDAV buffer overflow in IIS 6.0 (end of life)",
      confirm: "Confirm the Server header. IIS 6.0 is out of support whatever else is true."}
   - {product: "jenkins", from: "1.0", to: "2.441", cve: CVE-2024-23897, severity: Critical, cwe: CWE-22,
+     opens: [path_traversal, info_disclosure],
      summary: "Arbitrary file read through the Jenkins CLI",
      confirm: "Confirm the X-Jenkins header version. Do not use the CLI."}
   - {product: "samba", from: "3.5.0", to: "4.6.3", cve: CVE-2017-7494, severity: Critical, cwe: CWE-94,
      summary: "Remote code execution from a writable share in Samba",
      confirm: "Confirm the version from the SMB banner."}
   - {product: "grafana", from: "8.0.0", to: "8.3.0", cve: CVE-2021-43798, severity: High, cwe: CWE-22,
+     opens: [path_traversal],
      summary: "Directory traversal in Grafana plugin paths",
      confirm: "Confirm the version on the sign-in page. Do not send the traversal."}
   - {product: "drupal", from: "7.0", to: "7.57", cve: CVE-2018-7600, severity: Critical, cwe: CWE-20,
+     opens: [command_injection, deserialization],
      summary: "Remote code execution in Drupal 7 (Drupalgeddon 2)",
      confirm: "Confirm the version from CHANGELOG.txt or the generator tag."}
+  # ---- components the fingerprints can name (airt/catalog/component-fingerprints.yaml)
+  - {product: "^drupal$", from: "7.0", to: "7.31", cve: CVE-2014-3704, severity: Critical, cwe: CWE-89,
+     opens: [sqli],
+     summary: "SQL injection through form array keys in Drupal 7 (Drupalgeddon)",
+     confirm: "Confirm the version from CHANGELOG.txt or the generator tag. Do not send a crafted form.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2014-3704"}
+  - {product: "^joomla$", from: "4.0.0", to: "4.2.7", cve: CVE-2023-23752, severity: High, cwe: CWE-284,
+     opens: [info_disclosure, exposed_admin],
+     summary: "Improper access check in Joomla web service endpoints lets anyone read configuration values",
+     confirm: "Confirm the version from the administrator login page or the manifest file name. Do not request the endpoint.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2023-23752"}
+  - {product: "^joomla$", from: "1.5.0", to: "3.4.5", cve: CVE-2015-8562, severity: Critical, cwe: CWE-502,
+     opens: [deserialization],
+     summary: "Object injection through the session handler in Joomla 1.5.0 to 3.4.5",
+     confirm: "Confirm the version from the generator tag or the manifest file name. Do not send a serialized object.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2015-8562"}
+  - {product: "^nginx", from: "1.3.9", to: "1.4.0", cve: CVE-2013-2028, severity: Critical, cwe: CWE-119,
+     summary: "Stack buffer overflow in chunked transfer encoding handling of nginx 1.3.9 to 1.4.0",
+     confirm: "Confirm the Server header version. Do not send a chunked request with a large size.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2013-2028"}
+  - {product: "^php$", from: "8.1.0", to: "8.1.28", cve: CVE-2024-4577, severity: Critical, cwe: CWE-78,
+     opens: [command_injection],
+     summary: "Argument injection in PHP running as CGI on Windows (8.1 before 8.1.29)",
+     confirm: "Confirm the X-Powered-By version, that the host runs Windows and that PHP runs as CGI. Do not send the soft-hyphen request.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2024-4577"}
+  - {product: "^php$", from: "8.2.0", to: "8.2.19", cve: CVE-2024-4577, severity: Critical, cwe: CWE-78,
+     opens: [command_injection],
+     summary: "Argument injection in PHP running as CGI on Windows (8.2 before 8.2.20)",
+     confirm: "Confirm the X-Powered-By version, that the host runs Windows and that PHP runs as CGI. Do not send the soft-hyphen request.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2024-4577"}
+  - {product: "^php$", from: "8.3.0", to: "8.3.7", cve: CVE-2024-4577, severity: Critical, cwe: CWE-78,
+     opens: [command_injection],
+     summary: "Argument injection in PHP running as CGI on Windows (8.3 before 8.3.8)",
+     confirm: "Confirm the X-Powered-By version, that the host runs Windows and that PHP runs as CGI. Do not send the soft-hyphen request.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2024-4577"}
+  - {product: "^django$", from: "2.2.0", to: "2.2.27", cve: CVE-2022-28346, severity: Critical, cwe: CWE-89,
+     opens: [sqli],
+     summary: "SQL injection in QuerySet.annotate, aggregate and extra through dictionary expansion (Django 2.2 before 2.2.28)",
+     confirm: "Confirm the version from a debug page or the dependency list. Do not send a crafted dictionary key.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2022-28346"}
+  - {product: "^django$", from: "3.2.0", to: "3.2.12", cve: CVE-2022-28346, severity: Critical, cwe: CWE-89,
+     opens: [sqli],
+     summary: "SQL injection in QuerySet.annotate, aggregate and extra through dictionary expansion (Django 3.2 before 3.2.13)",
+     confirm: "Confirm the version from a debug page or the dependency list. Do not send a crafted dictionary key.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2022-28346"}
+  - {product: "^django$", from: "4.0.0", to: "4.0.3", cve: CVE-2022-28346, severity: Critical, cwe: CWE-89,
+     opens: [sqli],
+     summary: "SQL injection in QuerySet.annotate, aggregate and extra through dictionary expansion (Django 4.0 before 4.0.4)",
+     confirm: "Confirm the version from a debug page or the dependency list. Do not send a crafted dictionary key.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2022-28346"}
+  - {product: "^werkzeug$", from: "0.1", to: "3.0.2", cve: CVE-2024-34069, severity: High, cwe: CWE-352,
+     opens: [exposed_admin, command_injection],
+     summary: "Code execution through the Werkzeug debugger when a developer visits a hostile page (before 3.0.3)",
+     confirm: "Confirm the Server header version and whether the debugger page answers. Do not enter a PIN or run code in the console.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2024-34069"}
+  - {product: "^gunicorn$", from: "0.1", to: "21.2.0", cve: CVE-2024-1135, severity: High, cwe: CWE-444,
+     opens: [request_smuggling],
+     summary: "Request smuggling through improperly validated Transfer-Encoding in gunicorn before 22.0.0",
+     confirm: "Confirm the Server header version and whether a proxy sits in front. Do not send a smuggled request.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2024-1135"}
+  - {product: "^gitlab$", from: "11.9.0", to: "13.8.7", cve: CVE-2021-22205, severity: Critical, cwe: CWE-94,
+     opens: [file_upload, command_injection],
+     summary: "Remote code execution through image uploads parsed by ExifTool in GitLab (before 13.8.8)",
+     confirm: "Confirm the version on the help page or with the owner. Do not upload an image to test it.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2021-22205"}
+  - {product: "^gitlab$", from: "13.9.0", to: "13.9.5", cve: CVE-2021-22205, severity: Critical, cwe: CWE-94,
+     opens: [file_upload, command_injection],
+     summary: "Remote code execution through image uploads parsed by ExifTool in GitLab (13.9 before 13.9.6)",
+     confirm: "Confirm the version on the help page or with the owner. Do not upload an image to test it.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2021-22205"}
+  - {product: "^gitlab$", from: "13.10.0", to: "13.10.2", cve: CVE-2021-22205, severity: Critical, cwe: CWE-94,
+     opens: [file_upload, command_injection],
+     summary: "Remote code execution through image uploads parsed by ExifTool in GitLab (13.10 before 13.10.3)",
+     confirm: "Confirm the version on the help page or with the owner. Do not upload an image to test it.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2021-22205"}
+  - {product: "^gitlab$", from: "16.1.0", to: "16.1.5", cve: CVE-2023-7028, severity: Critical, cwe: CWE-284,
+     opens: [password_reset, account_takeover],
+     summary: "Account takeover through password reset sent to an unverified email address in GitLab (16.1 before 16.1.6)",
+     confirm: "Confirm the version on the help page or with the owner. Do not request a password reset for a real account.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2023-7028"}
+  - {product: "^gitlab$", from: "16.2.0", to: "16.2.8", cve: CVE-2023-7028, severity: Critical, cwe: CWE-284,
+     opens: [password_reset, account_takeover],
+     summary: "Account takeover through password reset sent to an unverified email address in GitLab (16.2 before 16.2.9)",
+     confirm: "Confirm the version on the help page or with the owner. Do not request a password reset for a real account.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2023-7028"}
+  - {product: "^gitlab$", from: "16.3.0", to: "16.3.6", cve: CVE-2023-7028, severity: Critical, cwe: CWE-284,
+     opens: [password_reset, account_takeover],
+     summary: "Account takeover through password reset sent to an unverified email address in GitLab (16.3 before 16.3.7)",
+     confirm: "Confirm the version on the help page or with the owner. Do not request a password reset for a real account.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2023-7028"}
+  - {product: "^gitlab$", from: "16.4.0", to: "16.4.4", cve: CVE-2023-7028, severity: Critical, cwe: CWE-284,
+     opens: [password_reset, account_takeover],
+     summary: "Account takeover through password reset sent to an unverified email address in GitLab (16.4 before 16.4.5)",
+     confirm: "Confirm the version on the help page or with the owner. Do not request a password reset for a real account.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2023-7028"}
+  - {product: "^gitlab$", from: "16.5.0", to: "16.5.5", cve: CVE-2023-7028, severity: Critical, cwe: CWE-284,
+     opens: [password_reset, account_takeover],
+     summary: "Account takeover through password reset sent to an unverified email address in GitLab (16.5 before 16.5.6)",
+     confirm: "Confirm the version on the help page or with the owner. Do not request a password reset for a real account.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2023-7028"}
+  - {product: "^gitlab$", from: "16.6.0", to: "16.6.3", cve: CVE-2023-7028, severity: Critical, cwe: CWE-284,
+     opens: [password_reset, account_takeover],
+     summary: "Account takeover through password reset sent to an unverified email address in GitLab (16.6 before 16.6.4)",
+     confirm: "Confirm the version on the help page or with the owner. Do not request a password reset for a real account.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2023-7028"}
+  - {product: "^gitlab$", from: "16.7.0", to: "16.7.1", cve: CVE-2023-7028, severity: Critical, cwe: CWE-284,
+     opens: [password_reset, account_takeover],
+     summary: "Account takeover through password reset sent to an unverified email address in GitLab (16.7 before 16.7.2)",
+     confirm: "Confirm the version on the help page or with the owner. Do not request a password reset for a real account.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2023-7028"}
+  - {product: "^ingress-nginx$", from: "0.0.1", to: "1.11.4", cve: CVE-2025-1974, severity: Critical, cwe: CWE-653,
+     opens: [exposed_admin, ssrf],
+     summary: "Configuration injection through the admission webhook of ingress-nginx before 1.11.5",
+     confirm: "Confirm the controller version with the cluster owner and whether the admission webhook is reachable from outside. Do not send an AdmissionReview.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2025-1974"}
+  - {product: "^ingress-nginx$", from: "1.12.0", to: "1.12.0", cve: CVE-2025-1974, severity: Critical, cwe: CWE-653,
+     opens: [exposed_admin, ssrf],
+     summary: "Configuration injection through the admission webhook of ingress-nginx 1.12.0",
+     confirm: "Confirm the controller version with the cluster owner and whether the admission webhook is reachable from outside. Do not send an AdmissionReview.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2025-1974"}
+  - {product: "^express$", from: "4.0.0", to: "4.19.1", cve: CVE-2024-29041, severity: Medium, cwe: CWE-601,
+     opens: [open_redirect],
+     summary: "Open redirect through malformed URLs passed to res.location and res.redirect in Express before 4.19.2",
+     confirm: "Confirm the version from the X-Powered-By header or the dependency list. Do not send a malformed redirect target.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2024-29041"}
+  - {product: "^express$", from: "4.0.0", to: "4.19.2", cve: CVE-2024-43796, severity: Medium, cwe: CWE-79,
+     opens: [xss_reflected],
+     summary: "Cross-site scripting through res.redirect in Express before 4.20.0",
+     confirm: "Confirm the version from the X-Powered-By header or the dependency list. Do not send a script in a redirect target.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2024-43796"}
+  # ---- browser libraries
+  - {product: "^jquery$", from: "1.2.0", to: "3.4.1", cve: CVE-2020-11022, severity: Medium, cwe: CWE-79,
+     opens: [xss_reflected, xss_stored],
+     summary: "Cross-site scripting when HTML from an untrusted source is passed to jQuery DOM insertion methods (before 3.5.0)",
+     confirm: "Confirm the version in the file banner. Then check whether the page passes untrusted HTML to .html() or .append().",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2020-11022"}
+  - {product: "^jquery$", from: "1.0.3", to: "3.4.1", cve: CVE-2020-11023, severity: Medium, cwe: CWE-79,
+     opens: [xss_reflected, xss_stored],
+     summary: "Cross-site scripting when HTML containing option elements is passed to jQuery DOM insertion methods (before 3.5.0)",
+     confirm: "Confirm the version in the file banner. Then check whether the page passes untrusted HTML to .html() or .append().",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2020-11023"}
+  - {product: "^jquery$", from: "1.0.0", to: "3.3.1", cve: CVE-2019-11358, severity: Medium, cwe: CWE-1321,
+     opens: [prototype_pollution],
+     summary: "Prototype pollution through jQuery.extend with the deep option (before 3.4.0)",
+     confirm: "Confirm the version in the file banner. Then check whether the page merges untrusted JSON with $.extend(true, ...).",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2019-11358"}
+  - {product: "^jquery$", from: "1.0.0", to: "2.2.4", cve: CVE-2015-9251, severity: Medium, cwe: CWE-79,
+     opens: [xss_reflected],
+     summary: "Cross-site scripting when a cross-domain Ajax response of type text/javascript is evaluated automatically (before 3.0.0)",
+     confirm: "Confirm the version in the file banner. Then check whether the page makes cross-domain Ajax calls without a dataType.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2015-9251"}
+  - {product: "^jquery-ui$", from: "1.0.0", to: "1.12.1", cve: CVE-2021-41184, severity: Medium, cwe: CWE-79,
+     opens: [xss_reflected, xss_stored],
+     summary: "Cross-site scripting through the of option of the position utility (before 1.13.0)",
+     confirm: "Confirm the version in the file banner. Then check whether the page passes untrusted text to .position({of: ...}).",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2021-41184"}
+  - {product: "^jquery-ui$", from: "1.0.0", to: "1.12.1", cve: CVE-2021-41183, severity: Medium, cwe: CWE-79,
+     opens: [xss_reflected, xss_stored],
+     summary: "Cross-site scripting through the Text options of the Datepicker widget (before 1.13.0)",
+     confirm: "Confirm the version in the file banner. Then check whether the page fills Datepicker text options from untrusted data.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2021-41183"}
+  - {product: "^jquery-ui$", from: "1.0.0", to: "1.12.1", cve: CVE-2021-41182, severity: Medium, cwe: CWE-79,
+     opens: [xss_reflected, xss_stored],
+     summary: "Cross-site scripting through the altField option of the Datepicker widget (before 1.13.0)",
+     confirm: "Confirm the version in the file banner. Then check whether the page fills altField from untrusted data.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2021-41182"}
+  - {product: "^jquery-ui$", from: "1.0.0", to: "1.13.1", cve: CVE-2022-31160, severity: Medium, cwe: CWE-79,
+     opens: [xss_reflected, xss_stored],
+     summary: "Cross-site scripting when .checkboxradio is called on an element with untrusted labels (before 1.13.2)",
+     confirm: "Confirm the version in the file banner. Then check whether the page builds checkbox labels from untrusted data.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2022-31160"}
+  - {product: "^bootstrap$", from: "3.0.0", to: "3.4.0", cve: CVE-2019-8331, severity: Medium, cwe: CWE-79,
+     opens: [xss_reflected, xss_stored],
+     summary: "Cross-site scripting through the data-template, data-content and data-title options of tooltips and popovers (3.x before 3.4.1)",
+     confirm: "Confirm the version in the file banner. Then check whether the page fills those attributes from untrusted data.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2019-8331"}
+  - {product: "^bootstrap$", from: "4.0.0", to: "4.3.0", cve: CVE-2019-8331, severity: Medium, cwe: CWE-79,
+     opens: [xss_reflected, xss_stored],
+     summary: "Cross-site scripting through the data-template, data-content and data-title options of tooltips and popovers (4.x before 4.3.1)",
+     confirm: "Confirm the version in the file banner. Then check whether the page fills those attributes from untrusted data.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2019-8331"}
+  - {product: "^angular$", from: "1.0.0", to: "1.7.9", cve: CVE-2020-7676, severity: Medium, cwe: CWE-79,
+     opens: [xss_reflected, xss_stored],
+     summary: "Cross-site scripting through the jqLite regular expression that expands self-closing tags (AngularJS before 1.8.0)",
+     confirm: "Confirm the version in the file banner. AngularJS is end of life: say so whatever else is true.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2020-7676"}
+  - {product: "^angular$", from: "1.0.0", to: "1.7.8", cve: CVE-2019-10768, severity: High, cwe: CWE-1321,
+     opens: [prototype_pollution],
+     summary: "Prototype pollution through the merge function of AngularJS (before 1.7.9)",
+     confirm: "Confirm the version in the file banner. Then check whether the page merges untrusted JSON with angular.merge.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2019-10768"}
+  - {product: "^lodash$", from: "0.1.0", to: "4.17.20", cve: CVE-2021-23337, severity: High, cwe: CWE-94,
+     opens: [ssti, command_injection],
+     summary: "Command injection through the template function of lodash (before 4.17.21)",
+     confirm: "Confirm the version in the file banner or the dependency list. Then check whether the application passes untrusted input to _.template options.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2021-23337"}
+  - {product: "^lodash$", from: "0.1.0", to: "4.17.18", cve: CVE-2020-8203, severity: High, cwe: CWE-1321,
+     opens: [prototype_pollution],
+     summary: "Prototype pollution through zipObjectDeep in lodash (before 4.17.19)",
+     confirm: "Confirm the version in the file banner or the dependency list. Then check whether untrusted keys reach zipObjectDeep.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2020-8203"}
+  - {product: "^lodash$", from: "0.1.0", to: "4.17.11", cve: CVE-2019-10744, severity: Critical, cwe: CWE-1321,
+     opens: [prototype_pollution],
+     summary: "Prototype pollution through defaultsDeep in lodash (before 4.17.12)",
+     confirm: "Confirm the version in the file banner or the dependency list. Then check whether untrusted JSON reaches defaultsDeep.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2019-10744"}
+  - {product: "^underscore$", from: "1.3.2", to: "1.12.0", cve: CVE-2021-23358, severity: High, cwe: CWE-94,
+     opens: [ssti, command_injection],
+     summary: "Code injection through the variable option of the template function in underscore (before 1.12.1)",
+     confirm: "Confirm the version in the file banner or the dependency list. Then check whether untrusted input reaches _.template settings.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2021-23358"}
+  - {product: "^moment$", from: "1.0.1", to: "2.29.1", cve: CVE-2022-24785, severity: High, cwe: CWE-22,
+     opens: [path_traversal],
+     summary: "Path traversal through the locale name in moment before 2.29.2 (server side use)",
+     confirm: "Confirm the version in the file banner or the dependency list. This affects Node.js servers that pass user input to moment.locale.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2022-24785"}
+  - {product: "^moment$", from: "2.18.0", to: "2.29.3", cve: CVE-2022-31129, severity: High, cwe: CWE-1333,
+     summary: "Regular expression denial of service when parsing long RFC 2822 date strings in moment before 2.29.4",
+     confirm: "Confirm the version in the file banner or the dependency list. Do not send long date strings.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2022-31129"}
+  - {product: "^handlebars$", from: "4.0.0", to: "4.7.6", cve: CVE-2021-23369, severity: Critical, cwe: CWE-94,
+     opens: [ssti],
+     summary: "Remote code execution through template compilation in handlebars before 4.7.7",
+     confirm: "Confirm the version in the file banner or the dependency list. Then check whether the server compiles templates from untrusted input.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2021-23369"}
+  - {product: "^chart\\.js$", from: "1.0.0", to: "2.9.3", cve: CVE-2020-7746, severity: High, cwe: CWE-1321,
+     opens: [prototype_pollution],
+     summary: "Prototype pollution through the merge function of chart.js before 2.9.4",
+     confirm: "Confirm the version in the file banner or the dependency list. Then check whether untrusted JSON reaches chart options.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2020-7746"}
+  - {product: "^axios$", from: "0.1.0", to: "0.21.0", cve: CVE-2020-28168, severity: Medium, cwe: CWE-918,
+     opens: [ssrf],
+     summary: "Server-side request forgery through a redirect to a hostile address in axios before 0.21.1",
+     confirm: "Confirm the version in the file banner or the dependency list. This affects server-side use of axios with redirects.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2020-28168"}
+  - {product: "^axios$", from: "0.1.0", to: "0.21.1", cve: CVE-2021-3749, severity: High, cwe: CWE-1333,
+     summary: "Regular expression denial of service in the trim function of axios before 0.21.2",
+     confirm: "Confirm the version in the file banner or the dependency list. Do not send long header values.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2021-3749"}
+  - {product: "^swagger-ui$", from: "1.0.0", to: "4.1.2", cve: CVE-2018-25031, severity: Medium, cwe: CWE-20,
+     opens: [xss_reflected, open_redirect],
+     summary: "Spoofed API documentation and content injection through the url parameter of Swagger UI before 4.1.3",
+     confirm: "Confirm the version in the file name or banner. Then check whether the page accepts a url or configUrl query parameter.",
+     source: "https://nvd.nist.gov/vuln/detail/CVE-2018-25031"}

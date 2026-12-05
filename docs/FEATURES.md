@@ -155,4 +155,15 @@ as clean.
 | Exposure and AI | `info_disclosure` 2/8 · `llm_app` 4/8 |
 
 Framework packs: `airt-fw-springboot`, `airt-fw-nextjs`, `airt-fw-django`, `airt-fw-laravel`, `airt-fw-aspnet`,
-`airt-fw-node-express`, `airt-fw-wordpress`, `airt-fw-firebase-supabase`.
+`airt-fw-node-express`, `airt-fw-wordpress`, `airt-fw-firebase-supabase`, and five for what sits around an
+application: `airt-fw-cognito`, `airt-fw-gitlab`, `airt-fw-build-pipeline`, `airt-fw-k8s-ingress`, `airt-fw-aws-edge`.
+`plan_escalation` names the packs that match the target, so an escalation pass reads what a flaw opens on that stack.
+
+Since 2.5.0:
+
+- **Firewall awareness.** A response a firewall blocked is labelled `waf_block` and never counted as a test.
+- **Component inventory.** `list_components` and `import_sbom`: what the target runs, and which versions have a
+  known vulnerability.
+- **Leaked-secret leads.** `list_secrets`: keys and tokens the target leaked, masked.
+- **Attack paths.** `record_stop_line` and `list_paths`: each chain of findings and the step AIRT left untaken.
+- **Impact-first order.** `autonomy.order: impact` and `coverage_status.pace` for short windows.

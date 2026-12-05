@@ -23,7 +23,8 @@ SPEC_CLASSES = ["sqli", "xss_reflected", "xss_stored", "idor", "ssrf", "path_tra
                 "deserialization", "mass_assignment", "cors", "host_header", "websocket", "nosqli", "ldap_injection",
                 "command_injection", "mfa_bypass", "password_reset", "account_takeover", "rate_limit_bypass",
                 "business_logic", "access_control_matrix", "llm_app", "crlf_injection", "clickjacking"]
-FW_PACKS = ["springboot", "nextjs", "django", "laravel", "aspnet", "node-express", "wordpress", "firebase-supabase"]
+FW_PACKS = ["springboot", "nextjs", "django", "laravel", "aspnet", "node-express", "wordpress", "firebase-supabase",
+            "cognito", "gitlab", "build-pipeline", "k8s-ingress", "aws-edge"]
 SNAKE = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*\Z")
 
 
@@ -171,7 +172,7 @@ def test_index_lists_every_class_and_skill():
         assert f"`{cls}`" in index and f"`{r['playbooks'][cls]}`" in index, cls
     for d in skill_dirs("airt-pb-") + skill_dirs("airt-fw-"):
         assert f"`{d.name}`" in index, d.name
-    assert len(index.split()) < 1100                                            # an index, not a manual
+    assert len(index.split()) < 1200                                            # an index, not a manual
 
 
 def test_claude_mirror_is_byte_identical():

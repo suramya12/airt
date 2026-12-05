@@ -11,7 +11,7 @@ import html
 import io
 import re
 
-from . import report_surface
+from . import report_components, report_paths, report_surface
 from .common import OpError
 
 BLUE, DARK, BORDER, INK = "1F4E79", "1F4E79", "2E75B6", "1A1A1A"
@@ -270,6 +270,12 @@ def build_html(d: dict, ctx: dict, pngs: dict) -> str:
                                 "model-raised findings"))))
     if d.get("attack_surface"):
         b.append(report_surface.render_html(d["attack_surface"], ctx["details"], d["findings"]))
+    if report_paths.has_section(d.get("attack_paths"), d.get("controls")):
+        b.append(report_paths.render_html(d["attack_paths"], d["controls"]))
+    if d.get("components"):
+        b.append(report_components.render_html(d["components"]))
+    if d.get("secret_leads"):
+        b.append(report_paths.render_secrets_html(d["secret_leads"]))
     b.append("<h2>Coverage summary</h2>" + _coverage_html(d))
     b.append("<h2>Vulnerability Details</h2>")
     if ctx["details"]:
@@ -596,6 +602,12 @@ def build_docx(d: dict, ctx: dict, pngs: dict, path) -> None:
                                 f"commands, {a['blocked_connections']} blocked connections")])
     if d.get("attack_surface"):
         report_surface.render_docx(doc, _docx_table, d["attack_surface"], ctx["details"], d["findings"])
+    if report_paths.has_section(d.get("attack_paths"), d.get("controls")):
+        report_paths.render_docx(doc, _docx_table, d["attack_paths"], d["controls"])
+    if d.get("components"):
+        report_components.render_docx(doc, _docx_table, d["components"])
+    if d.get("secret_leads"):
+        report_paths.render_secrets_docx(doc, _docx_table, d["secret_leads"])
     doc.add_heading("Coverage summary", 1)
     cov = d["coverage_matrix"]
     doc.add_paragraph(f"Surface entries: {cov['surfaces']}. Test cells: {cov['cells']['total']}. Frontier: "

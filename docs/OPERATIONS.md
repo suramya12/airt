@@ -64,12 +64,17 @@ Every operation AIRT registers, generated from the code by `scripts/gen_docs.py`
 | `dry_run` | Preview the plan: proposed checks, prerequisites, data destinations. | passive | None | Unit tests |
 | `export_csv` | Write the checklist CSV: source columns unchanged plus AIRT columns. | passive | None | Unit tests |
 | `get_row` | One row with mapping, state, verdict, evidence ids, attempts. | passive | None | Unit tests |
+| `import_sbom` | Read a CycloneDX or SPDX JSON dependency list the analyst names (a file outside AIRT's data folder) and add its components to the run's inventory (how client_sbom). | passive | None | Unit tests |
+| `list_components` | The component inventory of a run: each library or product AIRT could name from the traffic it already has (script and stylesheet addresses, version banners, generator tags, response headers, exposed dependency manifests) and from a dependency list the client handed over (import_sbom), with its versions, how each was seen (url, body, header, manifest:<file>, client_sbom), the address and the evidence id. | passive | None | Unit tests |
 | `list_findings` | List findings recorded for a run, with provenance, review status and row links. | passive | None | Unit tests |
+| `list_paths` | The run's attack paths: each chain of live findings (chained_from) from its first finding to its last, with the stop lines recorded for it (record_stop_line), the firewall blocks AIRT met (controls.waf) and how many leaked secrets and vulnerable components were noticed as leads. | passive | None | Unit tests |
 | `list_scopes` | List the approved engagement manifests available to start from. | passive | None | Unit tests |
+| `list_secrets` | The secrets AIRT noticed in the responses it received (keys, tokens, passwords, private key blocks, web addresses and database addresses with a password): one lead per value, with its kind, the rule, a masked form (first four characters and the length; for a key block the header line only), a fingerprint, what holding it could open (a possibility, not something performed), the addresses it was seen at and the evidence ids. | passive | None | Unit tests |
 | `next_task` | The next focused task: one open cell with its parameter role and reflection context, the payload families tried and missing, the open hints for it, the matching family bullet of the class playbook, a baseline request and what a proof needs; when no cell is open, the next reflection lens. | passive | None | Unit tests |
 | `pause` | Pause between rows; waiting rows keep waiting. | passive | None | Unit tests |
 | `read_skill` | Read an installed AIRT skill (workflow, playbook, report) by name, e.g. airt-run-checklist. | passive | None | Unit tests |
 | `record_lens` | Answer one reflection lens for one surface group before complete_run (coverage_status lists lenses_open with the question; groups are auth, api, site and directory prefixes like /account/). | passive | None | Unit tests |
+| `record_stop_line` | Record where AIRT stopped on purpose (reach, prove, stop). | passive | None | Unit tests |
 | `resume` | Resume a paused, stopped, or interrupted run; interrupted rows become new attempts. | passive | None | Unit tests |
 | `review_finding` | HUMAN ONLY. The analyst's final word on a finding: confirmed, false_positive or reopen. | human_only | None | Unit tests |
 | `run_worker` | Start or attach to the single worker for a run. | passive | None | Unit tests |
