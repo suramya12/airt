@@ -1224,10 +1224,13 @@ def record_coverage(run_id, cells):
             if not cell:
                 raise bad(f"no cell for surface {sid}, param '{param}', class {cls}; add_surface it first")
             ids = _ev_ids(c, i)
-            if not ids and status == "tested_clean":          # the requests AIRT counted for this cell, when none is named
+            if not ids and status == "tested_clean":
+                # The requests AIRT counted for this cell, when none is named. A cell of a host or a service is
+                # closed with the recon result that covered it, and that one is always named.
                 ids = [r[0] for r in store.conn.execute(
                     "SELECT DISTINCT evidence_id FROM coverage_attempts WHERE run_id=? AND surface_id=? AND param=? "
-                    "AND vuln_class=? ORDER BY id LIMIT ?", (run_id, sid, param, cls, ATTEMPT_EVIDENCE_MAX))]
+                    "AND vuln_class=? AND source='send_request' ORDER BY id LIMIT ?",
+                    (run_id, sid, param, cls, ATTEMPT_EVIDENCE_MAX))]
             matrix = None
             if cls == "access_control_matrix" and status in ("tested_clean", "vulnerable"):
                 matrix, mids = _check_matrix(store, run_id, s, c.get("matrix"), status, bad)

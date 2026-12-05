@@ -32,7 +32,8 @@ release keeps the same limits: scope from the manifest, a run-level approval for
   become a surface with cells of its own. A plain `GET` or `POST` maps as before.
 - **`record_coverage` finds a clean cell's evidence itself.** For `tested_clean` without `evidence_ids`, AIRT
   attaches the requests it already counted for that cell (from `sweep_surface`, `sweep_param` or `send_request`
-  with a test family). You no longer copy ids out of sweep results.
+  with a test family). You no longer copy ids out of sweep results. A host or service cell still names the
+  recon result that covered it.
 - **Sweeps run on sign-in forms.** `sweep_surface` and `sweep_param` answered `needs_session` on a form that takes
   a password or a one-time code, since a made-up one is refused with 401. Such a surface is now swept as it is.
 - **The crawl and the page readers work signed in.** `browser_crawl`, `browser_attack_surface`,
