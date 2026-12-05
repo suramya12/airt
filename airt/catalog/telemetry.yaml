@@ -241,6 +241,10 @@ rules:
      expected_telemetry: ["firewall log: connection attempts to many ports on one host from one source",
                           "intrusion detection: port scan alert",
                           "host log: connection attempts that closed without data"]}
+  - {match: {kind: recon.measure_reach}, technique: Reach sweep from a declared position, attack: T1046,
+     expected_telemetry: ["firewall log: connection attempts to the same ports across many addresses of one range from one source",
+                          "intrusion detection: horizontal port sweep alert",
+                          "host log: connections that opened and closed without sending data, twice a few seconds apart"]}
   - {match: {kind: recon.identify_service}, technique: Service identification, attack: T1046,
      expected_telemetry: ["network sensor: banner and protocol probes to open ports from one source",
                           "service log: connections that sent no valid request"]}

@@ -177,6 +177,7 @@ def actions(store: Store, run_id: str) -> list[dict]:
                     "target": target, "host": host, "test_class": cls or None,
                     "test_family": tag.get("test_family") or None, "test_param": tag.get("test_param") or None,
                     "evidence_id": evidence or None, "status": status, "outcome": outcome,
+                    **({"vantage": p["vantage"]} if p.get("vantage") else {}),   # a reach sweep: which position
                     **({"control": block.get("waf")} if block else {}),
                     "technique": row.get("technique"), "attack_id": row.get("attack"),
                     "expected_telemetry": list(row.get("expected_telemetry") or []),
@@ -609,7 +610,8 @@ def _csv_text(acts: list[dict]) -> str:
 
 @op(("run_id",), ("format", "since", "source"),
     "Write the run's activity ledger for a defence team: every action AIRT sent to the target (a correlation id "
-    "A-nnnnnn, time, kind, target with the query string blanked, the class it tested, the technique and ATT&CK id, "
+    "A-nnnnnn, time, kind, target with the query string blanked, the class it tested, the position a reach sweep "
+    "measured from, the technique and ATT&CK id, "
     "the log evidence a defender should find, the verdict recorded for it), the requests a control blocked, the "
     "findings and the stop lines. format jsonl (default; first line a header with schema airt.activity/1, then one "
     "record per line), csv (actions only), ocsf (actions only, one OCSF 1.10.0 Detection Finding event per line, "

@@ -39,7 +39,7 @@ def test_every_operation_that_sends_traffic_is_gated_or_on_the_exemption_list():
     # the exemptions are the recon operations themselves and the one that sends nothing to a target
     assert exempt == {"resolve_dns", "scan_ports", "identify_service", "audit_tls", "probe_web", "discover_content",
                       "scan_templates", "guess_hosts",
-                      "check_default_credentials", "check_cloud_exposure", "runner_selftest"}
+                      "check_default_credentials", "check_cloud_exposure", "runner_selftest", "measure_reach"}
 
 
 def test_an_operation_nobody_decided_about_is_refused(workspace, monkeypatch):

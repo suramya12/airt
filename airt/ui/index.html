@@ -70,7 +70,7 @@ input[type=range]:disabled{opacity:.5}.ticks{display:flex;justify-content:space-
 <div><h3 class="sub">Leaked credentials</h3><div class="tablewrap" id="commandSecrets"></div>
 <h3 class="sub">Proof markers</h3><p id="commandMarkerCount"></p><div class="tablewrap" id="commandMarkers"></div></div></div>
 <div id="reachBox" hidden><h3 class="sub">Reach</h3><div class="tiles" id="reachTiles"></div><div class="tablewrap" id="reachTable"></div>
-<p class="note" id="reachSteps"></p><p class="note" id="reachVantage"></p></div>
+<p class="note" id="reachSweeps"></p><p class="note" id="reachSteps"></p><p class="note" id="reachVantage"></p></div>
 <div class="bar"><button id="exportPack">Session pack</button><button id="exportSecrets">Credential queue</button></div>
 <p class="note" id="exportNote" role="status"></p></section>
 <section aria-labelledby="heading"><h1 id="heading">Chat</h1>
@@ -586,7 +586,7 @@ const VERDICT_LABELS = {not_reviewed: "Not reviewed", detected: "Detected", dete
 const SHOWS = {reach: "shows reach", access: "shows access", permission: "shows permission"};
 function clearCommand() {
   for (const id of ["commandTiles", "liveFeed", "commandTechniques", "commandPaths", "commandSecrets", "commandMarkers", "needsList", "standingList", "reachTiles", "reachTable"]) $(id).replaceChildren();
-  for (const id of ["commandNote", "commandMarkerCount", "exportNote", "reachSteps", "reachVantage"]) $(id).textContent = "";
+  for (const id of ["commandNote", "commandMarkerCount", "exportNote", "reachSweeps", "reachSteps", "reachVantage"]) $(id).textContent = "";
   $("driftFailed").hidden = true; $("reachBox").hidden = true;
   $("needsBox").hidden = true; $("standingBox").hidden = true;
 }
@@ -651,7 +651,7 @@ function reachRow(a) {
   tr.append(name, claimCell(a.reach, "Reach", String(a.reach.evidence)),
     claimCell(a.access, "Access", (a.access.account ? a.access.account + " · " : "") + a.access.evidence),
     claimCell(a.permission, "Permission", String(a.permission.evidence), perm || null),
-    el("td", String(a.findings), "num"));
+    el("td", String(a.findings), "num"), el("td", a.proof || "none"));
   if (perm && a.permission.shown) tr.children[3].append(el("span", perm, "ops"));
   return tr;
 }
@@ -661,9 +661,10 @@ function showReach(r) {
   if ($("reachBox").hidden) return;
   $("reachTiles").replaceChildren(tile("Reached", c.reach), tile("Signed in", c.access), tile("Operation allowed", c.permission), tile("In scope, no answer", c.not_reached));
   const t = el("table"), head = el("tr");
-  ["Asset", "Reach", "Access", "Permission", "Findings"].forEach((h, i) => head.append(el("th", h, i === 4 ? "num" : null)));
+  ["Asset", "Reach", "Access", "Permission", "Findings", "Proof"].forEach((h, i) => head.append(el("th", h, i === 4 ? "num" : null)));
   t.append(head, ...r.assets.map(reachRow));
   $("reachTable").replaceChildren(...(r.assets.length ? [t] : []), ...(r.more ? [el("p", "and " + r.more + " more", "muted")] : []));
+  $("reachSweeps").textContent = r.sweeps || ""; $("reachSweeps").hidden = !r.sweeps;
   $("reachSteps").textContent = c.onward ? c.onward + (c.onward === 1 ? " step" : " steps") + " recorded and not taken (" + c.onward_out_of_scope + " outside the approved scope)" : "";
   $("reachSteps").hidden = !c.onward;
   $("reachVantage").textContent = r.vantage || ""; $("reachVantage").hidden = !r.vantage;

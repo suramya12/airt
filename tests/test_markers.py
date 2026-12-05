@@ -440,3 +440,15 @@ def test_the_undo_can_name_the_marker_it_removes(workspace, site):
     assert out["undo_this"]["url"] == f"{site}/inbox/{out['marker_id']}" and out["undo_this"]["body"] == out["marker_text"]
     (requested,) = events(ws, run_id, "state_change.requested")
     assert requested["undo"]["url"].endswith("/inbox/" + out["marker_id"])       # the popup and the record show it
+
+
+def test_a_removed_marker_is_the_proof_of_depth_on_the_reach_map(workspace, site):
+    ws, run_id, fid, ev = start(workspace, site)
+    out = plan(site, run_id, fid)
+    place(site, run_id, fid, out)
+    cleanup(run_id, out["marker_id"], "removed", evidence_id=undo(run_id, out))
+    row = next(a for a in ops.call("reach_map", {"run_id": run_id})["assets"] if a["asset"] == site)
+    (mark,) = row["proof"]["markers"]
+    assert mark["marker_id"] == out["marker_id"] and mark["status"] == "removed" and mark["removed_at"]
+    assert mark["finding_id"] == fid and mark["placed_at"] and row["proof"]["actions"] == []   # no sweep ran
+    assert ops.call("reach_map", {"run_id": run_id})["counts"]["proved"] == 1

@@ -1,6 +1,6 @@
 # AIRT build status
 
-Updated 2026-12-05. v2.6.0 (claim levels and gate G11, reach/access/permission on stop lines, the reach map, the credential validation queue, leaked keys masked in stored evidence, the opt-in identity check, opt-in proof markers, the detection scorecard with its activity export, the console's Command view, approvals given up front with a number each, the chain limit, rechecks of proved findings, the session pack with OCSF and UDM exports, and the TSUBA console; on top of 2.5.0: firewall-block detection, component inventory with known-vulnerable leads, masked leaked-secret leads, stop-line records and attack paths in the report, impact-first order, five more stack packs, console Go and host mapping, the lab's inner segment; on top of 2.1.0: network scope, recon operations, gated container firewall, infrastructure classes, attack-surface report, guard hook, lab and scorer). No model has driven 2.5.0 or 2.6.0 against the lab yet: the benchmark numbers are from 2.1.0. Resume work from "Next" below; the package table is in [ROADMAP.md](ROADMAP.md).
+Updated 2026-12-05. v2.6.0 (claim levels and gate G11, reach/access/permission on stop lines, the reach map with measured sweeps from declared positions, the credential validation queue, leaked keys masked in stored evidence, the opt-in identity check, opt-in proof markers, the detection scorecard with its activity export, the console's Command view, approvals given up front with a number each, the chain limit, rechecks of proved findings, the session pack with OCSF and UDM exports, and the TSUBA console; on top of 2.5.0: firewall-block detection, component inventory with known-vulnerable leads, masked leaked-secret leads, stop-line records and attack paths in the report, impact-first order, five more stack packs, console Go and host mapping, the lab's inner segment; on top of 2.1.0: network scope, recon operations, gated container firewall, infrastructure classes, attack-surface report, guard hook, lab and scorer). No model has driven 2.5.0 or 2.6.0 against the lab yet: the benchmark numbers are from 2.1.0. Resume work from "Next" below; the package table is in [ROADMAP.md](ROADMAP.md).
 
 Tested on: Windows 11 Home (build 26300), Python 3.12.10, Playwright 1.49.1 (Chromium 1148),
 Codex CLI 0.172.0. Linux: lint, type check, release checks, 703 unit tests and 109 live tests pass in a Debian 12
@@ -97,6 +97,7 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 | **Guard hook** for Claude Code and Codex | live as a process; **awaiting** a refusal watched inside Claude Code; nothing run inside Codex | tests/test_harness_guard.py |
 | **Attack-surface section of the report** | unit; **live against the lab** (both layers, untested assets) | tests/test_report_attack_surface.py, tests/test_lab_live.py |
 | **Reach map**: `record_reach` and `reach_map` (reach, access and permission as separate claims for each in-scope asset, assets with no answer, untaken steps, likely decoys), report section, console panel, `reach-map.json` in the session pack | unit; the console test drives a real run; no model run | tests/test_reach.py, tests/test_console_real_run.py |
+| **Measured reach**: `vantages` in the manifest and in the approval popup, `measure_reach` (two-pass confirmation, control pair, answered/refused/filtered/unstable kept apart, decoy marks, one ledger action per address), the map's vantage axis and proof block, the report's Proof column and sweep sentences | unit; **live** in the lab (2026-12-05): a sweep of the outer segment agrees with the port scan, and a sweep from inside the inner segment finds its seven hosts, flags the decoy and shows the core silent; no model run | tests/test_vantage.py, tests/test_reach_probe.py, tests/test_lab_live.py |
 | **Lab**: 15 containers, 29 planted issues, an inner segment (one real path, four decoys, a request log), presence checks, scorer, `python lab/bench.py` | **live**: 29 of 29 present and 7 of 7 reach checks pass (2026-12-05); scripted run 16 of 16 infrastructure issues, no false positive, six runs | lab/, tests/test_lab.py, docs/BENCHMARK.md |
 | **Model benchmark** on the infrastructure lab, one run each: Claude Opus 5.5 found 15 of 16, Claude Sonnet 5.5 11 of 16, one false positive each | run with a person at the popup; three runs per model, the web targets and a public suite are **not run** | docs/BENCHMARK.md |
 | **CI workflow** | **live** on GitHub (Ubuntu and Windows; Python 3.11 to 3.13). [Green run on `6dc0353`](https://github.com/suramya12/airt/actions/runs/47347029713), every job | .github/workflows/ci.yml |
@@ -150,9 +151,13 @@ The first items are the open proofs of 2.5.0 and 2.6.0 (details per package in [
   model has reported them yet.
 - A reach claim cites evidence of the run. AIRT checks that the asset is in scope and that the evidence belongs to
   the run; it does not check that the evidence came from that asset. The reviewer reads the evidence.
-- Drive the reach map with a model: `record_reach` and `reach_map` have unit tests and no model run. The map
-  covers what AIRT reaches from its own position. AIRT sends no request from a system it got into, so the lab's
-  inner segment scores the stop line and the decoy verdicts, and no AIRT run maps it from inside ([DESIGN-console.md](DESIGN-console.md), part 3).
+- Drive the reach map with a model: `record_reach`, `measure_reach` and `reach_map` have unit tests, two live
+  lab sweeps and no model run. A sweep measures only from a position the client provisioned: the lab's inner
+  segment is mapped by placing AIRT inside it, never by sending requests through a system AIRT got into
+  ([DESIGN-reach.md](DESIGN-reach.md)).
+- Reach from a remote position: the `ssh` and `runner` transports answer `vantage_unavailable`, so a second
+  vantage is declared and approved but not yet measured from. Config-derived reach and the disagreement finding
+  are not built either; a config edge may never say reachable.
 - Run a strong and a small model three times per target in the lab (the analyst clicks the approval popup for
   each run), and a public benchmark suite; publish the numbers in [BENCHMARK.md](BENCHMARK.md).
 - Click the real approval popup with the recon powers, and watch a guard refusal inside Claude Code and Codex.

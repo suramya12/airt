@@ -15,7 +15,7 @@ from .test_paths import finding, stop
 
 KEYS = {"run_id", "claim_id", "asset", "kind", "establishes", "evidence_ids", "account", "operation", "finding_id",
         "verdict", "reasons", "recorded_at"}
-MAP_KEYS = {"run_id", "vantage", "limits", "assets", "not_reached", "onward", "decoys", "counts", "note"}
+MAP_KEYS = {"run_id", "vantage", "vantages", "sweeps", "limits", "assets", "not_reached", "onward", "decoys", "counts", "note"}
 OPERATION = "list the files in the export folder of the second system"
 
 
@@ -229,23 +229,36 @@ def test_the_section_renders_rows_without_a_run():
     data = {"assets": [{"asset": "10.0.0.5", "kind": "address", "verdict": None, "reach": base,
                         "access": {**base, "account": "test <b>account</b>"},
                         "permission": {**base, "operations": [OPERATION, "read a report"]},
-                        "findings": {"total": 3, "discovered": 1, "verified": 1, "demonstrated": 1}},
+                        "findings": {"total": 3, "discovered": 1, "verified": 1, "demonstrated": 1},
+                        "proof": {"actions": ["A-000012", "A-000013", "A-000014", "A-000015"],
+                                  "markers": [{"marker_id": "MK-77", "status": "removed",
+                                               "removed_at": "2026-12-08T10:02:00Z"}]}},
                        {"asset": "10.0.0.6", "kind": "address", "verdict": "likely_decoy",
                         "reach": {"shown": False, "evidence_ids": []},
                         "access": {"shown": False, "account": None, "evidence_ids": []},
                         "permission": {"shown": False, "operations": [], "evidence_ids": []},
                         "findings": {"total": 0, "discovered": 0, "verified": 0, "demonstrated": 0}}],
-            "not_reached": ["10.0.0.6"], "onward": [], "decoys": [{"asset": "10.0.0.6"}], "counts": {"assets": 2}}
+            "not_reached": ["10.0.0.6"], "onward": [], "decoys": [{"asset": "10.0.0.6"}],
+            "sweeps": [{"vantage": "local", "probes_sent": 120, "baseline": "ok"},
+                       {"vantage": "local", "probes_sent": 9, "baseline": "none",
+                        "baseline_reason": "the origin is a loopback address"}],
+            "counts": {"assets": 2, "proved": 1}}
     assert report_reach.has_section(data) and report_reach.has_section({"onward": [{}]})
     first, second = report_reach.rows(data)
     assert first == ("10.0.0.5", "shown (2 evidence)", "shown (2 evidence), account test <b>account</b>",
-                     f"shown (2 evidence): {OPERATION}; read a report", "3 (1 discovered, 1 verified, 1 demonstrated)")
-    assert second == ("10.0.0.6\nverdict: likely decoy", "not shown", "not shown", "not shown", "none")
+                     f"shown (2 evidence): {OPERATION}; read a report", "3 (1 discovered, 1 verified, 1 demonstrated)",
+                     "probes A-000012, A-000013, A-000014 +1\nmarker MK-77 removed 2026-12-08T10:02:00Z")
+    assert second == ("10.0.0.6\nverdict: likely decoy", "not shown", "not shown", "not shown", "none", "none")
     assert report_reach.render_md(data)[0] == "## Reach map" and report_reach.HEAD == (
-        "Asset", "Reach", "Access", "Permission", "Findings")
+        "Asset", "Reach", "Access", "Permission", "Findings", "Proof")
     html = report_reach.render_html(data)
     assert "&lt;b&gt;account" in html and "<b>" not in html and "10.0.0.6<br>verdict: likely decoy" in html
-    assert report_reach.lines(data) == ["In scope and no answer shown: 10.0.0.6.", "Likely decoys: 10.0.0.6."]
+    said = report_reach.lines(data)
+    assert said[0] == "Measured sweeps: 2 from 1 position(s), 129 probe(s) sent."
+    assert said[1].startswith("1 of them ran without a control pair (the origin is a loopback address).")
+    assert "establishes nothing" in said[1] and said[2] == "In scope and no answer shown: 10.0.0.6."
+    assert said[3].startswith("Likely decoys: 10.0.0.6.") and "is reported as a finding" in said[3]
+    assert said[4].startswith("1 asset(s) carry proof") and "removed it" in said[4] and len(said) == 5
 
 
 def test_the_session_pack_holds_reach_map_json(run):

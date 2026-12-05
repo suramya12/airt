@@ -16,6 +16,22 @@ release keeps the same limits: scope from the manifest, a run-level approval for
   side, the in-scope assets that gave no answer, the steps AIRT recorded and left untaken, and the assets the
   model judged a likely decoy. The report, the console and the session pack (`reach-map.json`) show it. AIRT draws
   the map from its own position: it sends no request from a system it got into.
+- **Measured reach from a declared position.** The manifest's `vantages` name each network position the client
+  provisioned, with its own authorization reference, what it may reach and its probe budget; the run's approval
+  popup lists them. `measure_reach` sweeps addresses and ports inside the network scope from one of them and
+  records what answered. Every edge is probed twice a few seconds apart: two answers that agree make the edge,
+  two that disagree make it `unstable`. A sweep starts by probing a control pair, and a position that fails its
+  own control publishes nothing (`vantage_unreliable`); where the control cannot be measured the sweep says
+  `baseline: none` and the report says silence establishes nothing. Answered, refused, filtered and unstable stay
+  four different results, an open port is a surface and not a finding, and an address answering alike on many
+  ports is marked `likely_decoy` and kept out of the counts but in the asset inventory. Only a measured edge says
+  reachable: `reach_map` carries the position each edge came from, and the report's new Proof column gives the
+  client what they can check in their own logs, the correlation ids of the probes that reached each asset and any
+  proof marker with the time it was removed. Every address a sweep touches gets one line in the activity ledger
+  with its position, so a defence team can tell which position swept what. AIRT never creates a vantage.
+- **Sub-ranges are swept whole.** A range named inside a listed subnet (a /26 inside a /24) no longer loses its
+  first and last address: only the network and broadcast addresses of a subnet the manifest itself lists are left
+  out. This affected `scan_ports` and `measure_reach` alike.
 - **A validation queue for leaked credentials.** `export_secret_queue` writes the secrets AIRT noticed (masked
   form, fingerprint, place) as CSV or JSON for the client. You load their answers with `import_secret_queue` or
   `confirm_secret_status`. The model may mark a secret `suspected`; it cannot record what the client said.

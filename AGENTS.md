@@ -251,6 +251,17 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   likely_decoy` and your reasons, and do not report it as a finding. Read `reach_map` before `complete_run`: it
   lists the in-scope assets that gave no answer and the steps you left untaken. You map from AIRT's own position
   only; never send requests through a system you got into to see what lies behind it.
+- **Measured reach.** `measure_reach(run_id, targets, ports, vantage?)` sweeps addresses and ports inside the
+  network scope from one declared position and records what answered. It is active work: it needs the run
+  approval, and the manifest's `vantages` say which positions exist and how many probes each may send. Read the
+  result, do not summarize it away: `answered` (the connection completed), `refused` (a reset, so the host is up
+  and the port closed), `no_answer` (nothing came back) and `unstable` (the two passes disagreed) are four
+  different facts, and only an answered, confirmed pair means reachable. A sweep whose control pair fails is
+  `vantage_unreliable` and publishes nothing; one whose control cannot be measured runs with `baseline: none`,
+  and then silence establishes nothing about either the position or the network. An address that answers alike on
+  many ports is marked `likely_decoy`: say so and do not report it as a finding. An open port is not a finding
+  either; it is a surface to test. You never create a position to measure from: a vantage is one the client
+  provisioned and the analyst authorized.
 - **Infrastructure runs.** When the manifest asks for port scanning, map each host first (`scan_ports`,
   `identify_service`, `audit_tls`): until then every attack operation and every cell on that host answers
   `recon_incomplete` and names the missing step. When it does not ask for port scanning, nothing on a host counts

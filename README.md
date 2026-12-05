@@ -181,6 +181,13 @@ container whose firewall passes only the approved addresses and ports. Every hos
 dangling names. A host AIRT finds that nobody approved gets no traffic and is listed in the report as untested.
 The attack-surface section of the report shows totals and up to 200 rows per list. See [docs/RECON.md](docs/RECON.md).
 
+**How far in can someone get?** Name the positions the client provisioned in the manifest's `vantages`, and
+`measure_reach` sweeps the approved addresses and ports from each one and records what answered. Every edge is
+confirmed by a second pass, the position proves itself against a control pair first, and answered, refused,
+filtered and unstable stay four different results: only a measured edge says reachable. AIRT never makes itself a
+new position, so a system behind a finding stays an untaken step until the client provisions it.
+See [docs/DESIGN-reach.md](docs/DESIGN-reach.md).
+
 ```mermaid
 flowchart LR
     S[Scope<br/>hosts, ranges, ports] --> R[Recon<br/>DNS, ports, services, TLS, web]
@@ -202,6 +209,10 @@ positive. Model runs are not measured yet: [docs/BENCHMARK.md](docs/BENCHMARK.md
 - **Your checklist, filled in**: bring your own (CSV, JSON, XLSX) or use the bundled OWASP WSTG checklist.
 - **Retests that keep history**: a fix is retested in a new run, and the original evidence stays next to the
   retest outcome.
+- **A reach map with proof of depth**: each in-scope asset with what was measurably reached from each authorized
+  position, the assets that gave no answer, the steps left untaken, and for the deepest ones the proof the client
+  can check in their own logs: the correlation ids of the probes that got there, or a proof marker with the time
+  it was removed. AIRT reaches, marks and retreats; nothing is left behind.
 
 ## Documentation
 

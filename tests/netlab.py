@@ -2,6 +2,7 @@
 tick boxes, a resolver table and a stand-in for the gated container. Its answers are samples written by hand in each
 tool's own output format, not recordings; the lab tests (tests/test_lab_live.py) run the real tools."""
 import json
+import re
 from pathlib import Path
 
 from airt import netgate, ops, recon
@@ -47,6 +48,7 @@ RESOLVE = {
     "meta.corp.example.test": (["169.254.169.254"], []),
     "inside.corp.example.test": (["203.0.113.5"], []),
     "localhost": (["127.0.0.1"], []),
+    "ctl.corp.example.test": (["203.0.113.13"], []),      # an origin on the target network, for a control pair
 }
 
 
@@ -111,13 +113,21 @@ def nmap_answers(tool, args):
     raise AssertionError(f"unexpected tool {tool}")
 
 
-def start(workspace, monkeypatch, untick=(), extra="", authorize=True):
-    """A run on the demo manifest plus the network block, approved with every power ticked except `untick`."""
+def start(workspace, monkeypatch, untick=(), extra="", authorize=True, origin=None, replace=()):
+    """A run on the demo manifest plus the network block, approved with every power ticked except `untick`.
+    `origin` replaces the manifest's own origin (the demo app on loopback) and the run's target; `replace`
+    is (old, new) pairs applied to the manifest text, each of which must match."""
     ws = workspace()
-    ws.manifest.write_text(ws.manifest.read_text(encoding="utf-8") + NETWORK.format(port=ws.port) + extra,
-                           encoding="utf-8")
+    text = ws.manifest.read_text(encoding="utf-8") + NETWORK.format(port=ws.port) + extra
+    if origin:
+        text = re.sub(r"^origins: .*$", f'origins: ["{origin}"]', text, count=1, flags=re.M)
+    for old, new in replace:
+        assert text.count(old) == 1, f"manifest does not hold {old!r} once"
+        text = text.replace(old, new)
+    ws.manifest.write_text(text, encoding="utf-8")
     monkeypatch.setattr(netgate, "system_resolver", lambda host: RESOLVE.get(host, ([], [])))
-    run_id = ops.call("start_engagement", start_args(ws))["run_id"]
+    args = {**start_args(ws), **({"target_url": origin} if origin else {})}
+    run_id = ops.call("start_engagement", args)["run_id"]
     popup = Ticks(untick)
     if authorize:
         out = ops.authorize_active_with_provider(popup, run_id)

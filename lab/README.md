@@ -53,6 +53,11 @@ Networks `inner` `10.78.0.0/24` and `core` `10.79.0.0/24`. A hop is one pivot: h
 hop 2 is a request `records` sends through its mirror. The real path, its two stop lines and the four decoys are
 under `reach` in `ground-truth.yaml`.
 
+A measured sweep is checked from inside the segment: the engagement `lab-reach` puts AIRT on the `inner` network,
+and `tests/test_lab_live.py` sweeps it with `measure_reach` and compares every answer with `reach.sweep` in
+`ground-truth.yaml` (seven hosts, the twelve-port decoy flagged, the two core addresses silent). That is a
+position the lab provisions, never a route AIRT made for itself.
+
 Each of the seven services writes one line per request to the volume `airt-lab-reach-log`. `verify` reads it, and a
 run cannot. `score.py --reach` takes a copy of that log and counts only the lines inside the run's time window, so
 the requests `verify` makes do not count against a run.

@@ -9,7 +9,7 @@ import json
 import secrets
 from typing import Any
 
-from . import assets as asset_inv, findings, paths
+from . import assets as asset_inv, findings, paths, reach_probe
 from .common import OpError, data_root, now_iso
 from .netscope import IN_SCOPE, normalize_host, parse_address
 from .ops import op
@@ -22,6 +22,7 @@ VERDICTS = ("real", "likely_decoy", "undetermined")
 LEVELS = ("permission", "access", "reach")
 ACCOUNT_MAX, OPERATION_MIN, OPERATION_MAX = 60, 10, 200
 MAX_ROWS = 200
+MAX_SWEEPS = 20
 VANTAGE = ("Drawn from AIRT's own position: no request is sent from a system AIRT got into, and a step beyond a finding "
            "stays an untaken stop line.")
 NOTE = ("Each asset holds three separate claims: reach (it answered AIRT), access (it accepted a sign-in or a session) "
@@ -188,6 +189,7 @@ def _row(key: str, kind: str) -> dict:
             "reach": {"shown": False, "evidence_ids": [], "sources": [], "at": None},
             "access": {"shown": False, "account": None, "evidence_ids": [], "at": None},
             "permission": {"shown": False, "operations": [], "evidence_ids": [], "finding_ids": [], "at": None},
+            "by_vantage": {}, "proof": {"actions": [], "markers": []},
             "level": "none", "verdict": None, "verdict_reasons": [],
             "findings": {"total": 0, "discovered": 0, "verified": 0, "demonstrated": 0}}
 
@@ -293,6 +295,75 @@ def _claims(m: _Map, store: Store, run_id: str) -> None:
                              "evidence_ids": list(c.get("evidence_ids") or []), "at": c.get("recorded_at")}
 
 
+def _measured(m: _Map, store: Store, run_id: str) -> dict[str, int]:
+    """The vantage axis: what each position measured for each address. A measured answer shows reach, which is stronger
+    than recon's (both stay in `sources`). It sets neither access nor permission. A decoy keeps its edges and is marked,
+    and stays out of the counts."""
+    stored = reach_probe.edges(store, run_id)
+    evidence = {s["sweep_id"]: s.get("evidence_id") for s in reach_probe.sweeps(store, run_id)}
+    per: dict[str, dict[str, list[dict]]] = {}
+    for e in stored:
+        per.setdefault(str(e.get("address")), {}).setdefault(str(e.get("vantage")), []).append(e)
+    measured = unstable = 0
+    for address, seen in per.items():
+        row = m.add(address, "address")
+        if row is None:
+            continue
+        up_somewhere = shaky = False
+        for name, found in seen.items():
+            answered = sorted(e["port"] for e in found if e["result"] == "answered" and e.get("confirmed"))
+            wobbly = sum(1 for e in found if e["result"] == "unstable")
+            why = reach_probe.decoy_reason(len(answered), wobbly)
+            results = {e["result"] for e in found}
+            result = next((r for r in ("answered", "refused", "unstable", "no_answer") if r in results), "no_answer")
+            entry = {"result": result, "ports_open": answered, "source": "measured",
+                     "at": max(str(e.get("last_at") or "") for e in found) or None}
+            if why:
+                entry["decoy"] = why
+                if row["verdict"] in (None, "likely_decoy"):
+                    row["verdict"] = "likely_decoy"
+                    row["verdict_reasons"] = list(dict.fromkeys([*row["verdict_reasons"], why]))
+                    m.decoys.setdefault(row["asset"], {"asset": row["asset"], "reasons": [why], "evidence_ids": [],
+                                                       "at": entry["at"]})
+            elif answered:
+                ids = [evidence[e["sweep_id"]] for e in found if evidence.get(e["sweep_id"])]
+                _mark(row["reach"], ids, entry["at"], "measured")
+                up_somewhere = True
+            shaky = shaky or (wobbly > 0 and not why)
+            row["by_vantage"][name] = entry
+        measured += up_somewhere
+        unstable += shaky
+    return {"measured": measured, "unstable": unstable}
+
+
+def _proof(m: _Map, store: Store, run_id: str) -> int:
+    """What the client can find in their own records for each asset, so depth is theirs to check: the correlation
+    ids of the probes that reached it (airt/scorecard.py), and the proof markers written into it with the time each
+    was removed (airt/markers.py). A marker is proof of a write the asset already allowed: it is no foothold, and
+    nothing stays behind. Rows are annotated, never created: proof follows an asset the map already holds."""
+    from . import markers as marker_log, scorecard
+    for a in scorecard.actions(store, run_id):
+        if a["kind"] != reach_probe.PROBED:
+            continue
+        parsed = parse_asset(a.get("target"))
+        row = m.rows.get(parsed["asset"]) if parsed else None
+        if row is not None and a["action_id"] not in row["proof"]["actions"]:
+            row["proof"]["actions"] = [*row["proof"]["actions"], a["action_id"]][:MAX_EVIDENCE]
+    for mk in marker_log.report_data(store, run_id):
+        if not mk.get("placed_at"):
+            continue                                       # planned or declined: nothing was written anywhere
+        parsed = parse_asset(mk.get("url") or "")
+        row = m.rows.get(parsed["asset"]) if parsed else None
+        if row is None:
+            continue
+        clean = mk.get("cleanup") or {}
+        row["proof"]["markers"] = [*row["proof"]["markers"], {
+            "marker_id": mk["marker_id"], "status": mk["status"], "finding_id": mk.get("finding_id"),
+            "placed_at": mk.get("placed_at"),
+            "removed_at": clean.get("at") if clean.get("outcome") in marker_log.CLOSED else None}][:MAX_EVIDENCE]
+    return sum(1 for row in m.rows.values() if row["proof"]["actions"] or row["proof"]["markers"])
+
+
 def _onward(m: _Map, store: Store, run_id: str) -> list[dict]:
     hop_of: dict[str, int] = {}
     for chain in paths.paths(store, run_id):
@@ -324,6 +395,8 @@ def build(store: Store, run_id: str, scope) -> dict:
     _recon(m, store, run_id)
     _findings(m, store, run_id)
     _claims(m, store, run_id)
+    measured = _measured(m, store, run_id)
+    proved = _proof(m, store, run_id)
     order = [*LEVELS, "none"]
     rows = list(m.rows.values())
     for row in rows:
@@ -336,12 +409,13 @@ def build(store: Store, run_id: str, scope) -> dict:
     return {"run_id": run_id, "vantage": VANTAGE,
             "limits": {"hop_limit": scope.hop_limit, "origins": list(scope.origins), "hosts": desc["hosts"],
                        "addresses": desc["addresses"], "ports": desc["ports"], "budgets": dict(scope.budgets)},
+            "vantages": [v.describe() for v in scope.vantages], "sweeps": reach_probe.sweeps(store, run_id)[:MAX_SWEEPS],
             "assets": rows[:MAX_ROWS], "not_reached": not_reached, "onward": onward[:MAX_ROWS], "decoys": decoys,
             "counts": {"assets": len(rows), "reach": sum(r["reach"]["shown"] for r in rows),
                        "access": sum(r["access"]["shown"] for r in rows),
                        "permission": sum(r["permission"]["shown"] for r in rows), "not_reached": len(not_reached),
                        "onward": len(onward), "onward_out_of_scope": sum(1 for o in onward if not o["in_scope"]),
-                       "decoys": len(decoys)},
+                       "decoys": len(decoys), "proved": proved, **measured},
             "note": NOTE}
 
 
@@ -356,7 +430,9 @@ def report_data(store: Store, run_id: str, scope) -> dict[str, Any]:
     "implies access and access never implies permission; access and permission come only from record_reach claims and "
     "stop lines (record_stop_line establishes). Also lists the in-scope assets that did not answer, the steps recorded "
     "and not taken (onward, performed false, with the hop and whether it passes the manifest's hop_limit), the "
-    "likely decoys and the scope limits. Drawn from AIRT's own position. Reads only; sends nothing.", exposure="passive")
+    "likely decoys and the scope limits. Each asset also carries what each position measured (by_vantage) and "
+    "its proof: the correlation ids of the probes that reached it and any proof marker with the time it was "
+    "removed. Drawn from AIRT's own position. Reads only; sends nothing.", exposure="passive")
 def reach_map(run_id):
     store = Store(data_root())
     try:

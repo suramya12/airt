@@ -94,6 +94,18 @@ def popup_proposal(a: dict, scope=None, standing_used: dict | None = None) -> di
     return out
 
 
+def vantage_text(scope) -> str:
+    """The positions this run measures reach from, for the popup. Empty when AIRT measures from this computer only
+    (the default), because the network scope above already says what it may touch."""
+    from . import vantage as vantages
+    listed = list(getattr(scope, "vantages", ()) or ())
+    agents = [v for v in listed if not v.is_local]
+    if not agents:
+        return ""
+    block = vantages.popup_block(listed)
+    return ". MEASURES REACH FROM: " + "; ".join(block["lines"]) + ". " + block["note"]
+
+
 def network_text(scope) -> str:
     """The network scope in plain numbers, for the popup. Empty for a manifest without a `network` block."""
     net = getattr(scope, "net", None)
@@ -279,7 +291,7 @@ def create_authorization(store: Store, run, scope, exposure_class: str = "active
         "origins": origins, "account": account, "environment": scope.environment,
         "action_text": (f"Run active security tests ({exposure_class} scans, API collection runs, "
                         f"payload checks) against {origins} as {account}" + _model_requests_text(scope)
-                        + _optin_text(scope) + network_text(scope) + _standing_text(scope)
+                        + _optin_text(scope) + network_text(scope) + vantage_text(scope) + _standing_text(scope)
                         + _budget_text(scope)),
         "reason": "Active testing sends crafted traffic to the target; it needs the analyst's go-ahead once per run.",
         "effect_if_declined": "All active rows become not assessed ('active testing declined'); passive results still delivered.",

@@ -179,6 +179,12 @@ Since 2.6.0:
 - **Reach map.** `record_reach` and `reach_map`: each in-scope asset with what the run showed about it (it
   answered, it let an account in, it allowed a named operation), the assets that gave no answer and the steps
   left untaken. AIRT draws it from its own position.
+- **Measured reach from a declared position.** `measure_reach` sweeps addresses and ports inside the network
+  scope from a vantage the manifest declares, confirms every edge with a second pass, checks the position against
+  a control pair first, and tells answered, refused, filtered and unstable apart. Only a measured edge says
+  reachable. The map, the report and the console carry the position each edge came from and the proof the client
+  can check in their own logs: the correlation id of the probes that reached each asset, and any proof marker
+  with the time it was removed.
 - **Credential queue.** `export_secret_queue` and `import_secret_queue`: the client marks each leaked secret as
   real or not. AIRT masks leaked keys in stored evidence as well as in results.
 - **Identity check (opt-in).** `request_secret_check` and `check_secret`: one approved request asks the issuing
