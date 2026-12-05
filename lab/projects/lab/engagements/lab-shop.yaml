@@ -15,4 +15,13 @@ journeys_allowed: [sign_in]
 policies: {session_cookie: shop_sid, login_page: /login, own_page: /orders}
 tls: {verify: false}
 autonomy: full
-model_requests: {enabled: true, max_requests: 1500}
+# DELETE is listed so that the undo of a proof marker can be sent.
+model_requests: {enabled: true, max_requests: 1500, methods: [GET, HEAD, OPTIONS, POST, PUT, PATCH, DELETE]}
+# The one place a proof marker may be written: the in-memory notes sandbox, which touches no other data of the shop.
+# There is no secret_checks section on purpose: the made-up lab key must never be sent to a real provider.
+markers:
+  enabled: true
+  owner: "AIRT lab"
+  ttl_hours: 24
+  destinations:
+    - {name: sandbox-notes, url_prefix: "http://shop.lab.test:8000/sandbox/notes/", approved_by: "AIRT lab owner"}

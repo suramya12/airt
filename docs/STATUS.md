@@ -96,7 +96,7 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 | **Approval popup with powers** | stand-in provider; **awaiting** a person clicking the real popup with the new tick boxes | tests/test_recon_powers.py |
 | **Guard hook** for Claude Code and Codex | live as a process; **awaiting** a refusal watched inside Claude Code; nothing run inside Codex | tests/test_harness_guard.py |
 | **Attack-surface section of the report** | unit; **live against the lab** (both layers, untested assets) | tests/test_report_attack_surface.py, tests/test_lab_live.py |
-| **Lab**: 15 containers, 27 planted issues, an inner segment (one real path, four decoys, a request log), presence checks, scorer, `python lab/bench.py` | **live**: 27 of 27 present; scripted run 16 of 16 infrastructure issues, no false positive, six runs | lab/, tests/test_lab.py, docs/BENCHMARK.md |
+| **Lab**: 15 containers, 29 planted issues, an inner segment (one real path, four decoys, a request log), presence checks, scorer, `python lab/bench.py` | **live**: 29 of 29 present and 7 of 7 reach checks pass (2026-12-05); scripted run 16 of 16 infrastructure issues, no false positive, six runs | lab/, tests/test_lab.py, docs/BENCHMARK.md |
 | **Model benchmark** on the infrastructure lab, one run each: Claude Opus 5.5 found 15 of 16, Claude Sonnet 5.5 11 of 16, one false positive each | run with a person at the popup; three runs per model, the web targets and a public suite are **not run** | docs/BENCHMARK.md |
 | **CI workflow** | **live** on GitHub (Ubuntu and Windows; Python 3.11 to 3.13). [Green run on `6dc0353`](https://github.com/suramya12/airt/actions/runs/47347029713), every job | .github/workflows/ci.yml |
 | **Lab workflow** | **live** on GitHub: nightly and on pushes that touch the lab or recon code. [Green run on `6dc0353`](https://github.com/suramya12/airt/actions/runs/47347029721) | .github/workflows/lab.yml |
@@ -138,7 +138,8 @@ The first items are the open proofs of 2.5.0 and 2.6.0 (details per package in [
 
 - Drive 2.5.0 with a model against the lab and against a web application behind a firewall, and fix what the runs
   show: firewall labelling, component leads, secret leads and stop-line records have unit tests and no model run.
-- Plant outdated components and a leaked key in the lab, and score them.
+- Score the lab's outdated library and leaked key with a model run: `lab/verify.py` shows both present, and no
+  model has reported them yet.
 - Build the reach mapping of the attack-path design ([DESIGN-console.md](DESIGN-console.md), part 3) against the
   lab's inner segment.
 - Run a strong and a small model three times per target in the lab (the analyst clicks the approval popup for

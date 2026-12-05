@@ -22,7 +22,7 @@ in `lab/results/` are committed: they are what the published numbers point at. T
 
 | Target | What it is | Address |
 |---|---|---|
-| `shop` | Web shop, Python and SQLite | `shop.lab.test:8000` |
+| `shop` | Web shop, Python and SQLite. Also: a jQuery 1.8.3 stub, a made-up cloud key in `/static/config.js`, and an in-memory notes sandbox (`/sandbox/notes`) that its manifest approves for proof markers | `shop.lab.test:8000` |
 | `notes` | Notes API, Node.js | `notes.lab.test:3000` |
 | `portal` | Staff portal, PHP on Apache | `portal.lab.test` |
 | `edge` | nginx 1.18.0 in front of the portal, old TLS, a staging site under a name no DNS record lists | `www.lab.test` |

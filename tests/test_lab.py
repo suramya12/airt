@@ -130,6 +130,25 @@ def test_every_planted_issue_has_a_presence_check_and_nothing_else_does():
     assert sorted(checked) == sorted(i["id"] for i in TRUTH["issues"]) and len(checked) == len(set(checked))
 
 
+def test_the_shop_s_outdated_library_and_leaked_key_are_planted_checked_and_hold_no_whole_key():
+    """The shop source joins its made-up key pair at start-up: no file of the repository holds a whole key (a push
+    of one can be refused). Both issues have a presence check and the manifest never allows a check of the key."""
+    from airt import leaks
+    source = (LAB / "apps" / "shop" / "app.py").read_text(encoding="utf-8")
+    assert {h["rule"] for h in leaks.scan(source, limit=10 ** 6, keep_placeholders=True)} == set()
+    issues = {i["id"]: i for i in TRUTH["issues"]}
+    assert issues["SHOP-OUTDATED-LIB"]["class"] == ["known_vulnerable_version"]
+    assert issues["SHOP-LEAKED-KEY"]["class"] == ["info_disclosure"]
+    checked = re.findall(r'(?m)^@check\("([A-Z-]+)"\)', (LAB / "verify.py").read_text(encoding="utf-8"))
+    assert {"SHOP-OUTDATED-LIB", "SHOP-LEAKED-KEY"} <= set(checked)
+    assert not any(i["id"].startswith("SHOP-SANDBOX") or "sandbox" in i["title"].lower() for i in TRUTH["issues"])
+    shop = load_manifest(ENGAGEMENTS / "lab-shop.yaml")
+    assert shop.secret_checks["enabled"] is False
+    assert "DELETE" in shop.model_requests["methods"]               # so the undo of a marker can be sent
+    assert shop.markers["enabled"] is True and shop.markers["destinations"][0]["url_prefix"].endswith("/sandbox/notes/")
+    assert shop.check_url("http://shop.lab.test:8000/sandbox/notes/1")[0]
+
+
 # ----------------------------------------------------------------------------- the scorer
 def finding(fid, title, cwe, status="validated", assets=(), url="", param="", **more):
     return {"finding_id": fid, "title": title, "cwe": cwe, "review_status": status, "assets": list(assets),

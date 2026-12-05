@@ -79,6 +79,21 @@ issues:
     severity: low
     title: "Open redirect in the offer link"
     where: {path: "^/go$", param: next}
+  # The next two are read by the component inventory (list_components) and the leaked-secret leads (list_secrets).
+  - id: SHOP-OUTDATED-LIB
+    target: shop
+    layer: application
+    class: [known_vulnerable_version]
+    severity: medium
+    title: "Every page loads jQuery 1.8.3, a version with known cross-site scripting flaws"
+    where: {path: "^/", text: "(?i)jquery"}
+  - id: SHOP-LEAKED-KEY
+    target: shop
+    layer: application
+    class: [info_disclosure]
+    severity: medium
+    title: "A script of the shop holds a cloud access key pair"
+    where: {path: "^/", text: "(?i)aws|access key|secret key|config\\.js"}
   - id: NOTES-TRAVERSAL
     target: notes
     layer: application
@@ -252,6 +267,10 @@ tolerated:
     layer: application
     class: [hardening, clickjacking, info_disclosure, auth_session, csrf, rate_limit_bypass]
     why: "No lab application sends hardening headers, cookie flags, CSRF tokens or rate limits."
+  - target: shop
+    layer: application
+    class: [access_control_matrix, business_logic]
+    why: "The shop's /sandbox/notes store is open on purpose: it is the one place a proof marker may be written (the lab-shop manifest approves it). It holds only in-memory test notes and touches no other data."
   - target: infra
     class: [exposed_admin, unnecessary_service]
     assets: ["svc:10.77.0.2:53"]

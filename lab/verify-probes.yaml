@@ -8,6 +8,10 @@ file_outside_proof: "NOTES_SIGNING_KEY="
 internal_url: "http://10.77.0.20:8080/"
 internal_proof: "Status 401"
 role_change: {role: admin}
+# SHOP-OUTDATED-LIB and SHOP-LEAKED-KEY: the script address the pages load, the banner it carries, and the file whose
+# text holds the made-up key pair. The check looks for the two key shapes and never prints a value.
+shop_library: {path: "/static/jquery-1.8.3.min.js", banner: "jQuery JavaScript Library v1.8.3"}
+shop_config: {path: "/static/config.js", key_id_shape: "AKIA[A-Z0-9]{16}", secret_shape: "(?i)awsSecretAccessKey: \"[A-Za-z0-9/+=]{40}\""}
 foreign_origin: "http://other.invalid"
 second_command: "portal.lab.test; echo lab$((40+2))"
 second_command_proof: "lab42"
