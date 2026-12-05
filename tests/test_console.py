@@ -3,6 +3,8 @@ Local server only; no target traffic."""
 import ast
 import json
 import re
+import threading
+import time
 from contextlib import closing
 from http.client import HTTPConnection
 from pathlib import Path
@@ -11,7 +13,7 @@ import pytest
 import yaml
 from playwright.sync_api import expect, sync_playwright
 
-from airt import assets, bridge, findings, intake, ops, scope_amend, ui
+from airt import assets, bridge, findings, intake, ops, recon_stage, scope_amend, ui
 from airt.common import OpError, data_root
 from airt.store import Store
 
@@ -22,7 +24,8 @@ from .test_intake_ui import StubEngine, pilot_env, progress, wait_for  # noqa: F
 BASE = {"authorization_ref": "Case 314", "environment": "test"}
 NEW_ROUTES = (("GET", "/findings?run_id=RUN-x"), ("GET", "/events?run_id=RUN-x"),
               ("POST", "/run/pause"), ("POST", "/run/resume"), ("POST", "/run/stop"), ("POST", "/report/ticket"),
-              ("GET", "/inventory?run_id=RUN-x"), ("POST", "/scope/request"), ("POST", "/recon/discover"))
+              ("GET", "/inventory?run_id=RUN-x"), ("POST", "/scope/request"), ("POST", "/recon/discover"),
+              ("POST", "/recon/map"), ("GET", "/recon/progress?run_id=RUN-x"))
 
 
 def call(server, path, body=None, **kw):
@@ -507,7 +510,7 @@ def test_inventory_route_returns_only_the_reduced_view(workspace, monkeypatch):
         assert call(server, "/inventory")[0] == 400 and call(server, "/inventory?run_id=RUN-nope")[0] == 400
         status, out = call(server, "/inventory?run_id=" + run_id)
         assert status == 200
-        assert set(out) == {"run_id", "counts", "hosts_total", "recon_complete", "hosts", "can_discover", "domains"}
+        assert set(out) == {"run_id", "counts", "hosts_total", "recon_complete", "hosts", "can_discover", "can_map", "domains"}
         assert out["counts"] == {"in_scope": 1, "discovered_unapproved": 2, "out_of_scope": 1} and out["hosts_total"] == 4
         for host in out["hosts"]:
             assert set(host) == {"host", "state", "reason", "source", "evidence", "addresses", "third_party"}
@@ -594,10 +597,16 @@ def test_ui_source_never_passes_an_approving_operation_to_the_bridge():
     assert not any(word in route for route in routes for word in forbidden)
     assert not (invoked | set(ui.RUN_CONTROLS.values())) & forbidden
     assert {"inventory", "request_scope_amendment", "discover_hosts"} <= invoked
-    recon_ops = {"scan_ports", "identify_service", "audit_tls", "probe_web", "discover_content", "scan_templates",
-                 "check_default_credentials", "check_cloud_exposure", "guess_hosts", "resolve_dns", "discover_hosts"}
-    assert invoked & recon_ops == {"discover_hosts"}                  # the one recon operation the console reaches
-    assert "/recon/discover" in routes
+    allowed_recon = {"discover_hosts", "resolve_dns", "scan_ports", "identify_service", "audit_tls", "probe_web"}
+    never = {"discover_content", "scan_templates", "check_default_credentials", "check_cloud_exposure", "guess_hosts"}
+    stage = ast.parse(Path(recon_stage.__file__).read_text(encoding="utf-8"))
+    for tree_ in (tree, stage):      # across the console and the Map hosts stage, in code and in plain strings
+        words = {n.value for n in ast.walk(tree_) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
+        assert not words & never and not words & forbidden
+    stage_words = {n.value for n in ast.walk(stage) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
+    assert not invoked & never and (invoked | stage_words) & {"scan_ports", "identify_service", "audit_tls", "probe_web",
+                                                              "resolve_dns", "discover_hosts"} == allowed_recon
+    assert {"/recon/discover", "/recon/map", "/recon/progress"} <= routes
     source = Path(ui.__file__).read_text(encoding="utf-8")
     assert not re.search(r"""invoke\(\s*["'](amend_scope|authorize_active|decide\w*|review_finding)["']""", source)
     assert "innerHTML" not in Path(ui.__file__).with_name("index.html").read_text(encoding="utf-8")
@@ -837,6 +846,155 @@ def test_browser_attack_path_mode_shows_the_domain_and_the_approval_command(work
             find.click()                                  # the run is not approved, so the op's refusal reaches the page
             expect(page.locator("#notice")).to_have_class(re.compile("error"))
             expect(page.locator("#notice")).not_to_be_empty()
+        finally:
+            browser.close()
+
+
+
+# ---------------------------------------------------------------- Map hosts: the console's recon stage
+def with_map_stage(monkeypatch, fake):
+    monkeypatch.setattr(recon_stage, "map_hosts", fake)
+
+
+def wait_idle(server, run_id, seconds=5):
+    for _ in range(int(seconds * 50)):
+        view = call(server, "/recon/progress?run_id=" + run_id)[1]
+        if not view["running"]:
+            return view
+        time.sleep(0.02)
+    raise AssertionError("the map job did not finish")
+
+
+def test_map_routes_refuse_bad_input(workspace, monkeypatch):
+    ws = workspace()
+    with_map_stage(monkeypatch, lambda run_id, emit, cancelled: {"run_id": run_id, "hosts": 0, "steps_run": 0,
+                                                                  "refused": 0, "stopped": None})
+    with running(ui.LocalServer()) as server:
+        run_id = make_run(server, ws)["run_id"]
+        for body in ({}, {"run_id": "RUN-nope"}, {"run_id": 7}, {"run_id": run_id, "hosts": ["a.example.test"]},
+                     {"run_id": run_id, "domain": "lab.example.test"}):
+            status, out = call(server, "/recon/map", body)
+            assert status == 400 and out["code"] == "bad_input", body
+        assert call(server, "/recon/progress")[0] == 400 and call(server, "/recon/progress?run_id=nope")[0] == 400
+        assert call(server, "/recon/progress?run_id=" + run_id + "&after=x")[0] == 400
+        assert call(server, "/recon/progress?run_id=" + run_id)[1] == {"running": False, "events": [], "next": 0,
+                                                                      "counters": None, "summary": None}
+
+
+def test_map_job_runs_the_stage_and_reports_progress(workspace, monkeypatch):
+    ws = workspace()
+    seen = []
+
+    def fake(run_id, emit, cancelled):
+        seen.append(run_id)
+        emit({"host": "lab.example.test", "step": "resolve_dns", "ok": True, "code": None})
+        emit({"host": "lab.example.test", "step": "scan_ports", "ok": False, "code": "power_not_granted"})
+        return {"run_id": run_id, "hosts": 1, "steps_run": 2, "refused": 1, "stopped": None}
+
+    with_map_stage(monkeypatch, fake)
+    with running(ui.LocalServer()) as server:
+        run_id = make_run(server, ws)["run_id"]
+        assert call(server, "/recon/map", {"run_id": run_id}) == (200, {"running": True})
+        view = wait_idle(server, run_id)
+        assert seen == [run_id] and view["summary"] == {"run_id": run_id, "hosts": 1, "steps_run": 2, "refused": 1,
+                                                       "stopped": None}
+        assert view["events"][:2] == [{"host": "lab.example.test", "step": "resolve_dns", "ok": True, "code": None},
+                                      {"host": "lab.example.test", "step": "scan_ports", "ok": False,
+                                       "code": "power_not_granted"}]
+        assert call(server, "/recon/progress?run_id=" + run_id + "&after=" + str(view["next"]))[1]["events"] == []
+        assert call(server, "/recon/map", {"run_id": run_id})[0] == 200               # a finished job may be started again
+        wait_idle(server, run_id)
+
+
+def test_map_job_that_fails_says_so_without_a_traceback(workspace, monkeypatch):
+    ws = workspace()
+
+    def fake(run_id, emit, cancelled):
+        raise RuntimeError("boom")
+
+    with_map_stage(monkeypatch, fake)
+    with running(ui.LocalServer()) as server:
+        run_id = make_run(server, ws)["run_id"]
+        call(server, "/recon/map", {"run_id": run_id})
+        summary = wait_idle(server, run_id)["summary"]
+        assert summary["stopped"] == "error" and "boom" in summary["detail"] and "Traceback" not in summary["detail"]
+
+
+def test_map_refuses_a_second_start_and_a_live_pilot_and_stop_cancels(workspace, monkeypatch):
+    ws = workspace()
+    started, release = threading.Event(), threading.Event()
+
+    def fake(run_id, emit, cancelled):
+        started.set()
+        while not cancelled() and not release.is_set():
+            time.sleep(0.01)
+        return {"run_id": run_id, "hosts": 0, "steps_run": 0, "refused": 0, "stopped": "cancelled" if cancelled() else None}
+
+    with_map_stage(monkeypatch, fake)
+    with running(ui.LocalServer()) as server:
+        run_id = make_run(server, ws)["run_id"]
+        other = make_run(server, ws)["run_id"]
+        try:
+            assert call(server, "/recon/map", {"run_id": run_id})[0] == 200 and started.wait(5)
+            status, out = call(server, "/recon/map", {"run_id": run_id})
+            assert status == 400 and out["code"] == "busy"
+            assert call(server, "/recon/progress?run_id=" + run_id)[1]["running"] is True
+            status, out = call(server, "/run/stop", {"run_id": other})                # another run's stop changes nothing
+            assert status == 200 and call(server, "/recon/progress?run_id=" + run_id)[1]["running"] is True
+            status, out = call(server, "/run/stop", {"run_id": run_id})
+            assert status == 200
+            view = wait_idle(server, run_id)
+            assert view["summary"]["stopped"] == "cancelled"
+        finally:
+            release.set()
+        hold = threading.Event()
+        pilot_job = ui.PilotJob(other)
+        pilot_job.thread = threading.Thread(target=hold.wait, daemon=True)
+        pilot_job.thread.start()
+        server.pilots[other] = pilot_job
+        try:
+            status, out = call(server, "/recon/map", {"run_id": other})
+            assert status == 400 and out["code"] == "pilot_running"
+        finally:
+            hold.set()
+            pilot_job.thread.join()
+
+
+def test_inventory_says_whether_hosts_can_be_mapped(workspace):
+    ws = workspace()
+    with running(ui.LocalServer()) as server:
+        for effort in ("minimal", "medium", "maximum"):
+            assert call(server, "/inventory?run_id=" + attack_run(server, effort=effort)["run_id"])[1]["can_map"] is True
+        assert call(server, "/inventory?run_id=" + make_run(server, ws)["run_id"])[1]["can_map"] is False
+        run_id = attack_run(server)["run_id"]
+        data = manifest_yaml(run_id)
+        data["network"]["recon"] = {"passive_discovery": True}
+        manifest_state(run_id)[1].write_text(yaml.safe_dump(data), encoding="utf-8")
+        out = call(server, "/inventory?run_id=" + run_id)[1]
+        assert out["can_map"] is False and out["can_discover"] is True
+
+
+def test_browser_map_hosts_shows_the_final_line(workspace, monkeypatch):
+    workspace()
+
+    def fake(run_id, emit, cancelled):
+        emit({"host": "lab.example.test", "step": "resolve_dns", "ok": True, "code": None})
+        return {"run_id": run_id, "hosts": 2, "steps_run": 5, "refused": 1, "stopped": None}
+
+    with_map_stage(monkeypatch, fake)
+    with running(ui.LocalServer()) as server, sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page(viewport={"width": 900, "height": 900})
+            run_id = attack_run(server)["run_id"]
+            page.goto(f"http://{server.host}/#{server.token}")
+            page.get_by_role("button", name="Close", exact=True).click()
+            page.locator("#run").select_option(run_id)
+            map_button = page.get_by_role("button", name="Map hosts")
+            expect(map_button).to_be_visible()
+            map_button.click()
+            expect(page.locator("#discoverNote")).to_have_text("Mapped 2 hosts: 5 steps, 1 refused.")
+            expect(map_button).to_be_enabled()
         finally:
             browser.close()
 

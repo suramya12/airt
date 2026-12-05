@@ -97,7 +97,7 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 | **Guard hook** for Claude Code and Codex | live as a process; **awaiting** a refusal watched inside Claude Code; nothing run inside Codex | tests/test_harness_guard.py |
 | **Attack-surface section of the report** | unit; **live against the lab** (both layers, untested assets) | tests/test_report_attack_surface.py, tests/test_lab_live.py |
 | **Lab**: 8 containers, 27 planted issues, presence checks, scorer, `python lab/bench.py` | **live**: 27 of 27 present; scripted run 16 of 16 infrastructure issues, no false positive, six runs | lab/, tests/test_lab.py, docs/BENCHMARK.md |
-| **Model benchmark** (Claude Opus 5.5 and Haiku 5.5, three runs each) and a public suite | **awaiting**: the run path is built (`lab/bench.py --model-up`), no model run made yet | docs/BENCHMARK.md |
+| **Model benchmark** on the infrastructure lab, one run each: Claude Opus 5.5 found 15 of 16, Claude Sonnet 5.5 11 of 16, one false positive each | run with a person at the popup; three runs per model, the web targets and a public suite are **not run** | docs/BENCHMARK.md |
 | **CI workflow** | **live** on GitHub (Ubuntu and Windows; Python 3.11 to 3.13). [Green run on `6dc0353`](https://github.com/suramya12/airt/actions/runs/47347029713), every job | .github/workflows/ci.yml |
 | **Lab workflow** | **live** on GitHub: nightly and on pushes that touch the lab or recon code. [Green run on `6dc0353`](https://github.com/suramya12/airt/actions/runs/47347029721) | .github/workflows/lab.yml |
 | **Release workflow** | **awaiting**: never run on GitHub (no tag yet). It refuses a tag whose commit CI did not pass | .github/workflows/release.yml |

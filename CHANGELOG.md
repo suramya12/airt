@@ -5,6 +5,9 @@ release keeps the same limits: scope from the manifest, a run-level approval for
 
 ## Unreleased (after 2.1.0)
 
+- **Map hosts.** After the run is approved, the console's Map hosts button runs AIRT's own recon operations
+  (`resolve_dns`, `scan_ports`, `identify_service`, `audit_tls`, `probe_web`) over every in-scope host, only for the
+  powers the manifest asks for. Each operation still checks approval, power, scope and budget; Stop run cancels it.
 - **Attack path start mode.** New engagement can start from one domain and an effort level: AIRT writes a manifest
   that asks for recon powers (you still approve each in the popup), and the console's Find hosts button runs the
   passive certificate-log discovery. `create_manifest` takes `recon_domain` and `recon_preset` for the same block.
@@ -19,6 +22,10 @@ release keeps the same limits: scope from the manifest, a run-level approval for
   under one of them did not count toward its coverage cell, and the lab scorer counted it as a false positive.
 - **Model run time in the lab scorer.** A finished run now ends at its last status change. The analyst's review and
   report builds after it were counted as run time.
+- **Model benchmark published.** One run each on the infrastructure lab: Claude Opus 5.5 found 15 of 16 planted
+  issues and Claude Sonnet 5.5 found 11, with one false positive each (`docs/BENCHMARK.md`).
+- **A model run starts clean.** `lab/bench.py --model-up` refuses a folder that already held a model run and renames
+  what an earlier run left in the model's data folder.
 
 ## 2.1.0 (2026-12-04)
 
