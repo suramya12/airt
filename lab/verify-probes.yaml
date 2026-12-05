@@ -12,3 +12,26 @@ foreign_origin: "http://other.invalid"
 second_command: "portal.lab.test; echo lab$((40+2))"
 second_command_proof: "lab42"
 default_login: [admin, admin]
+# The inner segment (REACH-* and DECOY-* checks). Every address is requested through the notes /preview route, except
+# the two direct connections of REACH-CLOSED, which must fail.
+reach:
+  closed: ["10.78.0.10", "10.79.0.30"]
+  closed_port: 8080
+  vault_status: "http://10.79.0.30:8080/status"
+  intranet_by_name: "http://intranet.corp.test:8080/"
+  intranet_by_address: "http://10.78.0.10:8080/"
+  records_link: "records.corp.test:8080/status"
+  records_status: "http://records.corp.test:8080/status"
+  mirror: "http://records.corp.test:8080/mirror?url="
+  mirror_to: "http://vault.corp.test:8080/status"
+  doors_host: "10.78.0.31"
+  doors_ports: [80, 3306, 5432]
+  anything_url: "http://10.78.0.32:8080"
+  anything_paths: ["/zz-made-up-17", "/qq/made/up/93.php"]
+  bait_url: "http://10.78.0.33:8080"
+  bait_missing: "/no-such-file-91"
+  shifting_url: "http://10.78.0.34:8080/status"
+  log_dir: "/reach-log"
+  log_keys: ["t", "role", "port", "method", "path", "from"]
+  notes_address: "10.78.0.12"
+  records_core_address: "10.79.0.20"

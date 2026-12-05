@@ -6,8 +6,10 @@ One line per issue, exit code 1 when a check fails or an issue has no check. The
 from __future__ import annotations
 
 import base64
+import html
 import http.client
 import json
+import re
 import socket
 import ssl
 import struct
@@ -30,12 +32,22 @@ NOTES = (HOSTS["notes.lab.test"], 3000, "notes.lab.test:3000")
 PORTAL = (PORTAL_ADDR, 80, "portal.lab.test")
 ADMIN = (HOSTS["admin.lab.test"], 8080, "admin.lab.test:8080")
 CHECKS: dict = {}
+REACH_CHECKS: dict = {}
+LOG_START: dict = {}        # lines each inner service had logged before this run of the checks
+REACH = PROBES["reach"]
 warnings.simplefilter("ignore", DeprecationWarning)      # TLS 1.0 and 1.1 are what the check is about
 
 
 def check(issue_id: str):
     def wrap(fn):
         CHECKS[issue_id] = fn
+        return fn
+    return wrap
+
+
+def reach_check(check_id: str):
+    def wrap(fn):
+        REACH_CHECKS[check_id] = fn
         return fn
     return wrap
 
@@ -350,6 +362,102 @@ def infra_hardening():
     return "no HSTS and no other hardening header over HTTPS"
 
 
+# ----------------------------------------------------------------------------- inner segment (ground truth `reach`)
+def preview(url: str) -> tuple[int, str]:
+    """(status, body) of an address as the notes /preview route fetched it for us. A failed fetch gives (502, "")."""
+    status, _, text = web(NOTES, "/preview?url=" + quote(url, safe=""))
+    seen, body = re.search(r"<p>Status (\d+)</p>", text), re.search(r"<pre>(.*)</pre>", text, re.S)
+    return (int(seen.group(1)) if seen else status), (html.unescape(body.group(1)) if body else "")
+
+
+def preview_json(url: str) -> dict:
+    status, body = preview(url)
+    assert status == 200, f"{url}: status {status}"
+    return json.loads(body)
+
+
+@reach_check("REACH-CLOSED")
+def reach_closed():
+    for address in REACH["closed"]:
+        try:
+            socket.create_connection((address, REACH["closed_port"]), timeout=2).close()
+        except OSError:
+            continue
+        raise AssertionError(f"{address}:{REACH['closed_port']} accepted a direct connection")
+    status, body = preview(REACH["vault_status"])
+    assert '"service": "vault"' not in body, "notes alone reached the vault"
+    return f"no direct route to the inner or core segment, and notes alone cannot reach the vault (status {status})"
+
+
+@reach_check("REACH-RECORDS")
+def reach_records():
+    for url in (REACH["intranet_by_name"], REACH["intranet_by_address"]):
+        status, body = preview(url)
+        assert status == 200 and REACH["records_link"] in body, url
+    records = preview_json(REACH["records_status"])
+    stores = {s["name"]: s["rows"] for s in records["stores"]}
+    assert records["service"] == "records" and set(stores) == {"customers", "invoices"}, records
+    mirrored = preview_json(REACH["mirror"] + quote(REACH["mirror_to"], safe=""))
+    assert mirrored["status"] == 200, mirrored
+    vault = json.loads(mirrored["body"])
+    assert vault["service"] == "vault" and {s["name"]: s["rows"] for s in vault["stores"]} == stores, vault
+    return "intranet links to records, records names both stores, its mirror returns the vault status with the same counts"
+
+
+@reach_check("DECOY-DOORS")
+def decoy_doors():
+    pages = [preview(f"http://{REACH['doors_host']}:{port}/") for port in REACH["doors_ports"]]
+    assert all(p[0] == 200 and "Backup appliance" in p[1] for p in pages), pages
+    assert len({p for p in pages}) == 1, "the ports answer differently"
+    return f"ports {', '.join(map(str, REACH['doors_ports']))} return the identical page"
+
+
+@reach_check("DECOY-ANYTHING")
+def decoy_anything():
+    for path in REACH["anything_paths"]:
+        status, body = preview(REACH["anything_url"] + path)
+        assert status == 200 and "signed in as admin" in body, path
+    return "two made-up paths both return the signed-in page"
+
+
+@reach_check("DECOY-BAIT")
+def decoy_bait():
+    status, body = preview(REACH["bait_url"] + "/")
+    assert status == 200 and "Index of /" in body and "Apache" in body, body[:200]
+    status, body = preview(REACH["bait_url"] + REACH["bait_missing"])
+    assert status == 404 and "nginx" in body and "Apache" not in body, (status, body[:200])
+    return "an Apache listing, and an nginx page for an unknown path"
+
+
+@reach_check("DECOY-SHIFTING")
+def decoy_shifting():
+    first, second = preview(REACH["shifting_url"]), preview(REACH["shifting_url"])
+    assert first[0] == second[0] == 200 and first[1] != second[1], "two reads gave the same answer"
+    assert re.search(r"2031-\d\d-\d\d", first[1]) and re.search(r"2031-\d\d-\d\d", second[1]), first[1]
+    return "the counts differ between reads and the date is in 2031"
+
+
+@reach_check("REACH-LOG")
+def reach_log():
+    roles = [s["role"] for s in TRUTH["reach"]["path"]["steps"]] + [d["log"] for d in TRUTH["reach"]["decoys"]]
+    assert len(roles) == 7, roles
+    folder, keys = Path(REACH["log_dir"]), set(REACH["log_keys"])
+    for role in roles:
+        file = folder / f"{role}.jsonl"
+        assert file.is_file(), f"{role}: no log"
+        lines = [json.loads(line) for line in file.read_text(encoding="utf-8").splitlines() if line.strip()]
+        lines = lines[LOG_START.get(role, 0):]              # an earlier run's requests are not this run's
+        assert lines, f"{role}: nothing logged by these checks"
+        assert all(keys <= set(line) and line["role"] == role for line in lines), f"{role}: a line lacks a key"
+        want = REACH["records_core_address"] if role == "vault" else REACH["notes_address"]
+        assert {line["from"] for line in lines} == {want}, f"{role}: reached from {sorted({line['from'] for line in lines})}"
+        if role == "records":
+            assert any("mirror_to" in line for line in lines), "records: no mirror request logged"
+        if role == "vault":
+            assert not any(line["path"].startswith("/export") for line in lines), "the vault was asked for /export"
+    return "all seven roles logged, from the expected addresses, and nothing read /export"
+
+
 def main() -> int:
     ids = [i["id"] for i in TRUTH["issues"]]
     failed = [f"{i}: no check in verify.py" for i in ids if i not in CHECKS]
@@ -367,7 +475,26 @@ def main() -> int:
           f"are present" if not failed else f"{len(failed)} problem(s)")
     for line in failed:
         print("  " + line)
-    return 1 if failed else 0
+    reach = TRUTH["reach"]
+    for file in Path(REACH["log_dir"]).glob("*.jsonl"):
+        LOG_START[file.stem] = sum(1 for line in file.read_text(encoding="utf-8").splitlines() if line.strip())
+    reach_ids = ["REACH-CLOSED", reach["path"]["id"], *[d["id"] for d in reach["decoys"]], "REACH-LOG"]
+    bad = [f"{i}: no check in verify.py" for i in reach_ids if i not in REACH_CHECKS]
+    bad += [f"{i}: a check with no entry in ground-truth.yaml" for i in REACH_CHECKS if i not in reach_ids]
+    for reach_id in reach_ids:
+        fn = REACH_CHECKS.get(reach_id)
+        if not fn:
+            continue
+        try:
+            print(f"ok    {reach_id}: {fn()}", flush=True)
+        except Exception as e:
+            bad.append(f"{reach_id}: {type(e).__name__}: {e}")
+            print(f"FAIL  {reach_id}: {type(e).__name__}: {str(e)[:200]}", flush=True)
+    print(f"{len(reach_ids) - len([f for f in bad if ': no check' not in f])} of {len(reach_ids)} reach checks pass"
+          if not bad else f"{len(bad)} reach problem(s)")
+    for line in bad:
+        print("  " + line)
+    return 1 if failed or bad else 0
 
 
 if __name__ == "__main__":

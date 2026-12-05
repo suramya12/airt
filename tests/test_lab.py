@@ -77,7 +77,7 @@ def test_the_lab_network_is_closed_and_publishes_nothing():
     assert net["internal"] is True and net["ipam"]["config"][0]["subnet"] == TRUTH["lab"]["network"]
     for name, svc in COMPOSE["services"].items():
         assert "ports" not in svc and svc.get("network_mode") is None, name
-        assert list(svc["networks"]) == ["lab"], name                      # no second network
+        assert "lab" in svc["networks"] or set(svc["networks"]) <= {"inner", "core"}, name      # no network outside the lab
         assert svc.get("privileged") is not True, name
     targets = {n: s for n, s in COMPOSE["services"].items() if "profiles" not in s}
     assert all(s["cap_drop"] == ["ALL"] and "no-new-privileges:true" in s["security_opt"] for s in targets.values())
@@ -86,7 +86,7 @@ def test_the_lab_network_is_closed_and_publishes_nothing():
 
 
 def test_addresses_agree_between_ground_truth_compose_and_the_manifest():
-    compose = {n: s["networks"]["lab"]["ipv4_address"] for n, s in COMPOSE["services"].items()}
+    compose = {n: s["networks"]["lab"]["ipv4_address"] for n, s in COMPOSE["services"].items() if "lab" in s["networks"]}
     hosts = TRUTH["lab"]["hosts"]
     for name, service in (("www", "edge"), ("portal", "portal"), ("shop", "shop"), ("notes", "notes"),
                           ("admin", "admin"), ("cache", "cache"), ("files", "files"), ("ns1", "dns")):

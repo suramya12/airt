@@ -1,0 +1,1 @@
+The intranet start page moved to http://intranet.corp.test:8080/ . Update your bookmarks.

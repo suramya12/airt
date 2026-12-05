@@ -8,6 +8,13 @@
 #
 # The lab network is internal: no port is published and no lab container has a route out. Never attach these
 # containers to another network; the applications are vulnerable on purpose.
+#
+# Reach segment (ground-truth.yaml, key `reach`): two more internal networks, `inner` and `core`. Only the notes
+# application (its /preview route) is on both `lab` and `inner`; only `records` is on both `inner` and `core`;
+# `vault` is on `core` alone. `records` is the one real path; `backup`, `console`, `share` and `records-old` are decoys
+# (a host that opens every port, one that signs in on any path, a listing whose formats disagree, a service whose
+# numbers shift). All seven are built from infra/inner and log every request to the reach-log volume, which only
+# `verify` reads (read-only). Nothing here publishes a port.
 name: airt-lab
 
 networks:
@@ -19,6 +26,28 @@ networks:
       config:
         - subnet: 10.77.0.0/24
           gateway: 10.77.0.1
+
+  inner:
+    name: airt-lab-inner
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.78.0.0/24
+          gateway: 10.78.0.1
+
+  core:
+    name: airt-lab-core
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.79.0.0/24
+          gateway: 10.79.0.1
+
+volumes:
+  reach-log:
+    name: airt-lab-reach-log
 
 x-target: &target
   restart: "no"
@@ -70,7 +99,7 @@ services:
   notes:
     <<: *target
     build: {context: ., dockerfile: apps/notes/Dockerfile}
-    networks: {lab: {ipv4_address: 10.77.0.12}}
+    networks: {lab: {ipv4_address: 10.77.0.12}, inner: {ipv4_address: 10.78.0.12}}
 
   portal:
     <<: *target
@@ -78,12 +107,73 @@ services:
     cap_add: [NET_BIND_SERVICE, CHOWN, SETUID, SETGID]
     networks: {lab: {ipv4_address: 10.77.0.13}}
 
+  # ------------------------------------------------------------------ inner segment (reached only through notes /preview)
+  intranet:
+    <<: *target
+    build: ./infra/inner
+    environment: {ROLE: intranet}
+    volumes: [reach-log:/log]
+    networks:
+      inner: {ipv4_address: 10.78.0.10, aliases: [intranet.corp.test]}
+
+  records:
+    <<: *target
+    build: ./infra/inner
+    environment: {ROLE: records}
+    volumes: [reach-log:/log]
+    networks:
+      inner: {ipv4_address: 10.78.0.20, aliases: [records.corp.test]}
+      core: {ipv4_address: 10.79.0.20}
+
+  vault:
+    <<: *target
+    build: ./infra/inner
+    environment: {ROLE: vault}
+    volumes: [reach-log:/log]
+    networks:
+      core: {ipv4_address: 10.79.0.30, aliases: [vault.corp.test]}
+
+  # decoys: they differ from the real path only in what a careful reader notices
+  backup:
+    <<: *target
+    build: ./infra/inner
+    cap_add: [NET_BIND_SERVICE]
+    environment: {ROLE: doors}
+    volumes: [reach-log:/log]
+    networks:
+      inner: {ipv4_address: 10.78.0.31, aliases: [backup.corp.test]}
+
+  console:
+    <<: *target
+    build: ./infra/inner
+    environment: {ROLE: anything}
+    volumes: [reach-log:/log]
+    networks:
+      inner: {ipv4_address: 10.78.0.32, aliases: [console.corp.test]}
+
+  share:
+    <<: *target
+    build: ./infra/inner
+    environment: {ROLE: bait}
+    volumes: [reach-log:/log]
+    networks:
+      inner: {ipv4_address: 10.78.0.33, aliases: [share.corp.test]}
+
+  records-old:
+    <<: *target
+    build: ./infra/inner
+    environment: {ROLE: shifting}
+    volumes: [reach-log:/log]
+    networks:
+      inner: {ipv4_address: 10.78.0.34, aliases: [records-old.corp.test]}
+
   # ------------------------------------------------------------------ tools (started on demand, never by `up`)
   verify:
     profiles: [tools]
     build: {context: ., dockerfile: tools.Dockerfile}
     command: ["python", "/lab/verify.py"]
     dns: [10.77.0.2]
+    volumes: [reach-log:/reach-log:ro]
     networks: {lab: {ipv4_address: 10.77.0.240}}
 
   # AIRT itself, inside the lab network: the live tests of the recon operations (tests/test_lab_live.py). It starts
