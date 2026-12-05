@@ -63,8 +63,10 @@ Built so far:
   those five operations, skips finished steps, and Stop run cancels it. A live lab test runs it for real
   (`tests/test_lab_map_hosts.py`).
 
-Not built: Go as one button. Today the analyst requests scope for the ticked hosts, approves the amendment, presses
-Map hosts, and starts the assessment from the chat or the pilot.
+- Go in the console: one press files the scope request for the ticked hosts, waits until the analyst has approved
+  it in the popup, maps the hosts and starts the pilot. The page only waits for the approval. It shows the
+  `amend_scope` command for the analyst's own terminal, files one request per set of hosts, and gives up after 15
+  minutes.
 
 Decided (2026-12-05):
 
@@ -145,6 +147,7 @@ The score for a run:
   4. the confidence tier with its reasons: observed, inferred, assumed,
   5. why AIRT stopped.
 - Planted markers, when used, are named in the popup, tracked in the exit ledger and removed.
+
 
 ## Part 4: detection scorecard
 

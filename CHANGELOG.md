@@ -5,6 +5,10 @@ release keeps the same limits: scope from the manifest, a run-level approval for
 
 ## Unreleased (after 2.1.0)
 
+- **Go in the console.** In a run that can map hosts, Go files the scope request for the hosts you ticked, waits
+  for your approval in the popup, maps the hosts and starts the pilot. You still run the `amend_scope` command
+  yourself; the console approves nothing.
+
 - **Lab: inner segment.** The lab gains two closed networks behind the notes application: one real path
   (intranet page, records service, vault) and four decoys. Each inner service logs every request, and
   `lab/score.py --reach` scores a reach record against that log: path found, decoys flagged, decoys reported, stop

@@ -154,6 +154,12 @@ on. The page shows the host and step as it goes, then how many steps ran and how
 it before its next operation. Content discovery, template scans, default sign-ins and cloud checks are not part of
 it.
 
+**Go.** Go (next to Map hosts) runs the rest of the flow in one press. It files the scope request for the hosts you
+ticked and shows the `amend_scope` command. You run that command in your terminal and approve the popup; the page
+waits for up to 15 minutes and approves nothing itself. Then it maps the hosts and starts the pilot. A second press
+for the same hosts files no second request. With no host ticked, Go maps and starts the pilot. The pilot needs
+pilot mode and a model in the settings; without them Go stops after the map and says why.
+
 `.\airt.ps1 chat` gives the same built-in chat in the terminal once a provider is saved.
 
 **Claude Code (subscription).** Open the repo folder itself in Claude Code (not a parent
