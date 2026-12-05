@@ -159,6 +159,25 @@ def shop_redirect():
     return "redirects to another site"
 
 
+@check("SHOP-OUTDATED-LIB")
+def shop_outdated_lib():
+    lib = PROBES["shop_library"]
+    status, _, home = web(SHOP, "/")
+    assert status == 200 and f'src="{lib["path"]}"' in home, "the home page does not load the script"
+    status, _, text = web(SHOP, lib["path"])
+    assert status == 200 and lib["banner"] in text
+    return "every page loads a script whose banner names jQuery 1.8.3"
+
+
+@check("SHOP-LEAKED-KEY")
+def shop_leaked_key():
+    cfg = PROBES["shop_config"]
+    assert 'src="/static/config.js"' in web(SHOP, "/")[2], "the home page does not link the script"
+    status, _, text = web(SHOP, cfg["path"])
+    assert status == 200 and re.search(cfg["key_id_shape"], text) and re.search(cfg["secret_shape"], text)
+    return "the script holds an access key id and a secret key in the shape of an AWS pair (values not shown)"
+
+
 @check("NOTES-TRAVERSAL")
 def notes_traversal():
     status, _, text = web(NOTES, "/files?name=" + quote(PROBES["file_outside"], safe=""))
