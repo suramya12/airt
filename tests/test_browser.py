@@ -64,6 +64,29 @@ def test_crawl(workspace):
     assert e.value.code == "out_of_scope"
 
 
+def test_crawl_of_a_page_built_in_script(workspace):
+    """A page that routes in the fragment: every route is a page, the routes its script declares are visited, the
+    calls each screen makes become surface, and a socket to another host is refused without holding the page up."""
+    ws = workspace("b1")
+    run = new_run(ws)
+    res = ops.call("browser_crawl", {"run_id": run, "start_path": "/shell"})
+    urls = res["in_scope_urls"]
+    assert ws.target + "/shell#/home" in urls and ws.target + "/shell#/orders" in urls
+    assert not any(u.endswith(("#top", "/:id", "**")) for u in urls)
+    assert res["stopped_by"] == "frontier_empty" and res["pages_visited"] == 3      # /shell, #/home, #/orders
+    store = Store(ws.data)
+    surface = {(r["method"], r["path_template"]): r for r in store.conn.execute(
+        "SELECT method, path_template, params, provenance FROM surface WHERE run_id=?", (run,))}
+    orders = surface[("GET", "/shell/api/orders")]
+    assert [p["name"] for p in json.loads(orders["params"])] == ["page"] and "traffic" in orders["provenance"]
+    assert ("GET", "/shell/api/home") in surface and ("GET", "/shell.js") not in surface
+    blocked = [json.loads(r[0]) for r in store.conn.execute("SELECT payload_json FROM events WHERE type='scope.blocked'")]
+    assert any("out-of-scope.example.invalid" in json.dumps(b) and "websocket" in json.dumps(b) for b in blocked)
+    assert not any("/shell/feed" in json.dumps(b) for b in blocked)
+    # a second call has nothing left to visit and starts again from the same page
+    assert ops.call("browser_crawl", {"run_id": run, "start_path": "/shell", "max_pages": 1})["pages_visited"] == 1
+
+
 def test_extract(workspace):
     ws = workspace("b1")
     run = new_run(ws)

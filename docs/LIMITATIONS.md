@@ -18,6 +18,10 @@ What AIRT does not do, and what is not verified yet. [Back to the README](../REA
 
 ## Known limitations
 
+- On an app that builds its pages in script, AIRT learns an endpoint when a page calls it. A call the app makes
+  only after a form is submitted or a button is clicked joins the surface once the model drives that step
+  (`browser_interact`): the crawl loads pages and submits nothing. AIRT reads script-declared routes only for apps
+  that route in the fragment; on an app with ordinary paths the crawl follows links and nothing else.
 - Shared public test sites carry other testers' stored payloads. AIRT's browser aborts out-of-scope scripts, images
   and XHR, but treat everything such a site shows as untrusted, and expect findings that are not yours.
 - The state-changing approval (`request_state_change`) covers requests the model declares state-changing. AIRT

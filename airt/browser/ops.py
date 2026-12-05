@@ -27,9 +27,21 @@ def _via(session) -> dict:
     return {"via_burp": session.via_burp, **({"burp_tls_note": session.tls_note} if session.tls_note else {})}
 
 
-def _register_cookies(mc) -> None:
+def _after_page(mc) -> None:
+    """What every page operation does once its page has loaded: session cookie values are registered so scrub()
+    covers them, and the API calls the page made join the coverage surface (best effort)."""
     try:
-        mc.cookies()          # registers session cookie values so scrub() covers them
+        mc.cookies()
+    except Exception:
+        pass
+    session, calls = mc.session, list(mc.api_calls)
+    mc.api_calls.clear()
+    if not session.run_id:
+        return
+    try:
+        for call in calls:
+            coverage.register_surface(session.store, session.scope, session.run_id, call["method"], call["url"],
+                                      call["params"], "attack_surface", provenance="traffic")
     except Exception:
         pass
 
@@ -58,7 +70,7 @@ def browser_navigate(run_id, path="/", url=None):
         url = explore.resolve_target(scope, path, url)
         mc, page = explore.fresh_page(session)
         resp = explore.go(page, url)
-        _register_cookies(mc)
+        _after_page(mc)
         out = {"final_url": explore.clean(safe_url(page.url), 500),
                "status": resp.status if resp else None, "title": _title(page), **_via(session)}
         store.emit(run_id, "browser.navigate", {"url": safe_url(url), **out})
@@ -69,7 +81,8 @@ def browser_navigate(run_id, path="/", url=None):
     "Breadth-first crawl of in-scope same-origin links (default 20 pages per call, cap 50). Resumable: every "
     "call continues from the run's frontier (path plus query; at most 25 variants per path and parameter "
     "set), so call it until frontier_remaining is 0. Every page, form and query parameter feeds the "
-    "coverage surface. Returns visited, queued_remaining, stopped_by (max_pages, frontier_empty, "
+    "coverage surface, and so does every API call a page makes while it loads. On an app that routes in the "
+    "fragment (#/page) each route is a page, and the routes its scripts declare are visited too. Returns visited, queued_remaining, stopped_by (max_pages, frontier_empty, "
     "variant_cap, budget, window), skip counts, URLs, forms and an evidence_id.")
 def browser_crawl(run_id, start_path="/", max_pages=explore.DEFAULT_PAGES, url=None):
     try:
@@ -80,8 +93,8 @@ def browser_crawl(run_id, start_path="/", max_pages=explore.DEFAULT_PAGES, url=N
     with explore.open_session(run_id, "try") as (store, scope, session, _):
         start = explore.resolve_target(scope, start_path, url)
         mc, page = explore.fresh_page(session)
-        res = explore.crawl(page, scope, store, run_id, start, n)
-        _register_cookies(mc)
+        res = explore.crawl(page, scope, store, run_id, start, n, routes=lambda: sorted(mc.script_routes))
+        _after_page(mc)
         touched = res.pop("_touched", [])
         res = redact.scrub({**res, **_via(session)})
         res["evidence_id"] = _store_recon(store, scope, run_id, "browser_crawl", dict(res), touched)
@@ -105,7 +118,7 @@ def browser_extract(run_id, path="/", what="text", url=None):
         url = explore.resolve_target(scope, path, url)
         mc, page = explore.fresh_page(session)
         explore.go(page, url)
-        _register_cookies(mc)
+        _after_page(mc)
         out = {"url": explore.clean(safe_url(page.url), 500), "what": what, "title": _title(page), **_via(session)}
         if what == "text":
             text = redact.scrub(page.inner_text("body"))
@@ -180,7 +193,7 @@ def browser_screenshot(run_id, path="/", full_page=False, url=None, session=None
 
         page.on("dialog", on_dialog)
         resp = explore.go(page, target)
-        _register_cookies(mc)
+        _after_page(mc)
         if str(full_page).lower() in ("1", "true", "yes", "on"):
             page.set_viewport_size({"width": 1280, "height": min(page.evaluate("document.body.scrollHeight") or 800, 6000)})
         if dialogs:
@@ -295,7 +308,7 @@ def browser_attack_surface(run_id, path="/", url=None):
         url = explore.resolve_target(scope, path, url)
         mc, page = explore.fresh_page(session)
         resp = explore.go(page, url)
-        _register_cookies(mc)
+        _after_page(mc)
         surface = page.evaluate(_SURFACE_JS)
         for key in ("scripts", "iframes", "endpoints"):
             surface[key] = [{"url": explore.clean(safe_url(u), 500),
@@ -339,7 +352,7 @@ def browser_interact(run_id, steps_json):
     with explore.open_session(run_id, True if needs_secret else "try") as (store, scope, session, secrets):
         mc, page = explore.fresh_page(session)
         results = explore.run_steps(page, scope, steps, secrets)
-        _register_cookies(mc)
+        _after_page(mc)
         try:
             final = explore.clean(safe_url(page.url), 500)
         except Exception:
