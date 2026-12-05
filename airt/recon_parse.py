@@ -267,8 +267,3 @@ def version_in(version: str, low: str, high: str) -> bool:
     width = max(len(v), len(lo), len(hi))
     pad = lambda t: t + (0,) * (width - len(t))          # noqa: E731
     return pad(lo) <= pad(v) <= pad(hi)
-
-
-def html_title(body: str) -> str:
-    m = re.search(r"(?is)<title[^>]*>(.*?)</title>", body or "")
-    return _clip(re.sub(r"\s+", " ", m.group(1))) if m else ""

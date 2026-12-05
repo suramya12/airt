@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlsplit
 import yaml
 
 from .. import bridge, chat_workers, credentials, pilot, recon_stage, redact, review_chat as chat, scorecard, secretcheck, standing
-from ..common import OpError, data_root, kit_root, load_config, projects_dir, time_display
+from ..common import OpError, approval_command, data_root, kit_root, load_config, projects_dir, time_display
 from ..providers import PRESETS, _backend, remove_key, save_settings, update_section
 from ..intake import BUDGET_PRESETS, RECON_PRESETS, add_up_front
 from ..netscope import HostRule, normalize_host
@@ -149,11 +149,6 @@ def _mode(cfg=None):
     """chat.mode: pilot (default) or agent. Anything else reads as pilot."""
     mode = ((cfg if cfg is not None else load_config().get("chat") or {}).get("mode") or "pilot")
     return mode if mode in MODES else "pilot"
-
-
-def _approval_command(run_id):
-    launcher = ".\\airt.cmd" if os.name == "nt" else "./airt.sh"
-    return f"{launcher} authorize_active --run-id {run_id}"
 
 
 def _intake_origins(origins):
@@ -338,7 +333,7 @@ def _intake(body):
     })
     if not ok:
         raise OpError(f"Scope {scope_id} was created. The run could not start. {run['error']}", run["code"])
-    return {**run, "approval_command": _approval_command(run["run_id"])}
+    return {**run, "approval_command": approval_command(run["run_id"])}
 
 
 def png(chat_id, evidence_id):
@@ -710,7 +705,7 @@ def _next_command(next_action, run_id):
     if isinstance(next_action, str) and next_action.strip():
         launcher = ".\\airt.cmd" if os.name == "nt" else "./airt.sh"
         return f"{launcher} {_clip(next_action)}"
-    return _approval_command(run_id)
+    return approval_command(run_id)
 
 
 def _decision_command(d):
@@ -998,7 +993,7 @@ class Handler(BaseHTTPRequestHandler):
             if not ok:
                 raise OpError(result["error"], result["code"])
             if action == "authz_status" and not result["authorized"]:
-                return {**result, "approval_command": _approval_command(run_id)}
+                return {**result, "approval_command": approval_command(run_id)}
             return result
         raise OpError("Unknown route.", "not_found")
 

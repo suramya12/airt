@@ -64,17 +64,33 @@ What AIRT does not do, and what is not verified yet. [Back to the README](../REA
   Protect the approval records and the data folder separately.
 - Windows 11 is the tested platform. On Linux the checks and both test suites pass in a Debian 12 container
   (Python 3.12); `setup.sh` and a full engagement have not been run there. Nothing has run on macOS.
-- Infrastructure testing is new in 2.1.0. Scans are TCP connect scans (no UDP, no SYN scans). The version check
+- Infrastructure scans are TCP connect scans (no UDP, no SYN scans). The version check
   matches a short list and runs no exploit. Default sign-ins are tried on HTTP Basic pages only. The cloud storage
   check has never run against a lab target.
-- The lab result is a scripted run, with no model: it shows what the operations can see, not what a model finds.
-  No model has been benchmarked, and no public benchmark suite has been run. See [BENCHMARK.md](BENCHMARK.md).
-- The CI workflow runs on GitHub (Ubuntu and Windows; Python 3.11, 3.12 and 3.13). The release workflow and
-  the nightly lab workflow have not run there yet, and nothing has run on macOS.
-- The guard hook has been tested as a process. A refusal has not been watched inside a running Claude Code
-  session, and nothing was run inside Codex.
+- Model results are thin: one run each of Claude Opus 5.5 and Claude Sonnet 5.5 on the lab's infrastructure
+  target. No model has been measured on a web application, no run was repeated, and no public benchmark suite
+  has been run. The scripted lab result shows what the operations can see, not what a model finds. See
+  [BENCHMARK.md](BENCHMARK.md).
+- CI, the nightly lab workflow and the release workflow run on GitHub (Ubuntu and Windows; Python 3.11, 3.12
+  and 3.13). Nothing has run on macOS.
+- The guard hook has been tested as a process, and it refused one tool call during a model run in Claude Code.
+  Nothing was run inside Codex.
+- Measured reach comes from one position: the machine AIRT runs on. The `ssh` and `runner` transports answer
+  `vantage_unavailable`. An IPv6 sweep needs a container network that carries IPv6. The decoy rule (an address
+  answering alike on twelve or more ports) can mark a busy real host; the mark keeps it in the inventory and out
+  of the counts, and you can read its ports to decide.
+- A `demonstrated` claim rests on an approved change that the target answered with a 2xx or 3xx status. AIRT
+  does not read the answer to judge whether the change took effect; the reviewer does.
+- The activity ledger counts a recon tool's run and the operation that started it as two actions. The noise
+  budget of a batch is charged address by address: a batch that stops half way has been charged for what it
+  sent, never for less.
+- The payload sweep (`sweep_param`) covers the classes with a deterministic detector. It does not cover SSRF,
+  XXE or stored XSS, which need a callback or a second request, and it never tries a firewall-evasion variant.
+  What it calls a candidate is still a lead until `validate_finding` accepts it. It reads a redirect only from
+  the `Location` header, a file read only by the signature of a few well-known system files, and a database
+  error only by its text. An application that shows none of these needs the class playbook and a model.
 
-## Open gaps from the 2.1.0 code review
+## Open gaps in AIRT's own checks
 
 A review of AIRT's own checks found seventeen gaps. Fourteen are closed, each with regression tests
 (`tests/test_hardening.py`, `tests/test_hardening_budget.py`, see the changelog). Three are open:

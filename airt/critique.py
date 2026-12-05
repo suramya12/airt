@@ -63,19 +63,6 @@ def _skills_read(store: Store, run_id: str) -> set[str]:
     return out
 
 
-def _controlled(store: Store, run_id: str) -> set[str]:
-    out = set()
-    for r in store.conn.execute("SELECT payload_json FROM events WHERE run_id=? AND type='finding.validated'",
-                                (run_id,)):
-        try:
-            p = json.loads(r["payload_json"])
-        except ValueError:
-            continue
-        if "control" in (p.get("checks") or {}):
-            out.add(str(p.get("finding_id")))
-    return out
-
-
 def _band(f):
     from . import review
     vec = f.get("cvss_vector") or ""
@@ -110,7 +97,7 @@ def evaluate_run(store: Store, run_id: str, statuses=LIVE) -> dict:
             and (f.get("review_status") or "proposed") in statuses]
     if not live:
         return {}
-    skills, controlled = _skills_read(store, run_id), _controlled(store, run_id)
+    skills, controlled = _skills_read(store, run_id), findings.controlled_ids(store, run_id)
     shown = findings.demonstrated_ids(store, run_id)
     try:
         from . import review_skills
@@ -196,7 +183,7 @@ def evaluate_run(store: Store, run_id: str, statuses=LIVE) -> dict:
         gates.append(_gate("G9", not miss, f"missing report fields or figures: {miss}" if miss else
                            "report fields present" if status in ("validated", "confirmed") else "report fields are due at validation"))
         # G11: severity follows what was shown (the permission, the asset, the exposure), never how loud the test was.
-        level = findings.claim_level(f, shown)
+        level = findings.claim_level(f, shown, controlled)
         unproved = SEV_RANK.get(sev, 0) >= 3 and level == "discovered" and not str(f.get("severity_note") or "").strip()
         gates.append(_gate("G11", not unproved,
                            f"{sev} on a claim that is only discovered: prove it with validate_finding, or lower the "
@@ -223,14 +210,6 @@ def hint_gate(store: Store, run_id: str) -> dict:
             "reason": "no open hints" if not h["total"] else
             f"{h['total']} hint(s) open: answer each with ack_hint (tested with evidence, or not_applicable with a reason)",
             "open_hints": [{"hint_id": x["hint_id"], "id": x["id"], "target": x["target"]} for x in h["hints"]]}
-
-
-def stored_notes(f) -> list[dict]:
-    try:
-        v = json.loads(f.get("review_notes") or "[]")
-    except ValueError:
-        return []
-    return v if isinstance(v, list) else []
 
 
 @op(("run_id",), (),

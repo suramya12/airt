@@ -260,20 +260,10 @@ def _blank(url: str) -> str:
     return blank_query(url)
 
 
-def _recorded(store: Store, run_id: str) -> list[dict]:
-    out = []
-    for r in store.conn.execute("SELECT payload_json FROM events WHERE run_id=? AND type=? ORDER BY id", (run_id, EVENT)):
-        try:
-            out.append(json.loads(r["payload_json"]))
-        except ValueError:
-            continue
-    return out
-
-
 def note(store: Store, run_id: str, items: list[dict], url: str, evidence_id: str | None = None) -> int:
     """Record each item not yet recorded for the run (same component, version and how) as a component.seen event.
     Returns how many were new. A run keeps at most 500."""
-    known = _recorded(store, run_id)
+    known = [p for _, p in store.events(run_id, EVENT)]
     keys = {(e.get("component"), e.get("version"), e.get("how")) for e in known}
     added, address = 0, _blank(url)
     for it in items:
@@ -317,7 +307,7 @@ def inventory(store: Store, run_id: str) -> list[dict]:
     """One entry per component: its versions with the confidence and where each was seen. Sorted by name. A bare
     presence ("" version) is left out once the component has a version."""
     comps: dict[str, dict] = {}
-    for e in _recorded(store, run_id):
+    for e in [p for _, p in store.events(run_id, EVENT)]:
         c = comps.setdefault(e["component"], {"component": e["component"], "ecosystem": e.get("ecosystem") or "generic",
                                               "versions": {}})
         if c["ecosystem"] == "generic" and e.get("ecosystem"):

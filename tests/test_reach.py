@@ -122,7 +122,9 @@ def test_a_finding_on_the_origin_sets_reach_only(run):
     assert app["reach"]["shown"] and app["reach"]["sources"] == ["finding"] and ev in app["reach"]["evidence_ids"]
     assert not app["access"]["shown"] and not app["permission"]["shown"] and app["level"] == "reach"
     assert app["findings"] == {"total": 1, "discovered": 1, "verified": 0, "demonstrated": 0}
-    sql(ws, "UPDATE findings SET review_status='validated' WHERE id=?", fid)
+    sql(ws, "UPDATE findings SET review_status='validated' WHERE id=?", fid)       # replayed, with no control request
+    assert row(run_id, base)["findings"] == {"total": 1, "discovered": 1, "verified": 0, "demonstrated": 0}
+    sql(ws, "UPDATE findings SET review_status='confirmed' WHERE id=?", fid)       # the analyst confirmed it
     assert row(run_id, base)["findings"] == {"total": 1, "discovered": 0, "verified": 1, "demonstrated": 0}
     sql(ws, "UPDATE findings SET review_status='false_positive' WHERE id=?", fid)
     gone = row(run_id, base)

@@ -88,17 +88,21 @@ flowchart LR
     replay -- "no" --> lead(["Lead or<br/>false positive"])
 ```
 
+AIRT also takes a first pass itself: a **payload sweep** sends curated payloads at a parameter and repeats each hit
+against a control, so even a small model starts from candidates instead of a blank page.
+
 Two more mechanisms keep the model thinking like a tester. AIRT attaches **hints** to results when it notices
 something worth a question (a value that looks like a URL: "does it reach a redirect, a fetch or an include?").
 Before a run can complete, the model answers six **reflection lenses** per group of pages, such as "what does
-the client hold that the server trusts?". A stop hook sends the model back while cells or lenses are open.
+the client hold that the server trusts?". Claude Code's stop hook and the built-in chat send the model back while
+cells or lenses are open.
 
 ## Two ways to drive it
 
 | | Agent mode | Pilot mode |
 |---|---|---|
 | Who picks the next step | The model | AIRT |
-| The model's job | Plan, test, prove and report, using AIRT's 97 model-callable operations | Answer small JSON jobs: write one request, judge one response |
+| The model's job | Plan, test, prove and report, using AIRT's typed operations | Answer small JSON jobs: write one request, judge one response |
 | Works with | Claude Code, Codex CLI, or the built-in chat with a strong model | The built-in chat with free, small or local models |
 | Covers | All 38 application classes, chains and business logic | Classes it can judge from one request and response. The rest stays open for agent mode |
 
@@ -212,7 +216,7 @@ positive. Model runs are not measured yet: [docs/BENCHMARK.md](docs/BENCHMARK.md
 - **A reach map with proof of depth**: each in-scope asset with what was measurably reached from each authorized
   position, the assets that gave no answer, the steps left untaken, and for the deepest ones the proof the client
   can check in their own logs: the correlation ids of the probes that got there, or a proof marker with the time
-  it was removed. AIRT reaches, marks and retreats; nothing is left behind.
+  it was removed. AIRT reaches, marks and retreats: a marker stays only where the client agreed to keep it.
 
 ## Documentation
 

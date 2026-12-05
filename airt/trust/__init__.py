@@ -1,1 +1,1 @@
-"""Trusted confirmation providers (OS user presence). See docs/DESIGN.md section 9."""
+"""Trusted confirmation providers (OS user presence). See docs/TRUST-BOUNDARY.md."""

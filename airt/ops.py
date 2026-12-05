@@ -15,7 +15,7 @@ from typing import Callable
 from . import __version__, auditlog, credentials, decisions
 from .checklist import mapping
 from .checklist.importer import import_checklist
-from .common import OpError, data_root, kit_root, now_iso, projects_dir
+from .common import OpError, approval_command, data_root, kit_root, now_iso, projects_dir, truthy
 from .scope import load_manifest
 from .store import Store, row_counts
 from .trust.provider import PresenceUnavailable, get_platform_provider
@@ -251,7 +251,7 @@ def start_engagement(target_url, scope_id, credential_profile, checklist_path, c
     n = p["counts"]["executable"]
     next_action = f"run_worker --run-id {run_id} to execute the {n} executable check(s)"
     if authz.needs_popup(scope):
-        next_action = f"Analyst approval: {authz.approval_command(run_id)}, then {next_action}"
+        next_action = f"Analyst approval: {approval_command(run_id)}, then {next_action}"
     return {
         "engagement": scope.engagement_id, "scope_id": scope_id, "environment": scope.environment,
         "target": target_url, "account_alias": p["alias"], "open_target": p["open_target"],
@@ -580,10 +580,6 @@ def _print_proposal(d: dict) -> None:
     print("", file=sys.stderr, flush=True)
 
 
-def _truthy(v) -> bool:
-    return v if isinstance(v, bool) else str(v).strip().lower() in ("1", "true", "yes")
-
-
 def decide_with_provider(provider, decision_id, decline=False) -> dict:
     """Core of `decide`. The provider is a parameter so tests can inject one; the registered op
     always passes the platform provider and nothing else can."""
@@ -601,7 +597,7 @@ def decide_with_provider(provider, decision_id, decline=False) -> dict:
             raise OpError(f"decision {d['id']} expired at {d['expires_at']}; the worker will propose again",
                           "decision_expired")
         _print_proposal(d)
-        if _truthy(decline):
+        if truthy(decline):
             decisions.decline(store, d["id"])
             return {"decision_id": d["id"], "status": "declined"}
         digest = decisions.proposal_digest(d)
@@ -677,7 +673,7 @@ def authorize_active_with_provider(provider, run_id, decline=False) -> dict:
         proposed = authz._event_payload(store, "authorization.proposed", a["id"])
         if not proposed or proposed.get("auth_digest") != digest:
             return {"run_id": run_id, "auth_id": a["id"], "status": "pending", "reason": "digest_mismatch"}
-        if _truthy(decline):
+        if truthy(decline):
             authz.decline(store, a["id"])
             return {"run_id": run_id, "auth_id": a["id"], "status": "declined"}
         if not provider.available():
@@ -949,7 +945,7 @@ for _mod in ("airt.adapters.ops", "airt.browser.ops", "airt.intake", "airt.probe
              "airt.toolbelt", "airt.retest", "airt.compare", "airt.login", "airt.traffic", "airt.worker_share", "airt.runner",
              "airt.workflow", "airt.critique", "airt.escalate", "airt.artifact", "airt.openapi", "airt.scope_amend", "airt.state_change", "airt.batch", "airt.hints", "airt.lenses", "airt.packets",
              "airt.payloads", "airt.assets", "airt.recon", "airt.infra_validate", "airt.components", "airt.leaks", "airt.paths", "airt.scorecard",
-             "airt.markers", "airt.secretcheck", "airt.drift", "airt.reach"):
+             "airt.markers", "airt.secretcheck", "airt.drift", "airt.reach", "airt.sweep"):
     try:
         __import__(_mod)
     except ImportError:

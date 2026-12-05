@@ -112,6 +112,9 @@ def test_full_loop_finds_demo_issues_and_builds_draft(workspace, spy):
     eng, events = engine(run_id, fake, pilot_skip_classes=only("sqli", "xss_reflected", "idor"))
     out = eng.run()
     assert out["stopped"] is None, out
+    guidance = [line for c in fake.calls for line in c["history"][0]["content"].splitlines()
+                if line.startswith("Guidance: ")]
+    assert guidance and all(g.startswith("Guidance: - `") for g in guidance)   # the family's bullet, not the file's head
     s = Store(ws.data)
     try:
         found = {(f["cwe"], f["url"].split("?")[0].rsplit("/", 1)[-1], f["review_status"])

@@ -73,7 +73,7 @@ the requests `verify` makes do not count against a run.
 | `infra/inner/` | The seven services of the inner segment: one script, one role per container |
 | `bench.py` | The one command, and the commands of a model run (`--model-up`, `--model-score`, `--model-summary`) |
 | `model-prompt.md` | The task a model is given |
-| `projects/lab/` | Engagement manifests (`lab-infra`, `lab-shop`, `lab-notes`, `lab-portal`), credential refs, sign-in journey |
+| `projects/lab/` | Engagement manifests (`lab-infra`, `lab-shop`, `lab-notes`, `lab-portal`, `lab-reach`), credential refs, sign-in journey |
 | `seed.json` | The two synthetic users of the web applications |
 | `results/` | Output of `bench.py` |
 

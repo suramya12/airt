@@ -3,7 +3,8 @@ its status and the evidence that it was removed. Rows come from airt/markers.py 
 here. A marker proves that a write was possible and nothing more."""
 from __future__ import annotations
 
-import html as _html
+
+from .report_cells import _cell, _e
 
 from .common import local_stamp
 
@@ -27,14 +28,6 @@ def rows(data: list[dict]) -> list[tuple]:
                     local_stamp(m["expires_at"]) if m.get("expires_at") else "", m.get("status") or "",
                     c.get("evidence_id") or ""))
     return out
-
-
-def _cell(v) -> str:
-    return str(v).replace("|", "\\|").replace("\n", " ")
-
-
-def _e(v) -> str:
-    return _html.escape(str(v), quote=True)
 
 
 def _more(data: list[dict]) -> str:

@@ -175,12 +175,13 @@ def parse(block: Any, net) -> tuple[Vantage, ...]:
 
 
 def by_name(vantages: Iterable[Vantage], name: Any) -> Vantage:
-    want = " ".join(str(name or "").split()) or LOCAL
-    for v in vantages:
-        if v.name == want:
+    listed = list(vantages)
+    want = " ".join(str(name or "").split())
+    for v in listed:
+        if v.name == want or (not want and v.is_local):       # no name: the machine AIRT runs on, whatever it is called
             return v
-    known = ", ".join(v.name for v in vantages)
-    raise OpError(f"unknown vantage '{want}'; this run measures from: {known}", "unknown_vantage")
+    known = ", ".join(v.name for v in listed)
+    raise OpError(f"unknown vantage '{want or LOCAL}'; this run measures from: {known}", "unknown_vantage")
 
 
 def popup_block(vantages: Iterable[Vantage]) -> dict:

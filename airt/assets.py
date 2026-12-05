@@ -346,6 +346,8 @@ def require_recon_complete(store: Store, run_id: str, scope, host: str, action: 
 RECON_GATED = {
     "send_request": "the host of its url",
     "send_requests": "each item, as a send_request of its own",
+    "sweep_param": "the hosts of the manifest's origins, and each request it sends as a send_request of its own",
+    "sweep_surface": "the hosts of the manifest's origins, and each request it sends as a send_request of its own",
     "validate_finding": "the hosts of the manifest's origins, when the evidence is a request (not recon evidence)",
     "recheck_scanner_findings": "the hosts of the manifest's origins",
     "recheck_findings": "the hosts of the manifest's origins",

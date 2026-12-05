@@ -20,8 +20,6 @@ SEV_COLOR = {"critical": "7B1FA2", "high": "C62828", "medium": "EF6C00", "low": 
 SEV_NAME = {"critical": "Critical", "high": "High", "medium": "Medium", "low": "Low", "info": "Info",
             "unrated": "Unrated"}
 NP = "Not provided"
-ROW_LABELS = ("Observation", "Exploitation Scenario", "Evidence/Screenshots", "Affected URLs", "Remediation",
-              "References")
 
 
 def _e(v) -> str:

@@ -297,10 +297,32 @@ CLAIM_LEVELS = ("discovered", "verified", "demonstrated")
 VERIFIED_STATUSES = ("validated", "confirmed")
 
 
+class Shown(set):
+    """The demonstrated finding ids, carrying the ids of the findings validated with a control request, so that
+    every caller that hands this set to claim_level also applies the control rule."""
+    controlled: set[str] | None = None
+
+
+def controlled_ids(store, run_id: str) -> set[str]:
+    """Findings whose validation replayed the proof with a control request (a `finding.validated` event with a
+    `control` check)."""
+    out = set()
+    for r in store.conn.execute("SELECT payload_json FROM events WHERE run_id=? AND type='finding.validated'",
+                                (run_id,)):
+        try:
+            p = json.loads(r["payload_json"])
+        except ValueError:
+            continue
+        if "control" in (p.get("checks") or {}):
+            out.add(str(p.get("finding_id")))
+    return out
+
+
 def demonstrated_ids(store, run_id: str) -> set[str]:
     """Findings whose effect was shown with a change the analyst approved one by one (a `state_change.sent` event
     whose response was not an error; a proof marker is one of these). A refused or failed change shows nothing."""
-    out = set()
+    out = Shown()
+    out.controlled = controlled_ids(store, run_id)
     for r in store.conn.execute("SELECT payload_json FROM events WHERE run_id=? AND type='state_change.sent'", (run_id,)):
         try:
             p = json.loads(r["payload_json"])
@@ -312,12 +334,18 @@ def demonstrated_ids(store, run_id: str) -> set[str]:
     return out
 
 
-def claim_level(f: dict, demonstrated=()) -> str:
+def claim_level(f: dict, demonstrated=(), controlled=None) -> str:
     """How far a finding's claim goes. discovered: AIRT or a tool saw a sign of it. verified: AIRT replayed the proof
     with a control request, or the analyst confirmed it. demonstrated: its effect was shown with an approved change.
-    A dead finding (duplicate, false positive) stays discovered."""
+    A dead finding (duplicate, false positive) stays discovered, and so does a validated one with no control request
+    on record (`controlled` is the ids that have one; None skips the check, except that the set from
+    demonstrated_ids carries it). A confirmed finding stays verified."""
     status = f.get("review_status") or "proposed"
     if status not in VERIFIED_STATUSES:
+        return "discovered"
+    if controlled is None:
+        controlled = getattr(demonstrated, "controlled", None)
+    if status == "validated" and controlled is not None and f["id"] not in controlled and f["id"] not in demonstrated:
         return "discovered"
     return "demonstrated" if f["id"] in demonstrated else "verified"
 

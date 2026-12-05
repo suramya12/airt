@@ -27,5 +27,5 @@ def test_every_bool_default_parameter_of_a_model_op_is_boolean():
 
 
 def test_true_strings_are_still_accepted_by_the_ops():
-    from airt.probe import _truthy
-    assert _truthy(True) and _truthy("true") and _truthy("True") and not _truthy("false") and not _truthy(False)
+    from airt.common import truthy
+    assert truthy(True) and truthy("true") and truthy("True") and not truthy("false") and not truthy(False)

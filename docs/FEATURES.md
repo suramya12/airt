@@ -52,6 +52,12 @@ infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to t
   ones, and more). A `tested_clean` or `vulnerable` cell needs matching evidence: a request the model sent there, or
   for host and service cells the evidence of a recon operation. A `not_applicable` cell needs a recorded reason, and
   a `blocked` cell needs a note naming the refusal.
+- **A payload sweep.** `sweep_param` and `sweep_surface` let AIRT take the first pass itself: it sends curated
+  payloads for nine injection and redirect classes at a parameter, reads each response with a deterministic
+  detector, repeats every hit and compares it with a fresh control. What survives is a candidate for the model to
+  prove; nothing becomes a finding without `validate_finding`. A response echoed inside JSON is never called XSS,
+  and a firewall block ends the family. In the lab it finds the six planted issues of its classes without a
+  model and raises nothing on five clean parameters.
 - **Depth floors.** Each class has payload families and a minimum (for SQL injection: error-based, boolean blind,
   time blind, union, second order, ORM raw fragment; at least 4). `record_coverage` answers `depth_not_met` for
   `tested_clean` and names the missing families until enough were tried. Toolbelt runs count as the families their
@@ -171,7 +177,7 @@ Framework packs: `airt-fw-springboot`, `airt-fw-nextjs`, `airt-fw-django`, `airt
 application: `airt-fw-cognito`, `airt-fw-gitlab`, `airt-fw-build-pipeline`, `airt-fw-k8s-ingress`, `airt-fw-aws-edge`.
 `plan_escalation` names the packs that match the target, so an escalation pass reads what a flaw opens on that stack.
 
-Since 2.6.0:
+## Paths, reach and the defence side
 
 - **Claim levels.** Each finding says how far its claim goes: discovered, verified or demonstrated. Gate G11 holds
   a High or Critical severity to a verified claim.
@@ -181,7 +187,7 @@ Since 2.6.0:
   left untaken. AIRT draws it from its own position.
 - **Measured reach from a declared position.** `measure_reach` sweeps addresses and ports inside the network
   scope from a vantage the manifest declares, confirms every edge with a second pass, checks the position against
-  a control pair first, and tells answered, refused, filtered and unstable apart. Only a measured edge says
+  a control pair first, and tells answered, refused, no answer and unstable apart. Only a measured edge says
   reachable. The map, the report and the console carry the position each edge came from and the proof the client
   can check in their own logs: the correlation id of the probes that reached each asset, and any proof marker
   with the time it was removed.
@@ -194,8 +200,6 @@ Since 2.6.0:
 - **Detection scorecard.** `export_activity`, `import_detections`, `detection_scorecard`: every action has a
   correlation id, and the defenders' verdicts land in the report.
 - **Command view.** The console shows the scorecard, the attack paths, the credential queue and the markers live.
-
-Since 2.5.0:
 
 - **Firewall awareness.** A response a firewall blocked is labelled `waf_block` and never counted as a test.
 - **Component inventory.** `list_components` and `import_sbom`: what the target runs, and which versions have a

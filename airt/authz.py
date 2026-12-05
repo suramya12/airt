@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import getpass
 import json
-import os
 import secrets
 from datetime import datetime, timedelta, timezone
 
@@ -261,11 +260,6 @@ def needs_popup(scope) -> bool:
     return (scope.active_testing != "auto" or bool((getattr(scope, "model_requests", None) or {}).get("enabled"))
             or getattr(scope, "autonomous", False) or bool(net is not None and net.requested_powers())
             or bool(getattr(scope, "standing", None)))
-
-
-def approval_command(run_id: str) -> str:
-    launcher = ".\\airt.cmd" if os.name == "nt" else "./airt.sh"
-    return f"{launcher} authorize_active --run-id {run_id}"
 
 
 def _budget_text(scope) -> str:

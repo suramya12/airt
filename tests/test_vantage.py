@@ -39,6 +39,7 @@ def test_every_run_has_the_local_vantage_first_declared_or_not():
     assert [v.name for v in listed] == ["local", "dmz-jump"]
     renamed = parse([JUMP, {"name": "office", "kind": "local", "note": "the  analyst's   laptop"}], NET)
     assert [v.name for v in renamed] == ["office", "dmz-jump"] and renamed[0].note == "the analyst's laptop"
+    assert by_name(renamed, None).name == "office"                 # no name: the local one, whatever it is called
 
 
 def test_an_agent_vantage_keeps_what_the_analyst_approved_and_nothing_wider():

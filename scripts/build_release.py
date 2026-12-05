@@ -23,7 +23,7 @@ from airt import __version__  # noqa: E402
 ALLOW = [
     "AGENTS.md", "CLAUDE.md", "README.md", "CHANGELOG.md", "SECURITY.md", "CONTRIBUTING.md", "LICENSE", ".gitignore", ".gitattributes",
     "requirements-api.txt", "requirements-dev.txt", ".claude/settings.json", ".codex/hooks.json", ".codex/config.toml", ".claude/skills/*/SKILL.md", "docs/img/*", "airt.ps1", "airt.cmd", "airt.sh", "setup.ps1", "setup.sh",
-    "requirements.lock", "pyproject.toml", "config.example.yaml", "docker-compose.yml",
+    "requirements.lock", "pyproject.toml", "config.example.yaml",
     ".agents/skills/*/SKILL.md",
     "airt/**/*.py", "airt/**/*.yaml", "airt/**/*.html", "airt/**/*.md",
     "demo/app.py", "demo/seed.json",

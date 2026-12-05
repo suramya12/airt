@@ -21,7 +21,7 @@ airt = "airt.cli:main"
 include = ["airt*"]
 
 [tool.setuptools.package-data]
-airt = ["catalog/*.yaml", "catalog/checks/*.yaml", "catalog/taxonomy/*.yaml", "catalog/payloads/*.yaml", "catalog/payloads/NOTICE.md", "providers/presets.yaml", "ui/index.html"]
+airt = ["catalog/*.yaml", "catalog/checks/*.yaml", "catalog/taxonomy/*.yaml", "catalog/payloads/*.yaml", "catalog/payloads/NOTICE.md", "catalog/reference/*", "catalog/templates/*", "providers/presets.yaml", "ui/index.html"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

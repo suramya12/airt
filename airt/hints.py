@@ -123,7 +123,6 @@ def hint_by_id(hint_id: str) -> dict | None:
 
 # ------------------------------------------------------------------ delivery and tracking
 MAX_DELIVERED = 8          # hints attached to one op result; the rest stay open in the run's list
-OPEN_STATUSES = ("open", "later")
 
 
 def surface_key(method: str, url_or_path: str) -> str:

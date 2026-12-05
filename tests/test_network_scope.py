@@ -258,7 +258,7 @@ def test_reverse_names_feed_the_guard_and_never_hold_a_lookup_up(monkeypatch):
     monkeypatch.setattr(netgate.socket, "getaddrinfo", lambda *a, **k: [(2, 1, 6, "", ("198.51.100.9", 0))])
     addresses, names = netgate.system_resolver("app.example.test")
     assert addresses == ["198.51.100.9"] and names[0].endswith("akamaitechnologies.com")
-    monkeypatch.setattr(netgate.socket, "gethostbyaddr", lambda address: netgate.time.sleep(5))
+    monkeypatch.setattr(netgate.socket, "gethostbyaddr", lambda address: (netgate.time.sleep(5), "late.example.test"))
     began = netgate.time.monotonic()
     assert netgate.reverse_names(["198.51.100.9", "198.51.100.10"], wait=0.2) == []   # a silent resolver
     assert netgate.time.monotonic() - began < 2

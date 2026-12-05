@@ -485,3 +485,52 @@ def test_the_report_has_both_layers_and_the_untested_assets_and_scores_every_pla
     assert result["missed"] == [] and result["found_unvalidated"] == []
     assert result["false_positives"] == [] and result["duplicates"] == [], result
     assert [f["finding_id"] for f in result["outside_target"]] == [EV["app_finding"]]
+
+
+# ------------------------------------------------------------------ the payload sweep, against the web applications
+SWEEPS = [("SHOP-SQLI", "lab-shop", "http://shop.lab.test:8000", "/products", "category", "sqli"),
+          ("SHOP-XSS", "lab-shop", "http://shop.lab.test:8000", "/search", "q", "xss_reflected"),
+          ("SHOP-REDIRECT", "lab-shop", "http://shop.lab.test:8000", "/go", "next", "open_redirect"),
+          ("NOTES-TRAVERSAL", "lab-notes", "http://notes.lab.test:3000", "/files", "name", "path_traversal"),
+          ("PORTAL-SQLI", "lab-portal", "http://portal.lab.test", "/staff.php", "id", "sqli"),
+          ("PORTAL-CMD", "lab-portal", "http://portal.lab.test", "/tools.php", "host", "command_injection")]
+SWEEP_RUNS: dict = {}
+
+
+def sweep_run(scope_id, origin):
+    """One run per web application, started on first use (the infra run's fixture has set the data folder)."""
+    if scope_id not in SWEEP_RUNS:
+        run = ops.call("start_engagement", {"target_url": origin, "scope_id": scope_id, "credential_profile": "none",
+                                            "checklist_path": str(KIT / "examples" / "checklist-synthetic.csv")})
+        out = ops.authorize_active_with_provider(netlab.Ticks(), run["run_id"])
+        assert out["status"] == "approved", out
+        SWEEP_RUNS[scope_id] = run["run_id"]
+    return SWEEP_RUNS[scope_id]
+
+
+def swept(run, origin, path, param, vuln_class):
+    call("add_surface", run_id=run, method="GET", path=origin + path, params=[param])
+    return call("sweep_param", run_id=run, surface_id=surface(run, path), param=param, test_class=vuln_class,
+                per_family=3)
+
+
+@pytest.mark.parametrize("issue", SWEEPS, ids=[s[0] for s in SWEEPS])
+def test_the_payload_sweep_finds_a_planted_web_issue_without_a_model(run_id, issue):
+    _, scope_id, origin, path, param, vuln_class = issue
+    out = swept(sweep_run(scope_id, origin), origin, path, param, vuln_class)
+    assert out["verdict"] == "swept" and out["stopped"] is None, out
+    hit = [f for f in out["families"] if f["verdict"] == "candidate"]
+    assert hit, [(f["family"], f["verdict"], f["reason"]) for f in out["families"]]
+    assert all(len(f["evidence_ids"]) >= 4 for f in hit)            # baseline, probe, repeat, control
+
+
+def test_the_payload_sweep_raises_no_candidate_where_nothing_is_planted(run_id):
+    # the classes each parameter is NOT planted with: a sweep there must stay quiet
+    quiet = [("lab-portal", "http://portal.lab.test", "/tools.php", "host", "sqli"),
+             ("lab-portal", "http://portal.lab.test", "/staff.php", "id", "path_traversal"),
+             ("lab-shop", "http://shop.lab.test:8000", "/search", "q", "sqli"),
+             ("lab-shop", "http://shop.lab.test:8000", "/products", "category", "command_injection"),
+             ("lab-notes", "http://notes.lab.test:3000", "/files", "name", "sqli")]
+    for scope_id, origin, path, param, vuln_class in quiet:
+        out = swept(sweep_run(scope_id, origin), origin, path, param, vuln_class)
+        assert out["candidates"] == 0, (path, param, vuln_class, out["families"])

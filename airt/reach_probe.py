@@ -45,6 +45,7 @@ NOTE_UNRELIABLE = ("The control pair (the run's own target) did not answer from 
                    "says anything about the network: no edge was published. Check the position's own connectivity and "
                    "run the sweep again.")
 NOTE_BUDGET = "The probe budget ran out before every pair was confirmed, so no edge of this sweep was published."
+STOPPED = ("paused", "stopping", "stopped")
 NOTE_NO_BASELINE = (" This sweep had no control pair ({why}). A pair that answered or was refused is still a "
                     "measured fact; silence in this sweep establishes nothing, about either the position or the "
                     "network.")
@@ -68,17 +69,31 @@ def _result(state: str | None) -> str:
     return NO_ANSWER
 
 
-def _read(text: str, asked: dict[str, set[int]]) -> dict[tuple[str, int], tuple[str, float | None]]:
-    """(address, port) -> (result, latency_ms) from nmap's XML. The output is data: an address or a port nobody asked
-    about is dropped, and a pair the output does not mention is left out (the caller counts it as no answer)."""
+def _spans(text: Any) -> set[int]:
+    """The ports of nmap's `ports="1-3,7"` attribute. A part that does not read as ports gives nothing."""
+    out: set[int] = set()
+    for part in str(text or "").split(","):
+        m = re.fullmatch(r"\s*(\d{1,5})(?:-(\d{1,5}))?\s*", part)
+        if m and 1 <= int(m.group(1)) <= int(m.group(2) or m.group(1)) <= 65535:
+            out.update(range(int(m.group(1)), int(m.group(2) or m.group(1)) + 1))
+    return out
+
+
+def _read(text: str, asked: dict[str, set[int]]) -> tuple[dict[tuple[str, int], tuple[str, float | None]], set[str]]:
+    """((address, port) -> (result, latency_ms), the addresses the output reports on) from nmap's XML. The output is
+    data: an address or a port nobody asked about is dropped, and a pair the output does not mention is left out
+    (the caller counts it as no answer). An asked address with no host entry was not probed at all: the caller
+    must not read that as silence."""
     root = recon_parse._xml(text, "nmaprun")
     found: dict[tuple[str, int], tuple[str, float | None]] = {}
+    reported: set[str] = set()
     for h in root.findall("host"):
         raw = next((a.get("addr") for a in h.findall("address") if a.get("addrtype") in ("ipv4", "ipv6")), None)
         addr = parse_address(raw) if raw else None
         if addr is None or str(addr) not in asked:
             continue
         address = str(addr)
+        reported.add(address)
         times, latency = h.find("times"), None
         if times is not None and str(times.get("srtt") or "").isdigit():
             latency = round(int(str(times.get("srtt"))) / 1000, 1)
@@ -91,14 +106,19 @@ def _read(text: str, asked: dict[str, set[int]]) -> dict[tuple[str, int], tuple[
             st = p.find("state")
             if (p.get("protocol") or "tcp") == "tcp" and number in asked[address] and st is not None:
                 listed[number] = str(st.get("state") or "")
-        extra = [str(e.get("state") or "") for e in h.findall("ports/extraports")]
-        fill = extra[0] if len(extra) == 1 else None          # ports nmap folded into one line share its state
+        groups = h.findall("ports/extraports")              # ports nmap folded away, one group for each state
+        folded: dict[int, str] = {}
+        for g in groups:
+            for reason in g.findall("extrareasons"):          # nmap names the ports of a group here
+                for port in _spans(reason.get("ports")) & asked[address]:
+                    folded[port] = str(g.get("state") or "")
+        fill = str(groups[0].get("state") or "") if len(groups) == 1 else None   # one group: the rest share its state
         for port in asked[address]:
-            state = listed.get(port, fill)
+            state = listed.get(port, folded.get(port, fill))
             if state is not None:
                 result = _result(state)
                 found[(address, port)] = (result, latency if result == ANSWERED else None)
-    return found
+    return found, reported
 
 
 def _ipkey(address: str) -> tuple[int, int]:
@@ -140,17 +160,19 @@ class _Sweep:
         by_address: dict[str, list[int]] = {}
         for address, port in pairs:
             by_address.setdefault(address, []).append(port)
-        groups: dict[tuple[int, ...], list[str]] = {}
+        groups: dict[tuple[int, tuple[int, ...]], list[str]] = {}      # nmap takes one address family in a run
         for address, wanted in by_address.items():
-            groups.setdefault(tuple(sorted(set(wanted))), []).append(address)
+            groups.setdefault((ipaddress.ip_address(address).version, tuple(sorted(set(wanted)))), []).append(address)
         out: dict[tuple[str, int], tuple[str, float | None]] = {}
-        for n, (ports, addresses) in enumerate(sorted(groups.items()), 1):
+        for n, ((family, ports), addresses) in enumerate(sorted(groups.items()), 1):
+            self._still_allowed()
             for address in addresses:
                 netgate.charge(self.ctx.store, self.ctx.run_id, self.ctx.scope, self.host_of.get(address) or address,
                                len(ports))
             egress = netgate.plan([netgate.Target(None, a) for a in addresses], ports, rate=self.rate)
-            args = ["-sT", "-Pn", "-n", "--unprivileged", "--reason", "-p", recon._spec(list(ports)), "--max-rate",
-                    str(self.rate), "--max-retries", "1", "--host-timeout", "30m", "-oX", "-", *addresses]
+            args = ["-sT", "-Pn", "-n", "--unprivileged", *(["-6"] if family == 6 else []), "--reason", "-p",
+                    recon._spec(list(ports)), "--max-rate", str(self.rate), "--max-retries", "1", "--host-timeout",
+                    "30m", "-oX", "-", *addresses]
             timeout = int(min(3600, 180 + len(ports) * len(addresses) * 3 / self.rate))
             result, facts = recon.gated(self.ctx, "nmap", args, egress, timeout)
             self.facts = self.facts or facts
@@ -161,8 +183,28 @@ class _Sweep:
                             f"{recon._spec(list(ports))}\n{result['stdout']}")
             if result.get("timed_out"):
                 raise OpError(f"the probe run of {label} timed out; nothing was concluded from it", "tool_unavailable")
-            out.update(_read(result["stdout"], {a: set(ports) for a in addresses}))
+            if result.get("exit_code") not in (0, None):
+                raise OpError(f"the probe run of {label} ended with exit code {result.get('exit_code')}; nothing was "
+                              "concluded from it", "tool_unavailable")
+            got, reported = _read(result["stdout"], {a: set(ports) for a in addresses})
+            missing = [a for a in addresses if a not in reported]
+            if missing:                                    # not probed is not silent: the tool skipped these
+                raise OpError(f"the probe run of {label} reports on {len(addresses) - len(missing)} of "
+                              f"{len(addresses)} addresses ({missing[0]} is not in it); nothing was concluded from it",
+                              "bad_tool_output")
+            out.update(got)
         return out
+
+    def _still_allowed(self) -> None:
+        """A sweep is several runs, seconds apart. The pause, the engagement window and the approval are checked
+        before each one, so a sweep stops where the run was stopped."""
+        run = self.ctx.store.get_run(self.ctx.run_id)
+        if run["status"] in STOPPED:
+            raise OpError(f"run {self.ctx.run_id} is {run['status']}; the sweep stops here", "run_not_active")
+        ok, why = self.ctx.scope.check_window()
+        if not ok:
+            raise OpError(why, "out_of_window")
+        netgate.require_power(self.ctx.store, run, self.ctx.scope, "port_scan")
 
 
 def _control(ctx: recon.Ctx) -> tuple[netgate.Target, int]:
@@ -247,7 +289,8 @@ def _ports(ctx: recon.Ctx, wanted: Any, first: netgate.Target) -> list[int]:
         raise netgate.refuse(ctx.store, ctx.run_id, "none of the ports is allowed by the manifest (network.ports minus "
                              "exclude.ports)", kind="scan", host=first.address)
     for p in ports:
-        netgate.require(ctx.store, ctx.run_id, ctx.scope, "scan", address=first.address, port=p)
+        netgate.require(ctx.store, ctx.run_id, ctx.scope, "scan", host=first.host, address=first.address, port=p,
+                        names=first.names)
     return ports
 
 
@@ -270,7 +313,9 @@ def _sample(pairs: list[tuple[str, int]], most: int) -> list[tuple[str, int]]:
     "host sent a reset: up, port closed) and no_answer (nothing came back); none is called blocked. A control pair "
     "(the run's own target) is probed first, and a position that fails it publishes no edges (vantage_unreliable); a "
     "loopback origin is no control at all, so the sweep keeps its answers, reports baseline none and says that its "
-    "silence establishes nothing. An address that answers on 12 or more ports, or whose answers change, is flagged a "
+    "silence establishes nothing. A pair the map already shows as answering is always probed again, so a port that "
+    "went quiet replaces its old edge. A probe run that fails, or that does not report on an address it was given, "
+    "concludes nothing: the probes sent are recorded and the error stands. An address that answers on 12 or more ports, or whose answers change, is flagged a "
     "likely decoy, kept out of the host count and kept in the inventory with its reason. Each address probed is one "
     "action in the activity ledger, naming the position it was probed from. AIRT builds the probe itself; nothing a "
     "caller writes reaches a command. Reach is a map, never a finding. Needs the port_scan power; read the result "
@@ -295,6 +340,9 @@ def measure_reach(run_id, targets=None, ports=None, vantage=None):
         sweep = _Sweep(ctx, netgate.rate_for(ctx.scope, int(granted["rate"])), host_of)
         sweep_id, started = "RS-" + secrets.token_hex(4), now_iso()
         status, baseline, why_baseline = "complete", "ok", ""
+        stop: OpError | None = None
+        shown_before = {(e.get("address"), e.get("port")) for e in edges(ctx.store, run_id)
+                        if e.get("vantage") == spot.name and e.get("result") != NO_ANSWER}
         first: dict[tuple[str, int], tuple[str, float | None]] = {}
         second: dict[tuple[str, int], tuple[str, float | None]] = {}
         first_at = last_at = started
@@ -318,15 +366,20 @@ def measure_reach(run_id, targets=None, ports=None, vantage=None):
                 first_at = now_iso()
                 seen = {p: first.get(p, (NO_ANSWER, None))[0] for p in pairs}
                 again = [p for p, r in seen.items() if r in (ANSWERED, REFUSED)]
-                again += _sample([p for p, r in seen.items() if r == NO_ANSWER], SILENT_SAMPLE)
+                silent = [p for p, r in seen.items() if r == NO_ANSWER]
+                again += [p for p in silent if p in shown_before]   # the map shows it answering: confirm the change
+                again += _sample([p for p in silent if p not in shown_before], SILENT_SAMPLE)
                 time.sleep(max(0.0, CONFIRM_GAP_S))
                 second = sweep.probe(again, "pass 2")
                 last_at = now_iso()
                 second = {p: second.get(p, (NO_ANSWER, None)) for p in again}
         except OpError as e:
-            if e.code != "budget_exhausted":
-                raise
-            status = "budget_exhausted"
+            if e.code == "budget_exhausted":
+                status = "budget_exhausted"
+            elif not sweep.sent:
+                raise                                     # nothing left this machine: nothing to record
+            else:
+                status, stop = "interrupted", e           # what was sent is recorded below, then the error stands
         finished = now_iso()
 
         finals: dict[tuple[str, int], dict] = {}
@@ -351,7 +404,9 @@ def measure_reach(run_id, targets=None, ports=None, vantage=None):
                        "ports": chosen, "pairs": len(pairs),
                        "control": {"address": control.address, "port": control_port},
                        "pass_gap_s": CONFIRM_GAP_S,
-                       "counts": counts, "decoys": [a["address"] for a in summary if a["decoy"]]}
+                       "counts": counts, "decoys": [a["address"] for a in summary if a["decoy"]],
+                       **({"error": {"code": stop.code, "message": str(stop)[:300]}} if stop else {})}
+        swept = {t.address for t in found}
         with ctx.store.tx():
             rec = ctx.save("measure_reach", observation, "\n\n".join(sweep.raw), [], sweep.facts)
             if status == "complete":
@@ -359,13 +414,15 @@ def measure_reach(run_id, targets=None, ports=None, vantage=None):
             for address, probes in sorted(sweep.per.items(), key=lambda kv: _ipkey(kv[0])):
                 ctx.store.emit(run_id, PROBED, {       # the defence team's line: which position probed what, when
                     "target": address, "vantage": spot.name, "sweep_id": sweep_id, "probes": probes,
-                    "role": "control" if address == control.address else "target",
+                    "role": "target" if address in swept else "control",
                     "host": host_of.get(address) or None, "evidence": rec["id"]})
             ctx.store.emit(run_id, SWEEP, {"sweep_id": sweep_id, "vantage": spot.name, "started_at": started,
                                            "finished_at": finished, "targets": shown_targets, "ports": chosen,
                                            "pairs": len(pairs), "probes_sent": sweep.sent, "baseline": baseline,
                                            "baseline_reason": why_baseline or None, "status": status,
                                            "counts": counts, "evidence_id": rec["id"]})
+        if stop:
+            raise stop
         note = {"complete": NOTE, "vantage_unreliable": NOTE_UNRELIABLE, "budget_exhausted": NOTE_BUDGET}[status]
         if baseline == "none" and status == "complete":
             note += NOTE_NO_BASELINE.format(why=why_baseline)
@@ -415,6 +472,15 @@ def _publish(ctx: recon.Ctx, vantage: str, sweep_id: str, finals: dict[tuple[str
             "result": f["result"], "source": "measured", "confirmed": f["confirmed"], "probes": f["probes"],
             "first_at": f["first_at"], "last_at": f["last_at"], "latency_ms": f["latency_ms"],
             "sweep_id": sweep_id, "baseline": baseline})
+    listed: dict[str, set[int]] = {}
+    for (address, port), f in finals.items():             # a port the inventory lists as open, confirmed quiet now
+        if f["probes"] < 2 or f["result"] not in (REFUSED, NO_ANSWER):
+            continue
+        if address not in listed:
+            listed[address] = {p["port"] for p in assets.ports(ctx.store, ctx.run_id, address)}
+        if port in listed[address]:
+            assets.record(ctx.store, ctx.run_id, "port", f"{port}/tcp", address, "measure_reach", evidence_id,
+                          {"state": "closed" if f["result"] == REFUSED else "filtered", "measured_from": vantage})
     for a in summary:
         if not a["up"]:
             continue

@@ -16,9 +16,9 @@ import uuid
 from pathlib import Path
 
 from . import __version__, auditlog, components, coverage as coverage_engine, critique, drift, findings, paths, markers, reach, report_components, report_drift, report_markers, report_paths, report_reach, report_scorecard, report_surface, scorecard
-from .common import OpError, data_root, local_stamp, now_iso, time_display
+from .common import OpError, data_root, local_stamp, now_iso, time_display, truthy
 from .evidence import checked_bytes
-from .ops import _truthy, op
+from .ops import op
 from .report_doc import build_docx, build_html, build_pdf
 from .retest import remediation_status, report_section
 from .review import cvss_score, cvss_severity, latest_annotations
@@ -32,7 +32,6 @@ FILE_NAMES = {"html": "report.html", "pdf": "report.pdf", "docx": "report.docx",
 SEV_ORDER = ("critical", "high", "medium", "low", "info", "unrated")
 SEV_LABEL = {"critical": "Critical", "high": "High", "medium": "Medium", "low": "Low", "info": "Info",
              "unrated": "Unrated"}
-STATUS_RANK = {"confirmed": 0, "validated": 1, "proposed": 2}
 REJECTED = ("model_false_positive", "false_positive")
 SCANNER_EVENTS = ("zap.spider", "zap.passive_read", "zap.active_scan", "zap.import_report", "burp.scan",
                   "burp.import_issues", "newman.run")
@@ -696,7 +695,7 @@ def build_report(run_id, formats=DEFAULT_FORMATS, final=False, retest_of=None):
     bad = [x for x in wanted if x not in FORMATS]
     if bad:
         raise OpError(f"formats must be from {list(FORMATS)}; got {bad}", "bad_input")
-    final = _truthy(final)
+    final = truthy(final)
     store = Store(data_root())
     try:
         out_dir = store.data_root / "exports" / run_id

@@ -1,92 +1,46 @@
-# Roadmap: full-scope testing
+# Roadmap
 
-AIRT 2.0.0 tests pages, forms and parameters. This page tracks the work that adds hosts, ports, TLS, DNS and
-cloud storage, plus CI and a harness guard. [Back to the README](../README.md)
+What comes after 2.6.0, in order. [STATUS.md](STATUS.md) says what is tested today and how, and
+[LIMITATIONS.md](LIMITATIONS.md) says what AIRT does not do. [Back to the README](../README.md)
 
-Status words: **done** means the "done when" line holds and was seen. **local** means the code and its offline
-tests pass on this machine, and the remaining proof needs GitHub or Docker. **partial** and **missing** describe
-what existed before the work started.
+## 1. Measure it with models
 
-## Audit of 2.0.0 (package 0)
+Two model runs are on record: Claude Opus 5.5 found 15 of the lab's 16 infrastructure issues and Claude Sonnet 5.5
+found 11, one run each ([BENCHMARK.md](BENCHMARK.md)). Next:
 
-| # | Package | Before | What existed | Where |
-|---|---|---|---|---|
-| 1 | CI | missing | No workflows. One `live` marker. Skills have one source (`.agents/skills`) and a copy step, and four tests compare the copies. 36 test files are named after build phases | `.github/` (templates only), `pyproject.toml`, `airt/integrate.py` (`sync_skills`) |
-| 2 | Scope for hosts and networks | missing | The manifest holds http(s) origins and path prefixes. No hostnames, addresses, ports, protocols, exclusions or asset states. Scope amendment covers origins and paths | `airt/scope.py`, `airt/scope_amend.py` |
-| 3 | Non-HTTP enforcement | partial | The sealed runner gives a container one `--internal` network and a relay to the scope proxy, so only HTTP leaves. A tool that connects directly (sslscan) is checked by host and port and runs on the host only | `airt/runner.py`, `runner/relay.py`, `airt/toolbelt.py` (`_check_direct`) |
-| 4 | Recon operations | missing | `run_shell` runs ten web tools from the catalog. No typed operation for DNS, ports, services, TLS or cloud storage. The catalog says network tools are out of scope | `airt/catalog/toolbelt.yaml`, `airt/shell.py` |
-| 5 | Asset inventory, infra matrix | missing | The matrix is surface x parameter x class. No host, port or service records | `airt/coverage.py`, `airt/store.py` |
-| 6 | Infrastructure classes | missing | 38 application classes with playbooks and depth floors | `airt/catalog/coverage-rules.yaml`, `.agents/skills/airt-pb-*` |
-| 7 | Evidence for non-HTTP findings | partial | `run_shell` stores the command and an output excerpt under a hash. `validate_finding` replays HTTP requests only | `airt/evidence.py`, `airt/ops.py` |
-| 8 | Approval popup | partial | One popup names model requests, shell tools and two opt-ins. No network powers | `airt/authz.py` |
-| 9 | One door in Claude Code and Codex | partial | `AGENTS.md` states the rule. The kit's Claude Code settings allow the AIRT tools and add a stop hook. Nothing denies other tools | `.claude/settings.json`, `airt/integrate.py` |
-| 10 | Report | partial | Engagement, coverage, findings, scanner imports, activity and audit sections. No inventory | `airt/report.py`, `airt/report_doc.py` |
-| 11 | Release and supply chain | partial | `requirements.lock` (18 pins), a changelog, tags, `SECURITY.md`, `CONTRIBUTING.md`, tool downloads checked against published SHA-256 sums. The container base is pinned by digest only if you pass one. No bill of materials, no scanning | `requirements.lock`, `runner/Dockerfile`, `runner/fetch_tools.py` |
-| 12 | Lab and benchmark | partial | One bundled vulnerable app for tests. No lab, ground truth or scores | `demo/app.py` |
-| 13 | Documentation | partial | Guide, features, operations, tools, limitations | `docs/` |
+- Run the released kit from a clean folder against the practice targets (web applications, an API, a GraphQL
+  service, known-vulnerable services and ten XBOW challenges) with Sonnet 5.5 and Opus 5.5, score each target and
+  fix what the runs show. The aim is a mid-size model that scores like a strong one.
+- Run the lab's three web applications with a model. Repeat each run three times and publish the spread, the
+  tokens and the cost.
+- Drive what no model has used yet: the payload sweep, the identity check (it has never called a real provider),
+  a proof marker with its undo, a scorecard filled from a defence team's file, approvals given up front, a recheck
+  of a fixed finding, the session pack, the reach map and its sweeps, firewall labelling, component and secret
+  leads, and stop-line records.
 
-## Progress
+## 2. Reach from more positions
 
-| # | Package | Status | Proof seen | Still to prove |
-|---|---|---|---|---|
-| 0 | Audit | done | This page | |
-| 1 | CI | local | Workflow file written. Last full run on Windows (2026-12-04, final code): 709 unit tests pass with 1 skipped, coverage 76.7% (floor 68, `fail_under` in `pyproject.toml`); 109 live tests pass; pyflakes (now with `lab`), mypy, the skills check, the generated-docs check and `check_release.py` pass. **The steps of the CI workflow ran on Linux** in a Debian 12 container (Python 3.12, lockfile installed, Chromium from Playwright): lint, mypy, skills, generated docs, release check, 703 unit tests (7 skipped: 4 Windows-only, 1 kit without `.venv`, 2 optional inputs), coverage 76.6%, 109 live tests. That run found three tests that assumed Windows or a set-up kit; they are fixed (one protected test with a PowerShell command is skipped off Windows from `conftest.py`, its file untouched) A nightly `Lab` workflow (`.github/workflows/lab.yml`) builds the runner image, runs the container firewall test and `python lab/bench.py` | CI ran on GitHub for the first time on 2026-12-04 (Ubuntu and Windows runners; Python 3.11, 3.12, 3.13): lint, the dependency and secret scan, both live jobs and the four unit jobs on 3.12 and 3.13 passed. The two Python 3.11 jobs failed on an f-string in `airt/toolbelt.py` that only 3.12 accepts; fixed, and the second run (commit `a43e631`) passed every job. The release workflow (no tag yet) and the nightly lab job have not run; there is no macOS runner in the matrix. Branch protection is an account setting. The live suite on Windows last ran before the final three test-only edits (it passed on Linux after them) |
-| 2 | Scope for hosts and networks | local | `tests/test_network_scope.py`: hostnames, wildcards, addresses, ranges, ports, exclusions that always win, the three asset states, one resolver; amendments for hosts, ranges and ports go through the popup. `scripts/refresh_third_party.py` (`tests/test_refresh_third_party.py`) refreshes the published Cloudflare and Fastly ranges of the shared-address guard; a dry run against the live lists showed the Cloudflare ranges current | The Fastly list could not be fetched from this machine (Python did not accept the certificate chain of api.fastly.com), so those ranges are unchecked. The nightly lab run exercises the scope end to end |
-| 3 | Non-HTTP enforcement | local | `tests/test_netgate_firewall.py` (unit tests, plus one Docker test): default-deny rule list for IPv4 and IPv6, one accept rule per address and port set, rate limit, names pinned to the resolved addresses, the gate refuses to start without its firewall, network tools never run on the host. **Ran in Docker (Docker Desktop, Windows):** with one address allowed, connections to two other addresses fail, the drop counter rises, the block is logged as `scope.blocked`, and the tool cannot change the rules. That run found two faults, both fixed: with the default route removed the kernel refused packets before the firewall could count them (the route now leads to loopback), and the nft-backed iptables keeps no policy counters (a counted DROP rule now ends OUTPUT) | The same test on Linux CI (the `Lab` workflow has never run) |
-| 4 | Recon operations | local | `tests/test_recon_ops.py`: each recon operation refuses an out-of-scope target and parses a sample of the tool's output (written by hand in its format) into inventory rows with the raw output stored. **Ran against the lab** (`tests/test_lab_live.py`, inside the lab network): `resolve_dns`, `scan_ports`, `identify_service`, `audit_tls`, `probe_web`, `discover_content`, `match_known_vulns` and `check_default_credentials` against real services through the gated container. The runner image built with the digest-pinned base and the pinned tools. The lab run led to three fixes: `discover_content` takes `address` for a virtual host with no DNS record, a host scanned as part of a range owes no second scan, a dangling or virtual-host name can be recon complete | `discover_hosts` and `check_cloud_exposure` have run against recorded answers only: the lab has no certificate log and no cloud bucket |
-| 5 | Asset inventory, infra matrix | local | `tests/test_recon_inventory.py`: every open port becomes a surface with its cells; web testing and cell closing answer `recon_incomplete` until ports are scanned, services identified and TLS audited; `complete_run` refuses. **Lab run:** an inventory of 33 in-scope assets and 13 open ports; closing a cell on a port that was scanned and not identified answered `recon_incomplete`; after all steps `coverage_status` showed recon complete | A model, not a script, being refused and recovering |
-| 6 | Infrastructure classes | local | 13 classes with families, a floor and a playbook each; one test per class shows `depth_not_met` one family short of the floor and a clean close at the floor. **Lab run:** 12 of the 13 classes have a planted lab target that AIRT finds and proves (13 issues). A finding on recon evidence takes the class of the cell closed with it in the finish gates, `coverage_status`, the hints and `plan_escalation` (before, an open Redis with CWE-284 was judged as an IDOR and drew a hint to sweep the pages); the lab run checks the class of all 11 cell-bound findings | `cloud_storage_exposure` has no lab target: the check asks the real providers |
-| 7 | Evidence for non-HTTP findings | local | Raw tool output stored under its hash, a changed file answers `evidence_tampered`; `validate_finding` re-runs the operation through the same door and a control decides (false finding rejected, true finding validated). **Lab run:** 13 true claims validated by a re-check against real services, one false claim rejected. `capture_evidence_screenshot` draws recon evidence as the finding's figure (operation, tool command, fact lines), so gate G9 can be met by an infrastructure finding; tested with the page built and the renderer replaced | The controls for TLS, DNS and version claims compare one fresh result line, which is weaker than the closed-port control |
-| 8 | Approval popup | local | `tests/test_recon_powers.py`: the popup names the network scope, the address count, the exclusions and each power on its own line; an unticked power is refused and logged; `active_testing: auto` still needs the popup; an amendment shows it again | A person clicking the real popup with the new tick boxes |
-| 9 | One door in Claude Code and Codex | local | `tests/test_harness_guard.py`: the hook refuses a shell call to the target, web fetch, browser tools and edits to AIRT's files while a run is open, as a real process with exit code 2, also through `airt.sh`; a kit that is not set up answers a hook with exit 0 and silence. In a Claude Code session without the hook `start_engagement` answered `guard_missing`. See [GUARD.md](GUARD.md) | A refusal watched inside a running Claude Code session (needs a restart to load the hook). Nothing was run inside Codex |
-| 10 | Report | local | `airt/report_surface.py`, `tests/test_report_attack_surface.py`: inventory table, not-scanned list with reasons, found-not-approved list, both layers in one findings table with CVSS, infra cells closed and open with the reason for each open cell; Markdown, HTML, Word and JSON. **Lab run:** the report of the lab run has an application finding and 13 infrastructure findings in one table, the unclaimed hosting name under found and not approved, and the two names with no address under not scanned, each with its reason | A person reading the lab report cold |
-| 11 | Release and supply chain | local | `tests/test_release.py`, `scripts/check_release.py`: one version in four places, the tag must be `v<version>`, the lockfile (29 pins) covers everything a locked package needs, every workflow action is named by commit, the base image by digest, ffuf, nuclei, katana and dalfox by release tag (was `latest`); the pinned-versions table in `docs/TOOLS.md` is generated and checked. CI gained a `supply-chain` job (pip-audit, gitleaks). `release.yml` runs on a `v*` tag: checks, `build_release.py` (the one command), the container build, two SBOMs, a GitHub release with the artifacts. pip-audit 2.9.0 on 2026-12-04: no known vulnerabilities in either requirements file (pytest went to 9.0.3 for PYSEC-2026-1845). A kit built to a temp folder has 414 files and no leaked paths. Version bump rule and release steps are in `CONTRIBUTING.md` | The CI and lab workflows have run on GitHub (row 1 and R1). The release workflow has not run: no tag yet. The image build with the digest, the apt pins and the pinned tool releases ran on this machine (Docker Desktop), not on CI; no SBOM of the image was produced yet. gitleaks may flag test fixtures and need an allowlist. The lockfile installed on Linux with Python 3.12 (Debian 12 and 13 containers); its Python 3.11-only pins were added from package metadata and never installed. No signed tags or signed artifacts |
-| 12 | Lab and benchmark | local | `lab/docker-compose.yml`: three web applications (Python, Node.js, PHP) and five infrastructure targets on a closed network, 29 planted issues in `lab/ground-truth.yaml`. `lab/verify.py` showed 29 of 29 present and 7 of 7 reach checks passing on 2026-12-05. `lab/score.py` scores a run's `findings.json` (found, missed, false positives, duplicates, time, tokens, cost; `--spread` for repeated runs); `tests/test_lab.py` checks ground truth, compose file, manifests and the scorer offline. `python lab/bench.py` is the one command: it ran end to end and gave 16 of 16 planted infrastructure issues with no false positive (run count, times and commit in [BENCHMARK.md](BENCHMARK.md)). Nightly `Lab` workflow written. Results and method in [BENCHMARK.md](BENCHMARK.md), one line in the README | **The numbers a 9 depends on do not exist yet.** No model has been run: not a strong one, not a small one, no three runs, no spread. No public suite has been run. The web applications (11 planted issues) have never been scored. The way to run a model is built (`python lab/bench.py --model-up DIR`, `--model-score`, `--model-summary`): AIRT in a container inside the lab, Claude Code on the desktop reaching it with `docker exec` (MCP server, guard hook, launchers), AIRT's own approval popup shown on the desktop through the display socket, an image and a folder with no file that names a planted issue, Chromium for figures. Checked on Windows 11 up to the point where the model starts: the popup provider reports a display, the MCP server lists its tools, the hook answers, a figure renders. No model run has been made with it yet. Chosen models: Claude Opus 5.5 and Claude Haiku 5.5 through Claude Code. |
-| 13 | Documentation | local | One page per new area: [SCOPE.md](SCOPE.md), [RECON.md](RECON.md), [INFRASTRUCTURE.md](INFRASTRUCTURE.md), [BENCHMARK.md](BENCHMARK.md) with `lab/README.md`, and [GUARD.md](GUARD.md). The README gained one paragraph, one diagram and the benchmark line (245 lines). Short pointers in the guide, features, trust-boundary, limitations and status pages; changelog entry and version 2.1.0. `tests/test_docs_consistency.py` checks that the operation-like names in code spans of selected pages are registered operations, classes, families, hints or lenses | The user reading them once |
+- The `ssh` and `runner` transports. Today a sweep measures from the machine AIRT runs on. A second vantage can
+  be declared and approved, and it answers `vantage_unavailable`.
+- Reach read from configuration the client hands over, and a finding where configuration and measurement
+  disagree. A configuration edge never says reachable.
+- `lab/score.py --reach` for sweeps.
+- A check that the evidence behind a reach claim came from the asset it names. Today AIRT checks that the asset
+  is in scope and that the evidence belongs to the run; the reviewer reads the evidence.
 
-## Decisions
+## 3. Proofs still owed
 
-- **Order.** Package 1 asks for a nightly job against the lab of package 12, so the nightly job lands with the
-  lab. The rest of package 1 lands first.
-- **One system.** Hosts and services become rows of the existing `surface` table and cells of the existing
-  coverage matrix. Recon tools join the existing tool catalog. The existing sealed runner gains a second network
-  mode. Nothing runs beside them.
-- **Old manifests keep their meaning.** A manifest without a `network` block allows what it allowed before: web
-  requests to its origins.
+- A guard refusal watched inside Codex. In Claude Code the guard refused a call during a model run.
+- The sealed runner on Linux and macOS Docker, `setup.sh` with a full engagement on Linux, and any run on macOS.
+- Live runs of the adapters: ZAP passive and active, a Burp Pro scan, a newman collection.
+- sqlmap, ffuf and nuclei through `run_shell` in the sealed runner against a live target. Their tests use stub
+  programs.
+- Pilot mode with a live free model, and the built-in chat with a paid provider and a real OS keychain.
 
-## Rework after the review of 2.1.0
+## 4. Depth
 
-A second review (of commit `ee88262`) scored 2.1.0 at 7.5 and listed nine packages, R1 to R9, each with a
-"Done when" line. `v2.1.0` is not tagged until R1 to R4 are done. The reviewer's probe script calls the real scope
-and guard functions with hostile input; its result on the current code is the baseline below.
-
-| Package | What it asks | State |
-|---|---|---|
-| R1 Green `main` | CI green on all six unit jobs; the lab workflow run once; `main` protected and worked through pull requests; `release.yml` runs the tests | CI is green on every job since `a43e631` (the Python 3.11 fault is fixed). `release.yml` now refuses to build unless the CI gate passed on the tagged commit. The lab workflow also runs on a push to `main` that touches the lab, the runner or the recon code, and the real-container firewall test is a CI job. CI and the lab workflow are green on `6dc0353` ([CI](https://github.com/suramya12/airt/actions/runs/47347029713), [lab](https://github.com/suramya12/airt/actions/runs/47347029721)), linked in STATUS.md. `main` is protected: a pull request and the `All checks` job are required, with no bypass for admins. [Pull request 1](https://github.com/suramya12/airt/pull/1) shows a failing test blocking the merge. Done |
-| R2 Model benchmark | A model mode in `lab/bench.py`, all four targets, a strong and a small model three times each, a public suite, results committed to a tracked folder, every commit hash in the doc real, never tear down a lab that was already running | A run path exists (`--model-up`: AIRT in the lab, Claude Code on the desktop, the analyst's own popup); no model run made. The review asks for something else: the built-in chat, and a lab-only approver that refuses any manifest outside the lab network and works only in the lab's container. Which of the two is the maintainer's decision. Done: results are tracked in `lab/results/`, `scripts/check_docs.py` (a CI step) compares the scripted row of BENCHMARK.md (planted, found, missed and false-positive counts) with `lab/results/scripted-infra.json` and checks that every cited commit exists, the cited commit is one of the public repository, and `lab/bench.py` never tears down a lab it did not start. Open: the model runs and the public suite |
-| R3 Guard denies by default | While a run is open refuse every `mcp__*` tool that is not AIRT's and every built-in tool not on a short list; protect the guard's own files in every session; fail closed when the guard throws | Done. The probe's guard section prints no FAIL and the fresh-session write to `.claude/settings.json` is refused; the same cases are unit tests (`tests/test_harness_guard.py`). Screen control for a handoff now needs the analyst's `AIRT_GUARD_TOOL_ALLOW` |
-| R4 Traffic behind the firewall | `probe_web`, `discover_content`, `check_default_credentials` through the gated container; the two third-party lookups gated or on a fixed allow list; a power for `audit_tls` and for `probe_web`; raw evidence for every operation | Done. The three operations send through `runner/httpprobe.py` in the gated container and AIRT's process holds no client for a target; the lookups are held by a list fixed in the code; `tls_audit` and `web_probe` are powers in the popup and refuse when unticked; every recon record names its raw output by hash (`tests/test_recon_ops.py`, `tests/test_recon_powers.py`, `tests/test_httpprobe.py`). In the lab the evidence of each of the three carries the firewall counters of its container (`tests/test_lab_live.py`) |
-| R5 Scope holes | IPv4-mapped IPv6; names that resolve to private ranges; third-party catalog coverage; IPv6 fail-closed in the container | Done. The probe's scope section prints no FAIL; 18 of 18 provider addresses and 20 of 20 names are recognised; the cases are unit tests (`tests/test_network_scope.py`, `tests/test_refresh_third_party.py`, `tests/test_netgate_firewall.py`). CI checks the catalog's age. Not covered: Azure outside Front Door, and reverse names for hosts resolved through `network.resolver` |
-| R6 A control per class | One control per infrastructure class as its own request and evidence; a false finding rejected for all thirteen; an unvalidated finding absent from the report body | Done. `tests/test_infra_controls.py` |
-| R7 Gates and inventory | Report says so when recon was not requested; recon gate on every attack operation; evidence ids on address records; the web application as an asset | Done. `tests/test_recon_gate.py` |
-| R8 Breadth | Template scanner in the gated container for known versions; more passive sources and a budgeted name brute force | Done: `scan_templates` with an allow list of 41 templates under SHA-256, three more passive sources, `guess_hosts`; the lab plants three issues only the templates find |
-| R9 Supply chain and hygiene | Digests for lab images, hashes in the lockfile, committed checksums, image scan, type checks for five core modules, coverage 90 for `netscope`, `netgate`, `guard`, a security linter, doc paths checked, the firewall test on every push, one test of the real popup | Done. Every row has a check that runs in CI. Lockfile hashes and `--require-hashes` installs, lab image digests, exact Debian versions from a dated archive: `scripts/check_release.py` (`supply_chain`), tested in `tests/test_release.py`. Tool files pinned by committed SHA-256: `airt/toolbelt.py`, `runner/fetch_tools.py`, `tests/test_toolbelt.py`. Runner image scan: the firewall job of `.github/workflows/ci.yml` (fails on a critical finding that has a fix, lists the high ones). `authz`, `scope_amend`, `ops`, `probe`, `runner` are type-checked (`pyproject.toml`). Coverage of `netscope`, `netgate`, `guard` is held at 90% by `scripts/check_coverage.py` (`tests/test_netgate_run.py` took `netgate` from 83% to 98%). `ruff check` runs the security rules. The real popup is driven in `tests/test_popup_real.py`. The recon samples in `tests/netlab.py` are described as hand-written. `scripts/check_docs.py` checks that the repository paths named in selected documents exist; the real-container firewall test runs on every push |
-
-Order of work: R3 and R5 first (the probe script proves them), then R1's own fixes, R4, R6, R7, R9, R8. R2 runs
-once its two decisions are made.
-
-## What is left, and who decides
-
-Everything in the brief that can be built and tested on one machine without a decision is built. The rest needs
-the maintainer.
-
-| Step | Why it waits |
-|---|---|
-| Model benchmark: Claude Opus 5.5 and Claude Haiku 5.5, three runs each on the infrastructure target, with the spread | Each run needs the maintainer at the desk for the approval popup, and draws on the Claude plan's limits. Steps in [BENCHMARK.md](BENCHMARK.md), Reproduce |
-| The three web applications as model targets | The model image has Chromium now; the prompt and the scoring were only exercised for `infra` |
-| A public benchmark suite | Which suite, and the cost of running it |
-| Restart Claude Code and watch one guard refusal; run the guard in Codex | Needs the client restarted by its user |
-
-The score in the brief follows the model numbers, which do not exist yet. Until they do, the honest claim is: the
-operations see all 16 planted infrastructure issues, the re-check accepts the true claims and rejects a false one,
-and no model has been measured.
+- Infrastructure: UDP, directory services, cloud beyond storage, default sign-ins beyond HTTP Basic.
+- The payload sweep for classes that need a callback or a second request (SSRF, XXE, stored XSS).
+- Checklist rows for the eight passive scanner alerts that link to none.
+- A stronger approval path (an organisation channel or an OS key signature) and signed manifests.
+- Coverage surfaces keyed by origin as well as by method and path.

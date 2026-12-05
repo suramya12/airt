@@ -300,7 +300,7 @@ def _measured(m: _Map, store: Store, run_id: str) -> dict[str, int]:
     than recon's (both stay in `sources`). It sets neither access nor permission. A decoy keeps its edges and is marked,
     and stays out of the counts."""
     stored = reach_probe.edges(store, run_id)
-    evidence = {s["sweep_id"]: s.get("evidence_id") for s in reach_probe.sweeps(store, run_id)}
+    evidence = {s.get("sweep_id"): s.get("evidence_id") for s in reach_probe.sweeps(store, run_id)}
     per: dict[str, dict[str, list[dict]]] = {}
     for e in stored:
         per.setdefault(str(e.get("address")), {}).setdefault(str(e.get("vantage")), []).append(e)
@@ -326,7 +326,7 @@ def _measured(m: _Map, store: Store, run_id: str) -> dict[str, int]:
                     m.decoys.setdefault(row["asset"], {"asset": row["asset"], "reasons": [why], "evidence_ids": [],
                                                        "at": entry["at"]})
             elif answered:
-                ids = [evidence[e["sweep_id"]] for e in found if evidence.get(e["sweep_id"])]
+                ids = [evidence[e.get("sweep_id")] for e in found if evidence.get(e.get("sweep_id"))]
                 _mark(row["reach"], ids, entry["at"], "measured")
                 up_somewhere = True
             shaky = shaky or (wobbly > 0 and not why)
@@ -360,7 +360,7 @@ def _proof(m: _Map, store: Store, run_id: str) -> int:
         row["proof"]["markers"] = [*row["proof"]["markers"], {
             "marker_id": mk["marker_id"], "status": mk["status"], "finding_id": mk.get("finding_id"),
             "placed_at": mk.get("placed_at"),
-            "removed_at": clean.get("at") if clean.get("outcome") in marker_log.CLOSED else None}][:MAX_EVIDENCE]
+            "removed_at": clean.get("at") if clean.get("outcome") == "removed" else None}][:MAX_EVIDENCE]
     return sum(1 for row in m.rows.values() if row["proof"]["actions"] or row["proof"]["markers"])
 
 

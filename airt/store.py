@@ -277,6 +277,19 @@ class Store:
             if outer:
                 self.conn.execute("COMMIT")
 
+    def events(self, run_id: str, type_: str) -> list[tuple[str, dict]]:
+        """(time, payload) of each event of one type in a run, oldest first. An unreadable payload is left out."""
+        out = []
+        for r in self.conn.execute("SELECT ts_utc, payload_json FROM events WHERE run_id=? AND type=? ORDER BY id",
+                                   (run_id, type_)):
+            try:
+                payload = json.loads(r["payload_json"])
+            except ValueError:
+                continue
+            if isinstance(payload, dict):
+                out.append((r["ts_utc"], payload))
+        return out
+
     def emit(self, run_id, type_: str, payload: dict | None = None) -> int:
         with self.tx():
             return auditlog.append(self.conn, run_id, type_, payload)

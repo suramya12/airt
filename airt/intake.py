@@ -14,7 +14,7 @@ from typing import Any
 
 import yaml
 
-from .common import OpError, projects_dir
+from .common import OpError, projects_dir, truthy
 from .netscope import normalize_host
 from .ops import op
 from .scope import load_manifest
@@ -59,7 +59,7 @@ def _network_block(domain, preset, default_credentials, cloud_checks) -> dict | 
     """The manifest's network block for an attack-path engagement: exactly one named host, never a wildcard or an
     address, and the recon powers of the chosen preset. None when no recon_* argument was given."""
     blank = (None, "")
-    wants_credentials, wants_cloud = _truthy(default_credentials), _truthy(cloud_checks)
+    wants_credentials, wants_cloud = truthy(default_credentials), truthy(cloud_checks)
     if domain in blank:
         if preset not in blank or wants_credentials or wants_cloud:
             raise OpError("recon_preset, recon_default_credentials and recon_cloud_checks need recon_domain", "bad_input")
@@ -163,7 +163,7 @@ def create_manifest(project, scope_id, origins, authorization_ref, environment,
                     else _as_dict(budgets, DEFAULT_BUDGETS)),
         "journeys_allowed": _as_list(journeys_allowed, []),
         "policies": _as_dict(policies, {}),
-        "tls": {"verify": _truthy(tls_verify)},
+        "tls": {"verify": truthy(tls_verify)},
         "active_testing": at,
     }
     if assessor:
@@ -189,7 +189,7 @@ def create_manifest(project, scope_id, origins, authorization_ref, environment,
         if "model_requests" in manifest:
             manifest["model_requests"]["max_requests"] = BUDGET_PRESETS["deep"]["model_requests"]
     dest = projects_dir() / project / "engagements" / f"{scope_id}.yaml"
-    if dest.exists() and not _truthy(overwrite):
+    if dest.exists() and not truthy(overwrite):
         raise OpError(f"manifest already exists: {dest} (pass overwrite to replace)", "exists")
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(".yaml.tmp")
@@ -272,5 +272,3 @@ def describe_scope(scope_id, project=None):
             "tls_verify": s.tls_verify, "policies": s.policies, "budgets": s.budgets}
 
 
-def _truthy(v) -> bool:
-    return v if isinstance(v, bool) else str(v).strip().lower() in ("1", "true", "yes")

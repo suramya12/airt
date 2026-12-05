@@ -45,7 +45,7 @@ class Net:
         assert tool == "nmap" and "-sT" in args and "-Pn" in args
         ports = ports_of(args[args.index("-p") + 1])
         addresses = args[args.index("-oX") + 2:]
-        self.calls.append({"ports": ports, "addresses": addresses})
+        self.calls.append({"ports": ports, "addresses": addresses, "args": list(args)})
         hosts = []
         for a in addresses:
             rows = []
@@ -404,3 +404,57 @@ def test_the_reach_map_carries_the_correlation_ids_that_prove_how_far_the_sweep_
         store.close()
     assert row["reach"]["shown"] and ids and row["proof"]["actions"] == ids
     assert row["proof"]["markers"] == [] and data["counts"]["proved"] == 1     # the probe reached it, nothing written
+
+
+def test_ports_nmap_folds_into_two_groups_keep_their_own_state():
+    """Above 25 ports of one state nmap prints a group, not the ports. Two groups name their ports; a refusal folded
+    into one must stay a refusal, and a port no group names stays unread."""
+    xml = ('<?xml version="1.0"?><nmaprun scanner="nmap"><host><address addr="203.0.113.2" addrtype="ipv4"/><ports>'
+           '<extraports state="closed" count="30"><extrareasons reason="conn-refused" count="30" ports="1-30"/>'
+           '</extraports><extraports state="filtered" count="30"><extrareasons reason="no-response" count="30" '
+           'ports="31-60"/></extraports><port protocol="tcp" portid="80"><state state="open"/></port></ports></host>'
+           '</nmaprun>')
+    got, reported = reach_probe._read(xml, {"203.0.113.2": {5, 30, 31, 80, 99}, "203.0.113.3": {80}})
+    assert reported == {"203.0.113.2"}                                    # .3 was asked and is not in the output
+    assert {k[1]: v[0] for k, v in got.items()} == {5: "refused", 30: "refused", 31: "no_answer", 80: "answered"}
+    assert reach_probe._spans("1-3, 7,x,70000,9-8") == {1, 2, 3, 7}
+
+
+def test_a_port_that_went_quiet_replaces_the_edge_the_map_showed(lab, monkeypatch):
+    lab.net({(A, 22): ["open", "open", "filtered"]})
+    assert lab.measure(targets=A, ports="22")["counts"]["answered"] == 1
+    monkeypatch.setattr(reach_probe, "SILENT_SAMPLE", 0)                 # no silent pair is sampled by luck
+    out = lab.measure(targets=A, ports="22,80")
+    assert out["counts"]["answered"] == 0
+    latest = {(e["address"], e["port"]): e for e in lab.edges()}          # the newest event for each pair
+    assert latest[(A, 22)]["result"] == "no_answer" and latest[(A, 22)]["confirmed"] and latest[(A, 22)]["probes"] == 2
+    assert (A, 80) not in latest                                          # never shown, not sampled: counted only
+    row = next(r for r in ops.call("reach_map", {"run_id": lab.run_id})["assets"] if r["asset"] == A)
+    assert not row["reach"]["shown"] and row["by_vantage"]["local"]["result"] == "no_answer"
+
+
+def test_an_address_the_probe_run_does_not_report_is_no_silence_and_what_was_sent_is_recorded(lab):
+    net = lab.net({(A, 22): ["open"]})
+
+    def skips_b(tool, args):                                              # the tool leaves B out, as it does a target it rejects
+        text = net(tool, args)
+        start = text.find(f'<host><status state="up" reason="user-set"/><address addr="{B}"')
+        return text if start < 0 else text[:start] + text[text.find("</host>", start) + len("</host>"):]
+
+    netlab.gate(lab.monkeypatch, skips_b)
+    e = refused(lambda: lab.measure(targets=f"{A},{B}", ports="22"))
+    assert e.code == "bad_tool_output" and "is not in it" in str(e) and lab.edges() == []
+    (sweep,) = netlab.events(lab.run_id, "reach.sweep")
+    assert sweep["status"] == "interrupted" and sweep["probes_sent"] == 3  # the control pair, then A and B once
+    probed = {p["target"]: p["probes"] for p in netlab.events(lab.run_id, reach_probe.PROBED)}
+    assert probed == {A: 1, B: 1, CONTROL: 1}
+
+
+def test_an_ipv6_address_is_probed_in_its_own_run_with_the_ipv6_switch(workspace, monkeypatch):
+    lab = Lab(workspace, monkeypatch, replace=[('addresses: ["203.0.113.0/28"]',
+                                                'addresses: ["203.0.113.0/28", "2001:db8::/126"]')])
+    net = lab.net({("2001:db8::1", 22): ["open"], (A, 22): ["open"]})
+    out = lab.measure(targets=f"{A},2001:db8::1", ports="22")
+    assert out["counts"]["answered"] == 2
+    runs = [c for c in net.calls if c["addresses"] != [CONTROL]]
+    assert all(("-6" in c["args"]) == (c["addresses"] == ["2001:db8::1"]) for c in runs) and len(runs) == 4

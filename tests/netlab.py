@@ -100,12 +100,22 @@ def fixture(name: str) -> str:
     return (FIXTURES / name).read_text(encoding="utf-8")
 
 
+def _listing_every_address(xml: str, args) -> str:
+    """nmap -Pn lists a <host> for every address it scanned, open ports or not: add one (no ports) for each address
+    asked that the sample does not hold."""
+    asked = args[args.index("-oX") + 2:] if "-oX" in args else []
+    extra = "".join(f'<host><status state="up" reason="user-set"/><address addr="{a}" addrtype="'
+                    f'{"ipv6" if ":" in a else "ipv4"}"/></host>\n' for a in asked if f'addr="{a}"' not in xml)
+    return xml.replace("</nmaprun>", extra + "</nmaprun>")
+
+
 def nmap_answers(tool, args):
     if tool == "nmap":
         if "-sV" in args:
             return fixture("nmap_service.xml")
         ports = args[args.index("-p") + 1]
-        return fixture("nmap_control.xml") if ports == "8080" else fixture("nmap_scan.xml")
+        sample = fixture("nmap_control.xml") if ports == "8080" else fixture("nmap_scan.xml")
+        return _listing_every_address(sample, args)
     if tool == "sslscan":
         return fixture("sslscan.xml")
     if tool == "dig":

@@ -3,7 +3,8 @@ Rows come from airt/reach.py (`report_data`, the same data as the reach_map oper
 pack); nothing is recomputed here."""
 from __future__ import annotations
 
-import html as _html
+
+from .report_cells import _e, _lines, _td
 
 TITLE = "Reach map"
 NOTE = ("Reach means the asset answered AIRT. Access means it accepted a sign-in or a session. Permission means it "
@@ -104,22 +105,13 @@ def lines(data: dict) -> list[str]:
         out.append(f"Likely decoys: {_names([d['asset'] for d in data['decoys']])}. They stay in the map and "
                    "out of the counts, and none of them is reported as a finding.")
     if counts.get("proved"):
+        marks = [m for a in data.get("assets") or [] for m in (a.get("proof") or {}).get("markers") or []]
+        left = sum(1 for m in marks if not m.get("removed_at"))
         out.append(f"{counts['proved']} asset(s) carry proof a defender can match in their own records: the "
                    "correlation id of each probe that reached them, and any proof marker with the time AIRT "
-                   "removed it. Nothing was left behind.")
+                   "removed it. " + ("Nothing was left behind." if not left else
+                                     f"{left} marker(s) are still in place; the Proof column says which."))
     return out
-
-
-def _cell(v) -> str:
-    return "<br>".join(str(p).replace("|", "\\|") for p in str(v).split("\n"))
-
-
-def _e(v) -> str:
-    return _html.escape(str(v), quote=True)
-
-
-def _td(v) -> str:
-    return "<td>" + "<br>".join(_e(p) for p in str(v).split("\n")) + "</td>"
 
 
 def _more(data: dict) -> str:
@@ -129,7 +121,7 @@ def _more(data: dict) -> str:
 
 def render_md(data: dict) -> list[str]:
     out = [f"## {TITLE}", "", NOTE, "", "| " + " | ".join(HEAD) + " |", "|" + " --- |" * len(HEAD)]
-    out += ["| " + " | ".join(_cell(v) for v in r) + " |" for r in rows(data)]
+    out += ["| " + " | ".join(_lines(v) for v in r) + " |" for r in rows(data)]
     out += [""]
     for text in [_more(data), *lines(data)]:
         if text:

@@ -2,9 +2,9 @@
 
 Status: design agreed with the maintainer on 2026-12-05.
 Part 1 is built except opening the console when AIRT starts; part 2 is partly built (see there); the lab
-extension is built; of part 3 the stop-line record and its report section are built (2.5.0) and the reach
-mapping is not; of part 4 the detection scorecard, the activity export, the credential queue, proof markers and the
-console's Command view are built (2.6.0).
+extension is built; part 3 is built (the stop-line record, its report section and the reach map; measured reach
+has its own page, [DESIGN-reach.md](DESIGN-reach.md)); of part 4 the detection scorecard, the activity export, the credential queue, proof markers and the
+console's Command view are built.
 This file states what each part does, its bounds, and how it is accepted. It holds no test content.
 
 ## Goal
@@ -150,7 +150,7 @@ The score for a run:
   5. why AIRT stopped.
 - Planted markers, when used, are named in the popup, tracked in the exit ledger and removed.
 
-Built so far (2.5.0): `record_stop_line` writes the stop-line record against a finding, `list_paths` lays out
+Built: `record_stop_line` writes the stop-line record against a finding, `list_paths` lays out
 each chain of findings with its stop lines, and the report shows them under Attack paths. Both operations read
 and record; neither sends a request.
 

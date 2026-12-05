@@ -87,6 +87,12 @@ Reach mapping goes wrong in known ways. Each one has a rule:
    `propose_finding` and validation, and severity still follows what AIRT demonstrated.
 6. **A decoy read as an asset.** An address that answers alike on many ports, or whose answers change between
    reads, gets the `likely_decoy` verdict with its reasons. Decoys stay in the map and out of the counts.
+7. **An old answer read as today's.** A pair the map shows answering is probed again on every sweep that covers
+   its address. A port that closed since becomes a confirmed refusal or silence, and the inventory's port
+   state follows.
+8. **Not probed read as silent.** A probe run that fails, or whose output leaves out an address it was asked
+   about, concludes nothing: the sweep is recorded as interrupted with what was sent, and no edge is written
+   for the missing address. An IPv6 address is probed in a run of its own.
 
 ## Proving depth: the correlation id and the marker
 

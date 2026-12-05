@@ -9,7 +9,6 @@ finding's validation, review status or severity, and nothing here retries a requ
 replay per check. `list_drift` and the report read the events back."""
 from __future__ import annotations
 
-import json
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
@@ -49,19 +48,6 @@ def _ts(value) -> datetime | None:
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
 
 
-def _events(store: Store, run_id: str, type_: str) -> list[tuple[str, dict]]:
-    out = []
-    for r in store.conn.execute("SELECT ts_utc, payload_json FROM events WHERE run_id=? AND type=? ORDER BY id",
-                                (run_id, type_)):
-        try:
-            payload = json.loads(r["payload_json"])
-        except ValueError:
-            continue
-        if isinstance(payload, dict):
-            out.append((r["ts_utc"], payload))
-    return out
-
-
 def _key(req: dict) -> tuple[str, str]:
     return str(req.get("method") or "GET").upper(), str(req.get("url") or "")
 
@@ -90,7 +76,7 @@ class _State:
                     cache[evidence_id] = None
             return cache[evidence_id] or ("", str(target or ""))
 
-        for ts, p in _events(store, run_id, VALIDATED):
+        for ts, p in store.events(run_id, VALIDATED):
             fid, evidence = str(p.get("finding_id")), p.get("evidence") or []
             if p.get("method") == "recheck" or not evidence or infra_validate.is_recon_evidence(store, evidence[0]):
                 self.other.add(fid)                        # a scan re-check: never replaced by or replacing a replay
@@ -102,7 +88,7 @@ class _State:
                 continue
             self.http.setdefault(fid, {})[_key(req)] = {"ts": ts, "payload": p, "req": req, "ev_row": ev_row}
         for kind, into in ((EVENT, self.rechecks), (FAILED, self.failures)):
-            for _, p in _events(store, run_id, kind):
+            for _, p in store.events(run_id, kind):
                 into.setdefault((str(p.get("finding_id")), key_of(p.get("baseline_evidence_id"), p.get("target"))),
                                 []).append(p)
 

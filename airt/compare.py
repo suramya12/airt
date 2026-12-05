@@ -10,8 +10,8 @@ import re
 from urllib.parse import urlsplit
 
 from . import coverage
-from .common import OpError, data_root
-from .ops import _truthy, op
+from .common import data_root, OpError, truthy
+from .ops import op
 from .scope import load_manifest
 from .store import Store
 
@@ -109,7 +109,7 @@ def compare_runs(run_a, run_b, write_markdown=False):
     store = Store(data_root())
     try:
         res = compare(store, str(run_a).strip(), str(run_b).strip())
-        if _truthy(write_markdown):
+        if truthy(write_markdown):
             folder = store.data_root / "exports" / res["run_b"]
             folder.mkdir(parents=True, exist_ok=True)
             path = folder / f"compare-{res['run_a']}.md"

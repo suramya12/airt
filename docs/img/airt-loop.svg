@@ -64,7 +64,7 @@
     <rect class="card" x="446" y="390" width="320" height="160" rx="18"/>
     <circle cx="484" cy="428" r="22" fill="#1E3A5F"/><text class="n" x="484" y="436" text-anchor="middle">7</text>
     <text class="t" x="476" y="500">Prove + reflect</text>
-    <text class="s" x="476" y="532">control, ten gates, six lenses</text>
+    <text class="s" x="476" y="532">control, eleven gates, six lenses</text>
   </g>
   <g>
     <rect class="card" x="66" y="390" width="320" height="160" rx="18" style="stroke:#2DA44E;stroke-width:4"/>

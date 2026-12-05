@@ -224,6 +224,15 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   enough distinct families were tried on that surface and param, and names the missing ones: that refusal is final
   until you try them. `vulnerable` needs one proving request. Toolbelt runs count as the families their catalog
   entry declares. Read the class playbook with `read_skill` (pass `run_id`) before testing it; the critique checks it.
+- **Payload sweep first.** For `sqli`, `nosqli`, `ldap_injection`, `xss_reflected`, `path_traversal`, `ssti`, `open_redirect`, `command_injection` and `crlf_injection`,
+  start with `sweep_surface(run_id, surface_id)` (every open cell of one surface) or `sweep_param(run_id,
+  surface_id, param, test_class)` (one cell, more entries per family). AIRT sends its own curated payloads through
+  the same gate as `send_request`, checks each response with a detector, and repeats a hit and compares it with a
+  fresh control. A `candidate` is not a finding yet: `propose_finding` with its evidence ids, then
+  `validate_finding`. A `lead` needs your own follow-up request. `no_signal` counts toward the depth floor and
+  proves nothing: where the parameter matters, go deeper by hand (`lookup_payloads` returns more entries to
+  adapt). `needs_session` means the surface wants a signed-in session: pass `session`. A sweep never varies a
+  request to get past a firewall; a blocked family says `blocked`.
 - **Workflows and the access matrix.** `add_workflow` records a multi-step flow and its assumptions as
   `business_logic` cells (param `WF1.A1`); break each one with `test_family` requests on your own test accounts.
   With two or more sessions call `access_matrix`, send one request per session and anonymous for each cell, and
@@ -260,7 +269,8 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   `vantage_unreliable` and publishes nothing; one whose control cannot be measured runs with `baseline: none`,
   and then silence establishes nothing about either the position or the network. An address that answers alike on
   many ports is marked `likely_decoy`: say so and do not report it as a finding. An open port is not a finding
-  either; it is a surface to test. You never create a position to measure from: a vantage is one the client
+  either; it is a surface to test. A pair the map already shows answering is probed again on every sweep, so a
+  port that closed stops showing reach. You never create a position to measure from: a vantage is one the client
   provisioned and the analyst authorized.
 - **Infrastructure runs.** When the manifest asks for port scanning, map each host first (`scan_ports`,
   `identify_service`, `audit_tls`): until then every attack operation and every cell on that host answers
@@ -309,7 +319,8 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   and move to other work. Do not alter the request to get around the change. Call `recheck_findings` without a
   finding before the report, and read `list_drift` for what stopped reproducing and when.
 - **Claim levels.** Each finding carries `claim_level`: `discovered` (a sign of it), `verified` (the proof replayed
-  with a control, or the analyst confirmed it) and `demonstrated` (an approved change went through). Say which level
+  with a control, or the analyst confirmed it) and `demonstrated` (an approved change went through). A validation with no control on record stays
+  `discovered`. Say which level
   a finding has, and never describe a discovered finding as proved. A stop line may say what its evidence
   establishes with `establishes`: `reach` (the asset answers), `access` (it let AIRT in) or `permission` (it let AIRT
   act). One never implies the next.
@@ -323,5 +334,6 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   first-tier cells of every surface first, and `coverage_status.pace` says how many open cells fit in the time
   left. Cells still open at the end stay open: the report lists them as untested.
 - **Never end your turn while `coverage_status` says incomplete, unless it reports a hard stop; then say which and
-  what the analyst can change.** A Stop hook (`airt hook-stop`) and `airt chat` send you back if you try. When it
+  what the analyst can change.** In Claude Code a Stop hook (`airt hook-stop`) sends you back if you try, and so does `airt chat`; Codex has no
+  such hook, so there the rule is yours to keep. When it
   says `complete`, call `complete_run`, then `build_report` (a draft; `final=true` after the analyst confirms).

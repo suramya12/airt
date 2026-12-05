@@ -22,7 +22,8 @@ SQL_ERRORS = [
     r"Warning: mysqli?_", r"mysql_fetch_\w+", r"SQLSTATE\[\w+\]", r"SQLSTATE\s*=?\s*\d{5}", r"\bORA-\d{5}\b",
     r"PostgreSQL.{0,40}ERROR", r"pg_query\(\)", r"unterminated quoted string", r"syntax error at or near",
     r"Microsoft OLE DB Provider", r"ODBC SQL Server Driver", r"Unclosed quotation mark after the character string",
-    r"Incorrect syntax near", r"SQLite3?::", r"sqlite3\.OperationalError", r"near \".{0,20}\": syntax error",
+    r"Incorrect syntax near", r"SQLite3?::", r"sqlite3\.OperationalError", r"near (?:\"|&quot;|&#34;).{0,40}?(?:\"|&quot;|&#34;): syntax error",
+    r"unrecognized token: (?:\"|&quot;|&#34;)",
     r"SQLITE_ERROR", r"java\.sql\.SQL\w*Exception", r"com\.mysql\.jdbc", r"org\.postgresql\.util\.PSQLException",
     r"Dynamic SQL Error", r"quoted string not properly terminated",
 ]
@@ -80,14 +81,6 @@ def _elapsed(s) -> int:
         return 0
 
 
-def _first(patterns, text: str):
-    for p in patterns:
-        m = re.search(p, text, re.I)
-        if m:
-            return p, m.group(0)
-    return None, None
-
-
 def _new_signature(patterns, baseline, probe):
     """(pattern, text) of the first signature present in the probe and absent in the baseline."""
     base, body = _body(baseline), _body(probe)
@@ -114,7 +107,6 @@ def sql_error(baseline, probe) -> dict:
 
 
 # ------------------------------------------------------------------ reflection
-_ENCODED = re.compile(r"&lt;|&#0*60;|&#x0*3c;|\\u003c|\\x3c|%3c", re.I)
 
 
 def reflection(baseline, probe, marker: str, payload: str = "") -> dict:
@@ -279,7 +271,6 @@ def header_injection(baseline, probe, name: str, value: str | None = None) -> di
 TIMING_FAMILIES = {"time_blind", "time_differential", "where_js_timing", "blind_timing"}
 BOOLEAN_FAMILIES = {"boolean_blind", "always_true_filter"}
 SQL_CLASSES = {"sqli", "nosqli", "ldap_injection"}
-REFLECTION_CLASSES = {"xss_reflected", "xss_stored", "host_header", "cache_poisoning"}
 
 
 def wants_pair(vuln_class: str, family: str) -> bool:

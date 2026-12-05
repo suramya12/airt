@@ -4,7 +4,8 @@ A lead is a version match, never a finding. Rows come from airt/components.py re
 `components`); nothing is recomputed here."""
 from __future__ import annotations
 
-import html as _html
+
+from .report_cells import _cell, _e
 
 HEAD = ("Component", "Version", "How it was seen", "Leads")
 NOTE = ("Components AIRT could name from responses it received and from dependency lists. A lead is a version that "
@@ -31,18 +32,10 @@ def _more(items: list[dict]) -> str:
     return f"Showing {MAX_ROWS} of {len(items)} components." if len(items) > MAX_ROWS else ""
 
 
-def _cell(v) -> str:
-    return str(v).replace("|", "\\|").replace("\n", " ")
-
-
 def render_md(items: list[dict]) -> list[str]:
     out = ["## Components", "", NOTE, "", "| " + " | ".join(HEAD) + " |", "|" + " --- |" * len(HEAD)]
     out += ["| " + " | ".join(_cell(v) for v in r) + " |" for r in rows(items)]
     return out + ([""] + [_more(items)] if _more(items) else []) + [""]
-
-
-def _e(v) -> str:
-    return _html.escape(str(v), quote=True)
 
 
 def render_html(items: list[dict]) -> str:

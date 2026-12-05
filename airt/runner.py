@@ -39,7 +39,6 @@ DEFAULTS = {"mode": "host", "image": "airt-runner:1", "memory": "2g", "cpus": 2,
 WINDOWS_DOCKER = r"C:\Program Files\Docker\Docker\resources\bin\docker.exe"
 RELAY_PORT = 3128
 WORK_MOUNT = "/work"
-TOOLS_DIR = "/opt/airt/tools"
 RELAY_SCRIPT = "/opt/airt/relay.py"
 PROBE_SCRIPT = "/opt/airt/probe.py"
 SELFTEST_MAX_AGE_S = 24 * 3600
@@ -48,9 +47,6 @@ BLOCKED_PROBE_URL = "http://airt-selftest-blocked.invalid/"
 LEAK_TCP_TARGET = ("1.1.1.1", 443)
 LEAK_DNS_TARGET = ("example.com", 443)
 DOCKER_TIMEOUT = 30
-KINDS = ("version", "image_inspect", "network_inspect", "network_create", "network_rm", "network_ls",
-         "bridge_gateway", "relay_run", "network_connect", "relay_probe", "run", "kill", "rm_force", "ps_run",
-         "ps_all", "build")
 
 
 # ----------------------------------------------------------------------------- configuration
