@@ -152,9 +152,31 @@ def _fill(template: str, marker: str) -> str:
     return template.replace("{MARKER}", marker).replace("{SPLIT}", split)
 
 
-def _needs_session(summary: dict) -> bool:
+SECRET_FIELD = re.compile(r"(?i)^(pass(word|wd|code|phrase)?|pwd|otp|pin)$")
+
+
+def _sign_in(surface: dict) -> bool:
+    """A surface that takes a password or a one-time code: refusing a made-up one is how it answers everybody."""
+    names = [str(p.get("name") if isinstance(p, dict) else p) for p in json.loads(surface.get("params") or "[]")]
+    return any(SECRET_FIELD.match(re.sub(r"[^A-Za-z]", "", n)) for n in names)
+
+
+CREDENTIAL_NAME = re.compile(r"pass(?!port)|pwd")
+CHANGE_WORD = re.compile(r"new|conf|repeat|again|verify|retype")
+
+
+def _credential_change(surface: dict) -> bool:
+    """A form that sets a password: two password fields, or one named as the new or the repeated one."""
+    names = [re.sub(r"[^a-z]", "", str(p.get("name") if isinstance(p, dict) else p).lower())
+             for p in json.loads(surface.get("params") or "[]")]
+    secret = [n for n in names if CREDENTIAL_NAME.search(n)]
+    return len(secret) >= 2 or any(CHANGE_WORD.search(n) for n in secret)
+
+
+def _needs_session(summary: dict, surface: dict | None = None) -> bool:
     loc = next((v for k, v in (summary["headers"] or []) if str(k).lower() == "location"), "")
-    return summary["status"] in (401, 403) or (300 <= summary["status"] < 400 and "login" in str(loc).lower())
+    refused = summary["status"] in (401, 403) or (300 <= summary["status"] < 400 and "login" in str(loc).lower())
+    return refused and not (surface is not None and _sign_in(surface))
 
 
 # ------------------------------------------------------------------ the sweep
@@ -384,6 +406,11 @@ def _sweep_cell(run_id: str, surface: dict, origins: list[str], name: str, cls: 
     base = pilot.baseline_request(surface, name, origins[0])
     if _where(base, name) is None:
         raise OpError(f"surface {surface['id']} has no parameter {name} in its query or body", "not_found")
+    if session is not None and _credential_change(surface):
+        raise OpError(f"surface {surface['id']} sets a password, and session '{session}' is signed in: a sweep would "
+                      "change that account's password and lock the run out of it. Nothing was sent. Test the form "
+                      "with single send_request calls that cannot change the password (they count for its cells), "
+                      "or record its cells blocked with a note naming credential_change", "credential_change")
     sw = Sweeper(run_id, cls, name, session, origins, cap)
     first = sw.send(base, f"sweep {cls}: baseline", blocks=False)      # a refusal here is raised as it is
     bsum = pilot._summary(first)
@@ -391,7 +418,7 @@ def _sweep_cell(run_id: str, surface: dict, origins: list[str], name: str, cls: 
     out: dict[str, Any] = {"run_id": run_id, "surface_id": str(surface["id"]), "param": name, "test_class": cls,
                            "session": session, "baseline": {"evidence_id": bid, "status": bsum["status"]},
                            "requests_sent": 1, "stopped": None, "families": [], "candidates": 0, "leads": 0}
-    if session is None and _needs_session(bsum):
+    if session is None and _needs_session(bsum, surface):
         out.update(verdict="needs_session", next="The baseline was refused or sent to a login page: run session_list "
                    "or session_from_account, then call again with session set. Nothing was probed.")
         return out
@@ -464,7 +491,10 @@ def sweep_param(run_id, surface_id, param, test_class, families=None, per_family
     "open coverage cell there, AIRT runs sweep_param with one entry per family, in class order, until max_requests "
     "(20 to 400, default 120) is used up or the run stops it. classes narrows it. It sends real requests under the "
     "run's approval, budgets and scope, through send_request, and proposes nothing and closes no cell. A "
-    "needs_session answer on the first cell means the surface wants a signed-in session: pass session.",
+    "needs_session answer on the first cell means the surface wants a signed-in session: pass session (a form "
+    "that takes a password is swept as it is). With a session, a form that sets a password is refused "
+    "(credential_change) and nothing is sent: a sweep would change the signed-in account's password. "
+    "record_coverage with tested_clean and no evidence_ids takes the sweep's requests for the cell.",
     exposure="active")
 def sweep_surface(run_id, surface_id, classes=None, session=None, max_requests=120):
     ok_classes = sweepable_classes()

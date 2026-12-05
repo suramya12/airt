@@ -43,7 +43,7 @@ def test_scanner_import_groups_issues_and_counts_urls(workspace, tmp_path):
     assert (first["source_alerts"], first["findings"], first["out_of_scope_dropped"]) == (6, 3, 1)
     second = call("zap_import_report", run_id=run_id, report_path=file)
     assert second["findings"] == 0 and second["duplicates_merged"] == 5
-    entries = call("list_findings", run_id=run_id)["findings"]
+    entries = call("list_findings", run_id=run_id, view="full")["findings"]
     grouped = next(f for f in entries if f["tool_ref"] == "10020" and f["cwe"] == "1021")
     assert len(grouped["instances"]) == 2
     assert grouped["alerts_by_url"] == {ws.target + "/a?x=": 2, ws.target + "/b": 1}
@@ -71,7 +71,7 @@ def test_common_passive_zap_alerts_map_to_bundled_wstg_rows(workspace, tmp_path)
     assert call("zap_import_report", run_id=run_id, report_path=file)["mapped_to_rows"] == len(expected)
     store = Store(ws.data)
     try:
-        for f in call("list_findings", run_id=run_id)["findings"]:
+        for f in call("list_findings", run_id=run_id, view="full")["findings"]:
             row = store.get_row(run_id, f["row_id"])
             assert wstg_id(row) == "WSTG-" + expected[f["tool_ref"]]
     finally:
@@ -99,10 +99,10 @@ def test_model_finding_supersedes_lead_then_attaches_matching_instances(workspac
     assert prefix["attached_to"] == fid and prefix["merge_reason"] == "same_path_prefix_and_parameter"
     for separate in (propose("/other/1"), propose("/app/5", "other")):
         assert separate["attached_to"] is None and fid in separate["related"]
-    entries = call("list_findings", run_id=run_id)["findings"]
+    entries = call("list_findings", run_id=run_id, view="full")["findings"]
     assert all(f["superseded_by"] == fid for f in entries if f["source_kind"] == "tool")
     split = call("split_instance", finding_id=fid, instance_id=attached["instance_id"])
-    entries = {f["finding_id"]: f for f in call("list_findings", run_id=run_id)["findings"]}
+    entries = {f["finding_id"]: f for f in call("list_findings", run_id=run_id, view="full")["findings"]}
     moved = entries[split["finding_id"]]
     assert [i["instance_id"] for i in moved["instances"]] == [attached["instance_id"]]
     assert len(entries[fid]["instances"]) == 3 and moved["related"] == [fid] and moved["evidence_ids"]

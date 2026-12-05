@@ -148,3 +148,10 @@ def test_a_parallel_batch_never_overruns_the_request_budget(workspace, site):
     finally:
         store.close()
     assert sent == 4                                                     # exactly the budget, not one more
+
+
+def test_an_item_takes_the_body_slice_inputs_send_request_takes(workspace, site):
+    ws, run_id = start(workspace, site)
+    out = ops.call("send_requests", {"run_id": run_id, "items": [
+        {"method": "GET", "url": site + "/a", "body_offset": 0, "body_length": 200}]})
+    assert out["sent"] == 1 and out["refused"] == 0 and out["results"][0]["ok"]

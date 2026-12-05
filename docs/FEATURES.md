@@ -111,7 +111,8 @@ infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to t
   model only small JSON jobs, so OpenRouter free models and local models finish a run. See
   [Pick your chat client](GUIDE.md#pick-your-chat-client).
 - **It backs off a struggling target.** After five network errors in a row AIRT holds model requests (30 seconds,
-  doubling up to 10 minutes); `target_health` shows the hold.
+  doubling up to 10 minutes); `target_health` shows the hold. When nothing has answered for ten minutes the run
+  stops and names the last answer it has, so you can check whether the target is down.
 
 ### Prove what it finds
 

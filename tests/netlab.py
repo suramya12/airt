@@ -136,6 +136,7 @@ def start(workspace, monkeypatch, untick=(), extra="", authorize=True, origin=No
         text = text.replace(old, new)
     ws.manifest.write_text(text, encoding="utf-8")
     monkeypatch.setattr(netgate, "system_resolver", lambda host: RESOLVE.get(host, ([], [])))
+    monkeypatch.setattr(recon, "runner_problem", lambda: None)       # the tools are stand-ins: see gate()
     args = {**start_args(ws), **({"target_url": origin} if origin else {})}
     run_id = ops.call("start_engagement", args)["run_id"]
     popup = Ticks(untick)

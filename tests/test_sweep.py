@@ -1,6 +1,7 @@
 """sweep_param (airt/sweep.py): AIRT's own first pass over one cell, offline against the bundled demo app.
 Demo parameters used: /search q (reflected, SQL-error echo), /item id (SQL-error echo) and /page content (a
 routing value the demo answers 404 for anything unknown: not injectable)."""
+import json
 import re
 from urllib.parse import parse_qsl, urlsplit
 
@@ -398,3 +399,61 @@ def test_a_parameter_that_refuses_the_made_up_word_is_swept_from_a_number(worksp
     sweep(ws, run_id, "/page", "content", "sqli", families=["error_based"], per_family=1)
     assert value_of(fake.calls[0]) == value_of(fake.calls[1])[:-1] and not value_of(fake.calls[0]).isdigit()
 
+
+def test_a_sign_in_form_that_refuses_a_made_up_password_is_swept_all_the_same(workspace, monkeypatch):
+    ws, run_id = start_demo(workspace)
+    ops.call("add_surface", {"run_id": run_id, "method": "GET", "path": "/signin", "params": ["username", "password"]})
+    fake = Fake(monkeypatch, lambda args: (401, [("Content-Type", "text/html")], "<p>Sign-in failed</p>"))
+    out = sweep(ws, run_id, "/signin", "username", "sqli")
+    assert out["verdict"] == "swept" and out["requests_sent"] > 1 and len(fake.calls) > 1
+    assert out["candidates"] == 0 and out["families"]
+
+
+def test_a_swept_cell_is_recorded_clean_without_naming_its_evidence(workspace):
+    ws, run_id = start_demo(workspace)
+    sid = surface_id(ws, run_id, "/page")
+    out = sweep(ws, run_id, "/page", "content", "sqli")
+    assert out["candidates"] == 0 and out["leads"] == 0
+    cell = {"surface_id": sid, "param": "content", "vuln_class": "sqli", "status": "tested_clean",
+            "note": "swept, no signal"}
+    ops.call("record_coverage", {"run_id": run_id, "cells": [cell]})
+    store = Store(ws.data)
+    try:
+        row = store.conn.execute("SELECT status, evidence_ids FROM coverage WHERE run_id=? AND surface_id=? AND "
+                                 "param='content' AND vuln_class='sqli'", (run_id, sid)).fetchone()
+        mine = {r[0] for r in store.conn.execute("SELECT evidence_id FROM coverage_attempts WHERE run_id=? AND "
+                                                 "surface_id=? AND param='content' AND vuln_class='sqli'", (run_id, sid))}
+    finally:
+        store.close()
+    kept = set(json.loads(row["evidence_ids"]))
+    assert row["status"] == "tested_clean" and mine and kept & mine
+    # a cell nothing was sent for still needs its evidence named
+    other = dict(cell, vuln_class="xss_reflected")
+    assert refused(lambda: ops.call("record_coverage", {"run_id": run_id, "cells": [other]}))
+
+
+def test_a_form_that_sets_a_password_is_not_swept_under_a_session(workspace, monkeypatch):
+    from airt import sweep as engine
+    ws, run_id = start_demo(workspace)
+    ops.call("add_surface", {"run_id": run_id, "method": "GET", "path": "/account/secret",
+                             "params": ["password_new", "password_conf", "Change"]})
+    fake = Fake(monkeypatch, lambda args: (200, [("Content-Type", "text/html")], "<p>Changed</p>"))
+    for call in (lambda: sweep(ws, run_id, "/account/secret", "Change", "sqli", session="account:someone"),
+                 lambda: ops.call("sweep_surface", {"run_id": run_id, "session": "account:someone",
+                                                    "surface_id": surface_id(ws, run_id, "/account/secret")})):
+        with pytest.raises(OpError) as err:
+            call()
+        assert err.value.code == "credential_change" and "Nothing was sent" in str(err.value)
+    assert fake.calls == []
+    # the refusal is a reason the cell may be recorded blocked
+    sid = surface_id(ws, run_id, "/account/secret")
+    out = ops.call("record_coverage", {"run_id": run_id, "cells": [{
+        "surface_id": sid, "param": "Change", "vuln_class": "sqli", "status": "blocked",
+        "note": "credential_change: the sweep would change the signed-in account's password"}]})
+    assert out["recorded"] == 1
+
+    def shape(*names):
+        return engine._credential_change({"params": json.dumps([{"name": n} for n in names])})
+    assert shape("password_new", "password_conf") and shape("newPassword") and shape("pass1", "pass2")
+    assert shape("oldpass", "newpass") and shape("confirm_pwd")
+    assert not shape("username", "password") and not shape("passport_number", "name") and not shape("q")

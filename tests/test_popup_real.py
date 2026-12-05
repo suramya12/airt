@@ -88,8 +88,44 @@ def test_declining_in_the_real_popup_grants_nothing(workspace, monkeypatch, popu
     ws, run_id, _ = netlab.start(workspace, monkeypatch, authorize=False)
     hands = Hands(press="Decline")
     out = ops.authorize_active_with_provider(popup(hands), run_id)
-    assert out["status"] == "declined" and len(hands.boxes) == 9
+    assert out["status"] == "declined" and len(hands.boxes) == 9, out
     netlab.gate(monkeypatch)
     with pytest.raises(OpError) as e:
         ops.call("scan_ports", {"run_id": run_id, "target": netlab.HOST})
     assert e.value.code == "active_not_authorized"
+
+
+def test_a_window_that_fails_to_open_once_is_tried_once_more(monkeypatch):
+    import tkinter
+    monkeypatch.setattr(provider, "WINDOW_RETRY_S", 0)
+    calls = []
+
+    class Tcl:
+        TclError = tkinter.TclError
+
+        @staticmethod
+        def Tk():
+            calls.append(1)
+            if len(calls) == 1:
+                raise tkinter.TclError("Can't find a usable init.tcl")
+            return "window"
+
+    assert provider._open_window(Tcl) == "window" and len(calls) == 2
+
+
+def test_a_display_that_is_missing_is_reported_after_the_second_try(monkeypatch):
+    import tkinter
+    monkeypatch.setattr(provider, "WINDOW_RETRY_S", 0)
+    calls = []
+
+    class Tcl:
+        TclError = tkinter.TclError
+
+        @staticmethod
+        def Tk():
+            calls.append(1)
+            raise tkinter.TclError("no display name")
+
+    with pytest.raises(provider.PresenceUnavailable) as e:
+        provider._open_window(Tcl)
+    assert len(calls) == 2 and "no display name" in str(e.value)

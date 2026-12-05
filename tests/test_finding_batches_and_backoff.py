@@ -100,3 +100,35 @@ def test_backoff_caps_and_ignores_incomplete_redirect_hops(workspace, monkeypatc
     held = call("target_health", run_id=run_id)
     assert held["state"] == "target_unavailable" and held["consecutive_network_errors"] == 12
     assert held["backoff_seconds"] == held["retry_after_seconds"] == 600
+
+
+def test_a_target_that_stays_silent_becomes_the_hard_stop_and_one_answer_clears_it(workspace, monkeypatch):
+    ws, run_id = make_run(workspace)
+    clock = datetime(2026, 12, 3, tzinfo=timezone.utc)
+
+    def now():
+        return clock.isoformat()
+
+    monkeypatch.setattr(auditlog, "now_iso", now)
+    monkeypatch.setattr(probe, "now_iso", now)
+    fetch = Mock(return_value=(200, Message(), b"local response", 1))
+    monkeypatch.setattr(probe, "_fetch", fetch)
+
+    def send():
+        return bridge.invoke("send_request", {"run_id": run_id, "method": "GET", "url": ws.target + "/"})
+
+    ok, first = send()
+    assert ok
+    fetch.side_effect = OSError("offline fixture")
+    for _ in range(probe.HEALTH_ERROR_THRESHOLD):
+        send()
+    assert call("coverage_status", run_id=run_id)["hard_stop"] is None        # a short outage is waited out
+    clock += timedelta(seconds=probe.TARGET_DOWN_SECONDS)
+    health = call("target_health", run_id=run_id)
+    assert health["failing_seconds"] == probe.TARGET_DOWN_SECONDS and health["last_answer"]["evidence"] == first["evidence_id"]
+    stop = call("coverage_status", run_id=run_id)["hard_stop"]
+    assert "has not answered since" in stop and first["evidence_id"] in stop and "tell the analyst" in stop
+    fetch.side_effect = None
+    ok, _ = send()
+    assert ok and call("coverage_status", run_id=run_id)["hard_stop"] is None
+    assert call("target_health", run_id=run_id)["failing_since"] is None

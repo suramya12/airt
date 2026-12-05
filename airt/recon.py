@@ -128,6 +128,17 @@ def tool_version(store: Store, rt: runner.Runtime, tool: str) -> str:
     return version
 
 
+def runner_problem() -> str | None:
+    """Why the recon tools cannot run on this workstation, or None. They run only in the sealed container. This
+    reads the configuration alone: a Docker daemon that is not started is something the analyst fixes in a moment,
+    a workstation that was never set up for the runner is not."""
+    from . import runner
+    if runner.config()["mode"] == "docker":
+        return None
+    return ("the recon tools run only in the sealed runner, and this workstation is not set up for it (set "
+            "runner.mode: docker in config.yaml and build the image with setup.ps1 -Runner or setup.sh --runner)")
+
+
 def gated(ctx: Ctx, tool: str, args: list[str], egress: netgate.Egress, timeout: int) -> tuple[dict, dict]:
     """Run one catalog tool behind the firewall. Returns (result, tool facts for the evidence record)."""
     spec = catalog_tool(tool)

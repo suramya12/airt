@@ -61,6 +61,12 @@ identified service and every TLS port is audited. Until then:
 - `coverage_status` lists the host under `recon.open`,
 - `complete_run` refuses.
 
+The recon tools run only in the sealed runner. On a workstation without it (`runner.mode` is not `docker`, or the
+image is not built) a manifest that asks for a port scan cannot finish its recon: `start_engagement` returns a
+`recon_unavailable` warning, and `coverage_status` reports a hard stop that names the missing set-up. Build the
+runner (`setup.ps1 -Runner` or `setup.sh --runner`) and set `runner.mode: docker`, or start from a manifest
+without the `network.recon` block for a web-only test.
+
 ### The recon gate
 
 Every operation that sends traffic is in one of two tables in `airt/assets.py`. An operation in neither is

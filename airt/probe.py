@@ -45,6 +45,7 @@ REDIRECT_STATUSES = (301, 302, 303, 307, 308)
 MAX_HOPS = 5
 SLICE_MAX, MAX_HITS, CONTEXT, MAX_MATCH_CHARS, MAX_PATTERN = 20000, 50, 120, 400, 500
 HEALTH_ERROR_THRESHOLD, HEALTH_INITIAL_SECONDS, HEALTH_MAX_SECONDS = 5, 30, 600
+TARGET_DOWN_SECONDS = 600           # a failing streak this long is the analyst's to look at, not the model's to wait out
 
 
 class _PinnedHTTP(urllib.request.HTTPHandler):
@@ -143,15 +144,16 @@ def _sent_count(store: Store, run_id: str) -> int:
 
 
 def _target_health(store: Store, run_id: str) -> dict:
-    errors, last_error, saw_response = 0, None, False
+    errors, last_error, first_error, saw_response, answer = 0, None, None, False, None
     for row in store.conn.execute("SELECT ts_utc,payload_json FROM events "
                                   "WHERE run_id=? AND type='probe.sent' ORDER BY id DESC", (run_id,)):
         payload = json.loads(row["payload_json"])
         if payload.get("error"):
             errors += 1
             last_error = last_error or row["ts_utc"]
+            first_error = row["ts_utc"]
         elif payload.get("evidence"):
-            saw_response = True
+            saw_response, answer = True, {"evidence": payload["evidence"], "at": row["ts_utc"]}
             break                               # redirect hops alone do not complete an operation
     backoff, retry_after = 0, 0
     if errors >= HEALTH_ERROR_THRESHOLD:
@@ -159,17 +161,35 @@ def _target_health(store: Store, run_id: str) -> dict:
         backoff = min(HEALTH_MAX_SECONDS, HEALTH_INITIAL_SECONDS * 2 ** exponent)
         elapsed = (datetime.fromisoformat(now_iso()) - datetime.fromisoformat(str(last_error))).total_seconds()
         retry_after = max(0, math.ceil(backoff - max(0, elapsed)))
+    down = 0
+    if errors >= HEALTH_ERROR_THRESHOLD:
+        down = max(0, int((datetime.fromisoformat(now_iso()) - datetime.fromisoformat(str(first_error))).total_seconds()))
     return {"run_id": run_id, "consecutive_network_errors": errors,
             "last_network_error_at": last_error, "backoff_seconds": backoff, "retry_after_seconds": retry_after,
+            "failing_since": first_error if errors >= HEALTH_ERROR_THRESHOLD else None, "failing_seconds": down,
+            "last_answer": answer if errors else None,
             "state": ("target_unavailable" if retry_after else "network_error" if errors else
                       "response_received" if saw_response else "unknown")}
+
+
+def target_down(store: Store, run_id: str) -> str | None:
+    """Why the run cannot go on when the target has failed every request for TARGET_DOWN_SECONDS, else None. One
+    completed response clears it (`target_health` with probe true sends one when the hold has run out)."""
+    h = _target_health(store, run_id)
+    if h["failing_seconds"] < TARGET_DOWN_SECONDS:
+        return None
+    last = h["last_answer"]
+    seen = f"the last answer AIRT has is evidence {last['evidence']} at {last['at']}" if last else "it never answered"
+    return (f"the target has not answered since {h['failing_since']} ({h['consecutive_network_errors']} requests in a "
+            f"row failed); {seen}. Stop and tell the analyst, who can check whether the target is down")
 
 
 def _require_target_available(store: Store, run_id: str):
     after = _target_health(store, run_id)["retry_after_seconds"]
     if after:
-        raise OpError(f"model requests paused after consecutive network errors; retry after {after} seconds",
-                      "target_unavailable")
+        down = target_down(store, run_id)
+        raise OpError(f"model requests paused after consecutive network errors; retry after {after} seconds"
+                      + (f". {down[0].upper() + down[1:]}" if down else ""), "target_unavailable")
 
 
 def _canary_urls(store: Store, run_id: str, scope) -> dict:
@@ -192,7 +212,9 @@ def _canary_urls(store: Store, run_id: str, scope) -> dict:
     "sends one static and one dynamic in-scope GET canary (counted in the request budget, same rules as "
     "send_request, so it needs model requests approved) and reports each answer; while a back-off hold is running "
     "nothing is sent. A completed response ends the back-off and re-opens coverage cells recorded blocked with "
-    "target_unavailable.", exposure="passive")
+    "target_unavailable. `failing_since` and `last_answer` say when the failing streak began and which evidence "
+    "holds the last answer; a streak of ten minutes becomes the run's hard stop, for the analyst to look at.",
+    exposure="passive")
 def target_health(run_id, probe=False):
     store = Store(data_root())
     try:
@@ -674,7 +696,8 @@ def send_request(run_id, method, url, headers=None, body=None, row_id=None, purp
             scope = load_manifest(store.get_engagement(store.get_run(run_id)["engagement_id"])["manifest_path"])
             out["coverage"] = coverage.note_request(store, scope, run_id, str(method).upper().strip(), str(url).strip(),
                                                     body, out["evidence_id"], test_class, test_param,
-                                                    test_family, out.get("session"), waf_blocked=bool(blocked))
+                                                    test_family, out.get("session"), waf_blocked=bool(blocked),
+                                                    status=out.get("status"))
             coverage.observe_response(store, run_id, str(method), str(url).strip(), headers, body, detail)
             coverage.reopen_unavailable(store, run_id)
             if detail.get("secrets_seen"):

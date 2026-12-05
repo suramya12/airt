@@ -242,7 +242,7 @@ def import_openapi(run_id, url=None, path=None):
             store.emit(run_id, "coverage.openapi_imported", {"operations": len(operations), "skipped": skipped,
                                                              "matrix_cells": matrix, "evidence": rec["id"]})
         from . import hints
-        found = hints.observe_surfaces(store, run_id, [(o["method"], base + o["path_template"], o["params"])
+        found = hints.observe_surfaces(store, run_id, [(o["method"], o["path_template"], o["params"])
                                                        for o in operations], docs=True)
         return redact.scrub(hints.attach({"run_id": run_id, "evidence_id": rec["id"], "operations": len(operations),
                              "new_cells": new_cells, "matrix_cells": matrix, "skipped": skipped,

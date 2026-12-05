@@ -7,7 +7,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import ops, redact
+from . import brief, ops, redact
 from .common import OpError, data_root, projects_dir
 
 JSON_KEYS = {"column_map", "argv"}
@@ -169,7 +169,13 @@ def main(argv=None) -> int:
         if name == "chat":                     # terminal chat over the Anthropic API
             from .chat import main as chat_main
             return chat_main()
-        result = ops.call(name, _parse_op_args(rest, name))
+        op_args = _parse_op_args(rest, name)
+        view = op_args.pop("view", "full")                 # the launcher prints everything unless asked for the brief
+        if view not in ("brief", "full"):
+            raise OpError("--view must be brief or full", "bad_input")
+        result = ops.call(name, op_args)
+        if view == "brief":
+            result = brief.shape(name, result)
         # An unconfirmed decision is not a success: exit 2 so scripts cannot mistake it for an approval.
         return _emit(result, 2 if name == "decide" and result.get("status") == "pending" else 0)
     except OpError as e:

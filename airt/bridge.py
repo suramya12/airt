@@ -11,7 +11,7 @@ import inspect
 import json
 import sys
 
-from . import ops, redact
+from . import brief, ops, redact
 from .common import OpError
 
 _OBJECT_KEYS = {"column_map", "headers"}           # JSON objects
@@ -57,8 +57,12 @@ def tool_specs() -> list[dict]:
                     "`authorize_active --run-id <RUN>` in the popup, or the manifest sets active_testing: auto]")
         keys = list(o.required) + list(o.optional)
         bools = _bool_params(o)
+        props = {k: _prop(k, bools) for k in keys}
+        if name in brief.VIEWS:
+            props["view"] = {"type": "string", "enum": ["brief", "full"],
+                             "description": "brief (default) returns the compact shape; full returns everything."}
         specs.append({"name": name, "description": doc, "input_schema": {
-            "type": "object", "properties": {k: _prop(k, bools) for k in keys},
+            "type": "object", "properties": props,
             "required": list(o.required), "additionalProperties": False}})
     return specs
 
@@ -67,9 +71,14 @@ def invoke(name: str, args: dict | None) -> tuple[bool, dict]:
     """Run one model-callable op. Returns (ok, payload). Never raises, never writes to stdout."""
     if name not in ops.model_callable_ops():
         return False, {"error": f"'{name}' is not available to the model", "code": "not_model_callable"}
+    call_args = dict(args or {})
+    view = call_args.pop("view", None)                    # the op never sees it
+    if view not in (None, "brief", "full"):
+        return False, {"error": "view must be 'brief' or 'full'", "code": "bad_input"}
     try:
         with contextlib.redirect_stdout(sys.stderr):      # stdout may be a protocol channel
-            return True, ops.call(name, dict(args or {}))
+            result = ops.call(name, call_args)
+        return True, result if view == "full" else brief.shape(name, result)
     except OpError as e:
         return False, {"error": redact.scrub(str(e)), "code": e.code}
     except Exception as e:  # never leak a traceback with possible secrets

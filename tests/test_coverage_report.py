@@ -163,7 +163,8 @@ def test_record_coverage_rules(workspace):
     def rec(*cells):
         return ops.call("record_coverage", {"run_id": run_id, "cells": list(cells)})
 
-    assert code(lambda: rec(cell(status="tested_clean"))) == "bad_coverage"                # no evidence
+    # no evidence named: the cell's own counted request is taken, and one family is short of the floor
+    assert code(lambda: rec(cell(status="tested_clean"))) == "depth_not_met"
     assert code(lambda: rec(cell(status="tested_clean", evidence_ids=[other]))) == "bad_coverage"   # path mismatch
     assert code(lambda: rec(cell(status="vulnerable", evidence_ids=[ev]))) == "bad_coverage"        # no finding
     assert code(lambda: rec(cell(status="not_applicable", note="no"))) == "bad_coverage"             # short note

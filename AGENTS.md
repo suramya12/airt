@@ -204,7 +204,10 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
 
 - In an autonomous run, AIRT keeps a **coverage matrix**: each page (surface) x parameter x vulnerability class that
   applies is a test cell. `browser_crawl` (call it until `frontier_remaining` is 0), `browser_attack_surface`,
-  `add_surface` and your own `send_request` calls fill it. `coverage_status` lists what is open and the `next` cells.
+  `add_surface` and your own plain `send_request` calls fill it (a request with `test_class` joins the surface it
+  tests and adds nothing it made up). `coverage_status` lists what is open and the `next` cells. It and six other
+  heavy operations answer in a brief view; pass `view: "full"` when you need the detail the result says it cut
+  (with the launcher, `--view brief` gives the same brief view).
 - Work every cell: `send_request` with `test_class` and `test_param`, then `record_coverage` (`tested_clean`,
   `vulnerable`, `not_applicable` with a reason, `blocked` with the refusal code). `tested_clean` and `vulnerable`
   need evidence from a request to that surface.
@@ -231,8 +234,10 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   fresh control. A `candidate` is not a finding yet: `propose_finding` with its evidence ids, then
   `validate_finding`. A `lead` needs your own follow-up request. `no_signal` counts toward the depth floor and
   proves nothing: where the parameter matters, go deeper by hand (`lookup_payloads` returns more entries to
-  adapt). `needs_session` means the surface wants a signed-in session: pass `session`. A sweep never varies a
-  request to get past a firewall; a blocked family says `blocked`.
+  adapt). `needs_session` means the surface wants a signed-in session: pass `session`. With a session, a form
+  that sets a password is refused with `credential_change`: a sweep there would change the signed-in account's
+  password. Test it with single requests that cannot change the password, or record its cells `blocked` with that
+  code. A sweep never varies a request to get past a firewall; a blocked family says `blocked`.
 - **Workflows and the access matrix.** `add_workflow` records a multi-step flow and its assumptions as
   `business_logic` cells (param `WF1.A1`); break each one with `test_family` requests on your own test accounts.
   With two or more sessions call `access_matrix`, send one request per session and anonymous for each cell, and

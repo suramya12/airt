@@ -547,7 +547,7 @@ def _scope_request_fields(body):
 
 def run_findings(run_id):
     """The run's findings as the list_findings operation returns them, reduced to what the list shows."""
-    ok, result = bridge.invoke("list_findings", {"run_id": run_id})
+    ok, result = bridge.invoke("list_findings", {"run_id": run_id, "view": "full"})
     if not ok:
         raise OpError(result["error"], result["code"])
     return {"run_id": run_id, "findings": [
@@ -987,7 +987,7 @@ class Handler(BaseHTTPRequestHandler):
             if action == "build_report":
                 ok, result = bridge.invoke("build_report", {"run_id": run_id})
             elif action in {"status", "waiting", "list_findings", "coverage_status", "authz_status"}:
-                ok, result = chat.review_op(run_id, action, {})
+                ok, result = chat.review_op(run_id, action, {"view": "full"})
             else:
                 raise OpError("Unknown panel action.", "not_found")
             if not ok:

@@ -22,7 +22,8 @@ from .store import Store
 
 MAX_ITEMS = 100
 MAX_CONCURRENCY = 8
-ITEM_KEYS = ("method", "url", "headers", "body", "row_id", "purpose", "match", "follow_redirects", "session",
+ITEM_KEYS = ("method", "url", "headers", "body", "row_id", "purpose", "match", "body_offset", "body_length",
+             "follow_redirects", "session",
              "test_class", "test_param", "test_family", "capture_token", "prime_url", "state_changing", "finding_id",
              "before_evidence_id")
 

@@ -154,6 +154,7 @@ def test_a_blocked_request_is_labelled_logged_and_never_counted(workspace, site,
 def test_a_plain_403_and_404_from_the_application_carry_no_label(workspace, site, rules_fixture):  # noqa: F811
     ws, run_id = start(workspace, site)
     for path in ("/plain403", "/missing"):
+        send(run_id, site + path + "?q=1")              # a plain request maps the surface; a probe alone would not
         r = send(run_id, site + path + "?q=1", test_class="xss_reflected", test_param="q", test_family="html")
         assert "waf_block" not in r and r["coverage"]["cell"]["family"] == "html", path
     assert sql(ws, "SELECT COUNT(*) n FROM events WHERE run_id=? AND type='waf.block'", run_id, one=True)["n"] == 0
