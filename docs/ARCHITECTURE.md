@@ -153,7 +153,7 @@ for the full threat model.
 |---|---|
 | `airt/ops.py`, `airt/bridge.py` | The operation registry and the model-facing tool specs |
 | `airt/catalog/` | Checks, `coverage-rules.yaml` (38 application and 13 infrastructure classes, families, depth floors), `toolbelt.yaml`, references |
-| `.agents/skills/`, `.claude/skills/` | Workflow skills, 50 class playbooks (`airt-pb-*`, plus the triage playbook), 8 `airt-fw-*` framework packs (mirrored) |
+| `.agents/skills/`, `.claude/skills/` | Workflow skills, 50 class playbooks (`airt-pb-*`, plus the triage playbook), 13 `airt-fw-*` framework packs (mirrored) |
 | `airt/providers/` | Chat providers for `airt chat` (Anthropic, OpenAI-compatible, presets) |
 | `runner/` | The sealed runner image (Dockerfile, checksum-verified tool fetch, relay, probes) |
 | `projects/<project>/` | Your scope manifests and credential profiles |

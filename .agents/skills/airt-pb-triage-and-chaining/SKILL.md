@@ -35,6 +35,7 @@ Read this before propose_finding for any class, and again before you finish the 
 ## Chain ideas
 - Typical shapes: information leak to targeted access; `idor` read to write to `account_takeover`; `mass_assignment` role field to `access_control_matrix` admin action; `ssrf` to metadata identity; `open_redirect` to `oauth_oidc` code theft; `host_header` to `password_reset` takeover.
 - Link each hop with its evidence ids so the report can show the path.
+- Reach, prove, stop. When a finding shows that a further step is possible (credentials an attacker could take, another system they could reach, a change they could make), do not take it: call `record_stop_line` with the finding, the next step in plain words (what it would do, 20 to 400 characters), the evidence ids that show it is possible, a tier and why you stopped (`stop_line`, `hop_limit`, `scope` or `budget`). The record says five things: how AIRT got here, what it saw, what the next step would do (inferred, never performed), how sure AIRT is and why, and why it stopped. Tiers: `observed` (AIRT saw the thing itself), `inferred` (the evidence implies it; give reasons) and `assumed` (typical for this stack, no evidence; give reasons). `list_paths` shows each chain of findings ending in its stop line; the report prints them under Attack paths.
 
 ## Safe limits
 - Compound testing may need authority beyond a single finding: stay in scope and on test accounts. Never use real user data or broad credential testing to bridge a missing step.

@@ -1,6 +1,6 @@
 # AIRT build status
 
-Updated 2026-12-04. v2.1.0 (network scope, recon operations, gated container firewall, infrastructure classes, attack-surface report, guard hook, lab and scorer). Resume work from "Next" below; the package table is in [ROADMAP.md](ROADMAP.md).
+Updated 2026-12-05. v2.5.0 (firewall-block detection, component inventory with known-vulnerable leads, masked leaked-secret leads, stop-line records and attack paths in the report, impact-first order, five more stack packs, console Go and host mapping, the lab's inner segment; on top of 2.1.0: network scope, recon operations, gated container firewall, infrastructure classes, attack-surface report, guard hook, lab and scorer). No model has driven 2.5.0 against the lab yet: the benchmark numbers are from 2.1.0. Resume work from "Next" below; the package table is in [ROADMAP.md](ROADMAP.md).
 
 Tested on: Windows 11 Home (build 26300), Python 3.12.10, Playwright 1.49.1 (Chromium 1148),
 Codex CLI 0.172.0. Linux: lint, type check, release checks, 703 unit tests and 109 live tests pass in a Debian 12
@@ -131,9 +131,13 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 
 ## Next (in order)
 
-The first items are the open proofs of 2.1.0 (details per package in [ROADMAP.md](ROADMAP.md)):
+The first items are the open proofs of 2.5.0 (details per package in [ROADMAP.md](ROADMAP.md)):
 
-- Tag 2.1.0 once the model runs below are in, and watch the release workflow run for the first time.
+- Drive 2.5.0 with a model against the lab and against a web application behind a firewall, and fix what the runs
+  show: firewall labelling, component leads, secret leads and stop-line records have unit tests and no model run.
+- Plant outdated components and a leaked key in the lab, and score them.
+- Build the reach mapping of the attack-path design ([DESIGN-console.md](DESIGN-console.md), part 3) against the
+  lab's inner segment.
 - Run a strong and a small model three times per target in the lab (the analyst clicks the approval popup for
   each run), and a public benchmark suite; publish the numbers in [BENCHMARK.md](BENCHMARK.md).
 - Click the real approval popup with the recon powers, and watch a guard refusal inside Claude Code and Codex.

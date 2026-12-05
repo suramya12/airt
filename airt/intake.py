@@ -180,7 +180,7 @@ def create_manifest(project, scope_id, origins, authorization_ref, environment,
         raise OpError("autonomy must be 'off' or 'full'", "bad_input")
     if au == "full":
         manifest["autonomy"] = {"mode": "full", "max_shell_commands": 300, "shell_timeout_s": 600,
-                                "stop_gate": True, "max_auto_continue": 30}
+                                "stop_gate": True, "max_auto_continue": 30, "order": "impact"}
         mr = manifest.get("model_requests") or {"enabled": True, "methods": ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH"]}
         manifest["model_requests"] = {**mr, "max_requests": 3000}      # full coverage needs more than 200
     if preset == "deep":

@@ -15,7 +15,7 @@ import re
 import uuid
 from pathlib import Path
 
-from . import __version__, auditlog, coverage as coverage_engine, critique, findings, report_surface
+from . import __version__, auditlog, components, coverage as coverage_engine, critique, findings, paths, report_components, report_paths, report_surface
 from .common import OpError, data_root, now_iso
 from .evidence import checked_bytes
 from .ops import _truthy, op
@@ -51,6 +51,20 @@ SCHEMA_DOC = {
                       "recon_complete, cells {total, closed, open, by_class}, open_cells[] {asset, vuln_class, why}, "
                       "closed_untested[] (not_applicable or blocked, with the recorded reason). Lists stop at 200 "
                       "entries; the *_total fields give the full count.",
+    "components": "Libraries and products AIRT could name from the target's traffic and from a client dependency list, "
+                  "one row per component and version: component, ecosystem, version ('' when only its presence was "
+                  "seen), confidence (read, declared or seen), how[] (url, body, header, manifest:<file>, client_sbom), "
+                  "seen[] {url, how, evidence_id} and leads[] {cve, severity, cwe, summary, confirm, opens}. A lead is a "
+                  "version that falls in a known-vulnerable range of AIRT's list, not a finding. Empty when none.",
+    "attack_paths": "Chains of live findings (chained_from) from the first finding to the last: steps[] {hop, "
+                    "finding_id, title, severity, vuln_class, review_status, url, evidence_ids} and stop_lines[] "
+                    "{stop_id, finding_id, asset, next_step, performed (always false), tier (observed|inferred|assumed), "
+                    "why_stopped (stop_line|hop_limit|scope|budget), reasons[], evidence_ids[], opens}. A stop line "
+                    "records a further step AIRT found possible and did not take.",
+    "controls": "waf: the firewall blocks AIRT met {blocks, by_waf, by_class, first_block}, or null when there were none. "
+                "Blocked requests are never counted as tests.",
+    "secret_leads": "Secrets the target's responses showed, masked only: kind, rule, masked, fingerprint, opens, seen[], "
+                    "evidence_ids[]. The value is never kept.",
     "findings[].severity": "critical|high|medium|low|info as given by the source; unrated when empty.",
     "findings[].source_kind": "tool (scanner import), model (propose_finding) or analyst.",
     "findings[].review_status": "proposed|validated|model_false_positive|confirmed|false_positive|duplicate. "
@@ -307,6 +321,8 @@ def collect(store: Store, run_id: str, out_dir: Path | None = None) -> dict:
         "fixture_warning": bool(fixture_why), "fixture_reasons": fixture_why,
         "coverage": coverage(rows, notes), "row_counts": row_counts(rows), "coverage_matrix": cov,
         "attack_surface": surface,
+        "components": components.report_data(store, run_id),
+        **paths.report_data(store, run_id),
         "model_verdicts": [{"row_id": r["row_id"], "title": r["title"], "airt_verdict": r["verdict"],
                             **notes[r["row_id"]]} for r in rows if r["row_id"] in notes],
         "findings": entries, "scanner_imports": scanner, "integrity_warnings": sorted(warnings),
@@ -517,6 +533,12 @@ def render_md(d: dict, ctx: dict) -> str:
         out.append(f"- {label}: {_md(val)}")
     if d.get("attack_surface"):
         out += [""] + report_surface.render_md(d["attack_surface"], ctx["details"], d["findings"])[:-1]
+    if report_paths.has_section(d.get("attack_paths"), d.get("controls")):
+        out += [""] + report_paths.render_md(d["attack_paths"], d["controls"])[:-1]
+    if d.get("components"):
+        out += [""] + report_components.render_md(d["components"])[:-1]
+    if d.get("secret_leads"):
+        out += [""] + report_paths.render_secrets_md(d["secret_leads"])[:-1]
     out += ["", "## Coverage", "", f"Checklist rows: **{c['total']}**", ""]
     for label, key in (("Rows with an AIRT verdict (pass or fail)", "airt_verdict"),
                        ("Rows AIRT finished as inconclusive", "airt_inconclusive"),

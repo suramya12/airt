@@ -13,6 +13,7 @@ import secrets
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any, Callable
 from urllib.parse import urlsplit
 
@@ -1101,14 +1102,23 @@ def scan_templates(run_id, url, address=None):
 
 
 # ----------------------------------------------------------------------------- 9. match_known_vulns
-def known_vulns(product: str, version: str) -> list[dict]:
+@lru_cache(maxsize=1)
+def _vuln_rules() -> list[dict]:
     import yaml
-    rules = yaml.safe_load((assets.CATALOG / "known-vulns.yaml").read_text(encoding="utf-8")).get("rules") or []
+    return yaml.safe_load((assets.CATALOG / "known-vulns.yaml").read_text(encoding="utf-8")).get("rules") or []
+
+
+def known_vulns(product: str, version: str, full: bool = False) -> list[dict]:
+    """The rows of known-vulns.yaml whose product and version range match. full adds `opens` (coverage classes to
+    test once the lead is confirmed) and `source` (the advisory address)."""
     out = []
-    for r in rules:
+    for r in _vuln_rules():
         if re.search(str(r["product"]), product or "", re.I) and recon_parse.version_in(version, str(r["from"]),
                                                                                        str(r["to"])):
-            out.append({k: r[k] for k in ("cve", "severity", "cwe", "summary", "confirm")})
+            lead = {k: r[k] for k in ("cve", "severity", "cwe", "summary", "confirm")}
+            if full:
+                lead.update({"opens": list(r.get("opens") or []), "source": str(r.get("source") or "")})
+            out.append(lead)
     return out
 
 

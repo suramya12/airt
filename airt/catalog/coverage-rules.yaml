@@ -649,6 +649,18 @@ classes:
       - {id: security_headers, name: "Security headers"}
       - {id: banner_exposure, name: "Banner exposure"}
 
+# Impact tiers for manifests with `autonomy.order: impact` (airt/impact.py): tier 1 cells are worked first on every
+# surface, then tier 2; a class named in neither list is tier 3. Changing a tier changes order only, never what
+# counts as tested.
+impact_tiers:
+  1: [access_control_matrix, idor, auth_session, account_takeover, password_reset, mfa_bypass, jwt, oauth_oidc, saml,
+      sqli, nosqli, ldap_injection, command_injection, ssti, deserialization, xxe, ssrf, path_traversal, file_upload,
+      mass_assignment, business_logic, default_credentials, exposed_admin, exposed_data_service,
+      known_vulnerable_version]
+  2: [xss_stored, xss_reflected, csrf, graphql, race_condition, request_smuggling, cache_poisoning,
+      prototype_pollution, websocket, host_header, cors, open_redirect, llm_app, rate_limit_bypass, info_disclosure,
+      exposed_files, cloud_storage_exposure, origin_exposure, subdomain_takeover, forgotten_hosts]
+
 playbooks:
   sqli: airt-pb-sqli
   xss_reflected: airt-pb-xss

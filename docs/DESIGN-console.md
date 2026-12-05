@@ -2,7 +2,8 @@
 
 Status: design agreed with the maintainer on 2026-12-05.
 Part 1 is built except opening the console when AIRT starts; part 2 is partly built (see there); the lab
-extension is built; parts 3 and 4 are not built.
+extension is built; of part 3 the stop-line record and its report section are built (2.5.0) and the reach
+mapping is not; part 4 is not built.
 This file states what each part does, its bounds, and how it is accepted. It holds no test content.
 
 ## Goal
@@ -147,6 +148,10 @@ The score for a run:
   4. the confidence tier with its reasons: observed, inferred, assumed,
   5. why AIRT stopped.
 - Planted markers, when used, are named in the popup, tracked in the exit ledger and removed.
+
+Built so far (2.5.0): `record_stop_line` writes the stop-line record against a finding, `list_paths` lays out
+each chain of findings with its stop lines, and the report shows them under Attack paths. Both operations read
+and record; neither sends a request. The mapping of what is reachable from a confirmed weakness is not built.
 
 
 ## Part 4: detection scorecard

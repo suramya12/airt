@@ -12,6 +12,7 @@ Closes: `known_vulnerable_version` on SERVICE surfaces (see `inventory` for the 
 - Run `match_known_vulns` once the inventory has versions. It sends nothing.
 - On each web service run `scan_templates` (url, and address for a virtual host). It reads versions from fixed pages (a plugin readme, a manifest, a stylesheet) that no banner shows. It needs the template_scan power.
 - A service with no version shown: record `tested_clean` only after both families ran, and say the version was hidden.
+- Libraries and products the web application itself shows (script files, banners, generator tags, headers, exposed manifests): after the crawl call `list_components`. It sends nothing. Each entry in `leads` is a version that falls in a known-vulnerable range: treat it as a lead, confirm it with the harmless step it names (`confirm`), then test the classes it lists in `opens`. Each lead also arrives as a hint: answer it with `ack_hint`. A component with no version read is present, not matched. When the client hands over a dependency list (CycloneDX or SPDX JSON), call `import_sbom` with its path; its components join the same inventory.
 
 ## Families
 - `version_detection` (Version detection): identify_service or the Server header. Read: an exact version is usable; a major version only is too coarse to match.

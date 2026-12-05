@@ -28,4 +28,13 @@ def detect(headers: dict | None, cookies=(), scripts=(), generator: str | None =
         or any(c.startswith("wordpress_") for c in ck) or "wp-json" in h.get("link", "").lower())
     add("firebase-supabase", bool(re.search(r"firebaseio\.com|firebaseapp\.com|identitytoolkit|supabase\.co|/rest/v1/",
                                             urls + " " + h.get("content-security-policy", "").lower())))
+    policy = h.get("content-security-policy", "").lower()
+    add("cognito", bool(re.search(r"amazoncognito\.com|cognito-idp\.|cognito-identity\.|amazon-cognito-identity|aws-amplify",
+                                  urls + " " + policy)) or any(c.startswith("cognitoidentityserviceprovider.") for c in ck))
+    add("gitlab", "_gitlab_session" in ck or "x-gitlab-meta" in h or "x-gitlab-feature-category" in h
+        or ("/assets/webpack/" in urls and "gitlab" in urls))
+    add("build-pipeline", "x-jenkins" in h or "docker-distribution-api-version" in h)
+    add("k8s-ingress", "ingresscookie" in ck or "max-age=15724800" in h.get("strict-transport-security", "").lower())
+    add("aws-edge", "awselb" in server or bool(ck & {"awsalb", "awsalbcors", "awsalbtg", "awsalbtgcors", "awselb"})
+        or "cloudfront" in h.get("via", "").lower() or any(k.startswith(("x-amzn-", "x-amz-cf-", "x-amz-apigw-")) for k in h))
     return out

@@ -1,0 +1,263 @@
+# Component fingerprints: how AIRT names the libraries and products a target runs, and their versions, from
+# responses it already has. Nothing here sends a request. airt/components.py reads this file.
+#
+# rules:                one row per way of seeing one component
+#   id                  unique name of the row
+#   component           the name the inventory lists: the npm or composer package name for libraries, the product
+#                       name for servers and CMSs
+#   ecosystem           npm, composer, pypi or generic
+#   where               url     the address of a response, or of a script or stylesheet the page links to (path
+#                               only, no query string); body: the first 64 kB of a response body; header: the
+#                               value of one response header
+#   header              the header name (only for where: header)
+#   pattern             a regular expression (re.search) with a named group `version`. Anchor it to the start
+#                       of a file name or a path segment so that jquery-ui-1.13.2.js is not read as jQuery 1.13.
+#                       A pattern may leave the group out (or leave it unmatched): the component is then recorded
+#                       with version "" and confidence "seen" (it is there, the version is not known). A url
+#                       row without a version then takes the version from a ver= or v= query parameter of a
+#                       script or stylesheet address, when that looks like a version
+#   sample              a short text the pattern must match
+#   expect              the version the sample must yield; '' for a presence-only row (tests/test_components.py
+#                       runs every row)
+#
+# A row whose pattern does not compile is skipped; it never fails a request.
+rules:
+  # ---- browser libraries, by file name or CDN folder
+  - {id: jquery-url, component: jquery, ecosystem: npm, where: url,
+     pattern: '(?:^|/)jquery[-.@/](?P<version>\d+\.\d+(?:\.\d+){0,2})',
+     sample: '/static/js/jquery-3.6.0.min.js', expect: '3.6.0'}
+  - {id: jquery-body, component: jquery, ecosystem: npm, where: body,
+     pattern: 'jQuery (?:JavaScript Library )?v(?P<version>\d+\.\d+(?:\.\d+)?)',
+     sample: '/*! jQuery JavaScript Library v3.6.0 | (c) OpenJS Foundation */', expect: '3.6.0'}
+  - {id: jquery-ui-url, component: jquery-ui, ecosystem: npm, where: url,
+     pattern: '(?:^|/)jquery[-.]?ui[-.@/](?P<version>\d+\.\d+(?:\.\d+){0,2})',
+     sample: '/lib/jquery-ui-1.13.2.min.js', expect: '1.13.2'}
+  - {id: jquery-ui-body, component: jquery-ui, ecosystem: npm, where: body,
+     pattern: 'jQuery UI(?: -)? v(?P<version>\d+\.\d+(?:\.\d+)?)',
+     sample: '/*! jQuery UI - v1.13.2 - 2022-07-14', expect: '1.13.2'}
+  - {id: bootstrap-url, component: bootstrap, ecosystem: npm, where: url,
+     pattern: '(?:^|/)bootstrap[-.@/](?P<version>\d+\.\d+(?:\.\d+){0,2})',
+     sample: '/ajax/libs/bootstrap/4.6.2/css/bootstrap.min.css', expect: '4.6.2'}
+  - {id: bootstrap-body, component: bootstrap, ecosystem: npm, where: body,
+     pattern: 'Bootstrap v(?P<version>\d+\.\d+\.\d+)',
+     sample: '* Bootstrap v5.3.0 (https://getbootstrap.com/)', expect: '5.3.0'}
+  - {id: angularjs-url, component: angular, ecosystem: npm, where: url,
+     pattern: '(?:^|/)angular(?:js)?[-.@/](?P<version>1\.\d+(?:\.\d+){0,2})',
+     sample: '/vendor/angular-1.8.2.min.js', expect: '1.8.2'}
+  - {id: angularjs-body, component: angular, ecosystem: npm, where: body,
+     pattern: 'AngularJS v(?P<version>\d+\.\d+\.\d+)',
+     sample: '/** @license AngularJS v1.8.2 (c) 2010-2020 Google, Inc. */', expect: '1.8.2'}
+  - {id: vue-url, component: vue, ecosystem: npm, where: url,
+     pattern: '(?:^|/)vue[-.@/](?P<version>\d+\.\d+(?:\.\d+){0,2})',
+     sample: '/npm/vue@3.3.4/dist/vue.global.prod.js', expect: '3.3.4'}
+  - {id: vue2-body, component: vue, ecosystem: npm, where: body,
+     pattern: 'Vue\.js v(?P<version>\d+\.\d+\.\d+)',
+     sample: '* Vue.js v2.6.14', expect: '2.6.14'}
+  - {id: vue3-body, component: vue, ecosystem: npm, where: body,
+     pattern: '\* vue v(?P<version>\d+\.\d+\.\d+)',
+     sample: "/**\n* vue v3.3.4\n* (c) 2018-2023 Yuxi (Evan) You", expect: '3.3.4'}
+  - {id: react-url, component: react, ecosystem: npm, where: url,
+     pattern: '(?:^|/)react[-.@/](?P<version>\d+\.\d+(?:\.\d+){0,2})',
+     sample: '/ajax/libs/react/18.2.0/umd/react.production.min.js', expect: '18.2.0'}
+  - {id: react-body, component: react, ecosystem: npm, where: body,
+     pattern: '@license React v(?P<version>\d+\.\d+\.\d+)',
+     sample: '/** @license React v17.0.2 react.production.min.js', expect: '17.0.2'}
+  - {id: lodash-url, component: lodash, ecosystem: npm, where: url,
+     pattern: '(?:^|/)lodash(?:\.js)?[-.@/](?P<version>\d+\.\d+(?:\.\d+){0,2})',
+     sample: '/ajax/libs/lodash.js/4.17.21/lodash.min.js', expect: '4.17.21'}
+  - {id: lodash-body, component: lodash, ecosystem: npm, where: body,
+     pattern: '[Ll]odash (?P<version>\d+\.\d+\.\d+) \(Custom Build\)',
+     sample: '* lodash 3.10.1 (Custom Build) <https://lodash.com/>', expect: '3.10.1'}
+  - {id: underscore-url, component: underscore, ecosystem: npm, where: url,
+     pattern: '(?:^|/)underscore(?:\.js)?[-.@/](?P<version>\d+\.\d+(?:\.\d+){0,2})',
+     sample: '/npm/underscore@1.13.6/underscore-umd-min.js', expect: '1.13.6'}
+  - {id: underscore-body, component: underscore, ecosystem: npm, where: body,
+     pattern: '(?<!\| )Underscore\.js (?P<version>\d+\.\d+\.\d+)',
+     sample: '//     Underscore.js 1.13.6', expect: '1.13.6'}
+  - {id: moment-url, component: moment, ecosystem: npm, where: url,
+     pattern: '(?:^|/)moment(?:\.js)?[-.@/](?P<version>\d+\.\d+(?:\.\d+){0,2})',
+     sample: '/ajax/libs/moment.js/2.29.4/moment.min.js', expect: '2.29.4'}
+  - {id: moment-body, component: moment, ecosystem: npm, where: body,
+     pattern: '//! moment\.js\s+//! version : (?P<version>\d+\.\d+\.\d+)',
+     sample: "//! moment.js\n//! version : 2.29.4\n//! authors : Tim Wood", expect: '2.29.4'}
+  - {id: handlebars-url, component: handlebars, ecosystem: npm, where: url,
+     pattern: '(?:^|/)handlebars(?:\.js)?(?:\.runtime)?[-.@/]v?(?P<version>\d+\.\d+(?:\.\d+){0,2})',
+     sample: '/js/handlebars-v4.7.7.js', expect: '4.7.7'}
+  - {id: handlebars-body, component: handlebars, ecosystem: npm, where: body,
+     pattern: '(?i:handlebars) v(?P<version>\d+\.\d+\.\d+)',
+     sample: "@license\nhandlebars v4.7.7\n\nCopyright (C) 2011-2019", expect: '4.7.7'}
+  - {id: dompurify-url, component: dompurify, ecosystem: npm, where: url,
+     pattern: '(?:^|/)dompurify[-.@/](?P<version>\d+\.\d+(?:\.\d+){0,2})',
+     sample: '/ajax/libs/dompurify/3.0.5/purify.min.js', expect: '3.0.5'}
+  - {id: dompurify-body, component: dompurify, ecosystem: npm, where: body,
+     pattern: 'DOMPurify (?P<version>\d+\.\d+\.\d+)',
+     sample: '/*! @license DOMPurify 3.0.5 | (c) Cure53 and other contributors', expect: '3.0.5'}
+  - {id: tinymce-url, component: tinymce, ecosystem: npm, where: url,
+     pattern: '(?:^|/)tinymce[-.@/](?P<version>\d+\.\d+(?:\.\d+){0,2})',
+     sample: '/cdn/tinymce/6.4.1/tinymce.min.js', expect: '6.4.1'}
+  - {id: tinymce-body, component: tinymce, ecosystem: npm, where: body,
+     pattern: '(?:TinyMCE version |Tiny Technologies[\s\S]{0,200}?Version: ?)(?P<version>\d+\.\d+\.\d+)',
+     sample: '* TinyMCE version 6.4.1 (2023-03-29)', expect: '6.4.1'}
+  - {id: ckeditor-url, component: ckeditor, ecosystem: npm, where: url,
+     pattern: '(?:^|/)ckeditor[-.@/](?P<version>\d+\.\d+(?:\.\d+){0,2})',
+     sample: '/ajax/libs/ckeditor/4.22.1/ckeditor.js', expect: '4.22.1'}
+  - {id: ckeditor-body, component: ckeditor, ecosystem: npm, where: body,
+     pattern: 'version:"(?P<version>\d+\.\d+\.\d+) \((?:Standard|Basic|Full)(?: Beta)?\)"',
+     sample: 'CKEDITOR={timestamp:"N9DC",version:"4.22.1 (Standard)",revision:"fb"}', expect: '4.22.1'}
+  - {id: swagger-ui-url, component: swagger-ui, ecosystem: npm, where: url,
+     pattern: '(?:^|/)swagger-ui(?:-dist)?[-.@/](?P<version>\d+\.\d+(?:\.\d+){0,2})',
+     sample: '/npm/swagger-ui-dist@5.1.0/swagger-ui-bundle.js', expect: '5.1.0'}
+  - {id: select2-url, component: select2, ecosystem: npm, where: url,
+     pattern: '(?:^|/)select2[-.@/](?P<version>\d+\.\d+(?:\.\d+){0,2})',
+     sample: '/ajax/libs/select2/4.0.13/js/select2.min.js', expect: '4.0.13'}
+  - {id: select2-body, component: select2, ecosystem: npm, where: body,
+     pattern: 'Select2 (?P<version>\d+\.\d+\.\d+)',
+     sample: '/*! Select2 4.0.13 | https://github.com/select2/select2/blob/master/LICENSE.md */', expect: '4.0.13'}
+  - {id: datatables-url, component: datatables.net, ecosystem: npm, where: url,
+     pattern: '(?i:(?:^|/)(?:jquery\.)?datatables)[-.@/](?P<version>\d+\.\d+(?:\.\d+){0,2})',
+     sample: '/DataTables/1.13.4/js/jquery.dataTables.min.js', expect: '1.13.4'}
+  - {id: datatables-body, component: datatables.net, ecosystem: npm, where: body,
+     pattern: 'DataTables (?P<version>\d+\.\d+\.\d+)',
+     sample: '/*! DataTables 1.13.4', expect: '1.13.4'}
+  - {id: knockout-url, component: knockout, ecosystem: npm, where: url,
+     pattern: '(?:^|/)knockout(?:\.js)?[-.@/](?P<version>\d+\.\d+(?:\.\d+){0,2})',
+     sample: '/js/knockout-3.5.1.js', expect: '3.5.1'}
+  - {id: knockout-body, component: knockout, ecosystem: npm, where: body,
+     pattern: 'Knockout JavaScript library v(?P<version>\d+\.\d+\.\d+)',
+     sample: '// Knockout JavaScript library v3.5.1', expect: '3.5.1'}
+  - {id: backbone-url, component: backbone, ecosystem: npm, where: url,
+     pattern: '(?:^|/)backbone(?:\.js)?[-.@/](?P<version>\d+\.\d+(?:\.\d+){0,2})',
+     sample: '/ajax/libs/backbone.js/1.4.1/backbone-min.js', expect: '1.4.1'}
+  - {id: backbone-body, component: backbone, ecosystem: npm, where: body,
+     pattern: 'Backbone\.js (?P<version>\d+\.\d+\.\d+)',
+     sample: '//     Backbone.js 1.4.1', expect: '1.4.1'}
+  - {id: d3-url, component: d3, ecosystem: npm, where: url,
+     pattern: '(?:^|/)d3[-.@/](?P<version>\d+\.\d+(?:\.\d+){0,2})',
+     sample: '/npm/d3@7.8.5/dist/d3.min.js', expect: '7.8.5'}
+  - {id: d3-body, component: d3, ecosystem: npm, where: body,
+     pattern: 'https://d3js\.org v(?P<version>\d+\.\d+\.\d+)',
+     sample: '// https://d3js.org v7.8.5 Copyright 2010-2023 Mike Bostock', expect: '7.8.5'}
+  - {id: chartjs-url, component: chart.js, ecosystem: npm, where: url,
+     pattern: '(?i:(?:^|/)chart\.js)[-.@/](?P<version>\d+\.\d+(?:\.\d+){0,2})',
+     sample: '/npm/chart.js@4.3.0/dist/chart.umd.js', expect: '4.3.0'}
+  - {id: chartjs-body, component: chart.js, ecosystem: npm, where: body,
+     pattern: 'Chart\.js v(?P<version>\d+\.\d+\.\d+)',
+     sample: '* Chart.js v4.3.0', expect: '4.3.0'}
+  - {id: axios-url, component: axios, ecosystem: npm, where: url,
+     pattern: '(?:^|/)axios[-.@/](?P<version>\d+\.\d+(?:\.\d+){0,2})',
+     sample: '/npm/axios@1.4.0/dist/axios.min.js', expect: '1.4.0'}
+  - {id: axios-body, component: axios, ecosystem: npm, where: body,
+     pattern: '[Aa]xios v(?P<version>\d+\.\d+\.\d+)',
+     sample: '/*! Axios v1.4.0 Copyright (c) 2023 Matt Zabriskie and contributors */', expect: '1.4.0'}
+  # ---- generator tags and server banners
+  - {id: wordpress-generator, component: wordpress, ecosystem: generic, where: body,
+     pattern: '(?i:<meta name="generator" content="WordPress) (?P<version>\d+\.\d+(?:\.\d+)?)',
+     sample: '<meta name="generator" content="WordPress 6.2.2" />', expect: '6.2.2'}
+  - {id: joomla-generator, component: joomla, ecosystem: generic, where: body,
+     pattern: '(?i:<meta name="generator" content="Joomla!) (?P<version>\d+\.\d+(?:\.\d+)?)',
+     sample: '<meta name="generator" content="Joomla! 1.5 - Open Source Content Management" />', expect: '1.5'}
+  - {id: drupal-generator, component: drupal, ecosystem: generic, where: body,
+     pattern: '(?i:<meta name="generator" content="Drupal) (?P<version>\d+(?:\.\d+){0,2})',
+     sample: '<meta name="Generator" content="Drupal 10 (https://www.drupal.org)" />', expect: '10'}
+  - {id: drupal-header, component: drupal, ecosystem: generic, where: header, header: X-Generator,
+     pattern: '^Drupal (?P<version>\d+(?:\.\d+){0,2})',
+     sample: 'Drupal 9 (https://www.drupal.org)', expect: '9'}
+  - {id: server-nginx, component: nginx, ecosystem: generic, where: header, header: Server,
+     pattern: '^nginx/(?P<version>\d+\.\d+(?:\.\d+)?)',
+     sample: 'nginx/1.18.0 (Ubuntu)', expect: '1.18.0'}
+  - {id: server-apache, component: apache-httpd, ecosystem: generic, where: header, header: Server,
+     pattern: '^Apache/(?P<version>\d+\.\d+(?:\.\d+)?)',
+     sample: 'Apache/2.4.41 (Ubuntu)', expect: '2.4.41'}
+  - {id: server-iis, component: iis, ecosystem: generic, where: header, header: Server,
+     pattern: '^Microsoft-IIS/(?P<version>\d+\.\d+)',
+     sample: 'Microsoft-IIS/10.0', expect: '10.0'}
+  - {id: server-lighttpd, component: lighttpd, ecosystem: generic, where: header, header: Server,
+     pattern: '^lighttpd/(?P<version>\d+\.\d+(?:\.\d+)?)',
+     sample: 'lighttpd/1.4.55', expect: '1.4.55'}
+  - {id: server-jetty, component: jetty, ecosystem: generic, where: header, header: Server,
+     pattern: '^Jetty\((?P<version>\d+\.\d+\.\d+)',
+     sample: 'Jetty(9.4.51.v20230217)', expect: '9.4.51'}
+  - {id: powered-by-php, component: php, ecosystem: generic, where: header, header: X-Powered-By,
+     pattern: '^PHP/(?P<version>\d+\.\d+(?:\.\d+)?)',
+     sample: 'PHP/8.1.2', expect: '8.1.2'}
+  - {id: powered-by-express, component: express, ecosystem: npm, where: header, header: X-Powered-By,
+     pattern: '^Express/(?P<version>\d+\.\d+(?:\.\d+)?)',
+     sample: 'Express/4.18.2', expect: '4.18.2'}
+  - {id: aspnet-version, component: asp.net, ecosystem: generic, where: header, header: X-AspNet-Version,
+     pattern: '^(?P<version>\d+\.\d+(?:\.\d+){0,2})',
+     sample: '4.0.30319', expect: '4.0.30319'}
+  - {id: aspnet-mvc-version, component: asp.net-mvc, ecosystem: generic, where: header, header: X-AspNetMvc-Version,
+     pattern: '^(?P<version>\d+\.\d+(?:\.\d+)?)',
+     sample: '5.2', expect: '5.2'}
+  # ---- presence by file name (the version, when there is one, comes from ver= or v= in the address)
+  - {id: jquery-file, component: jquery, ecosystem: npm, where: url,
+     pattern: '(?:^|/)jquery(?:\.min)?\.js$',
+     sample: '/wp-includes/js/jquery/jquery.min.js', expect: ''}
+  - {id: jquery-ui-file, component: jquery-ui, ecosystem: npm, where: url,
+     pattern: '(?:^|/)jquery[-.]?ui(?:\.min)?\.js$',
+     sample: '/lib/jquery-ui.min.js', expect: ''}
+  - {id: bootstrap-file, component: bootstrap, ecosystem: npm, where: url,
+     pattern: '(?:^|/)bootstrap(?:\.bundle)?(?:\.min)?\.(?:js|css)$',
+     sample: '/assets/css/bootstrap.min.css', expect: ''}
+  - {id: angular-file, component: angular, ecosystem: npm, where: url,
+     pattern: '(?:^|/)angular(?:\.min)?\.js$',
+     sample: '/vendor/angular/angular.min.js', expect: ''}
+  - {id: moment-file, component: moment, ecosystem: npm, where: url,
+     pattern: '(?:^|/)moment(?:\.min)?\.js$',
+     sample: '/vendor/moment.min.js', expect: ''}
+  # ---- GitLab: asset paths, a header and sign-in page markers. A version is not shown to anonymous visitors.
+  - {id: gitlab-meta-header, component: gitlab, ecosystem: generic, where: header, header: X-Gitlab-Meta,
+     pattern: 'correlation_id',
+     sample: '{"correlation_id":"01HW","version":"1"}', expect: ''}
+  - {id: gitlab-og-body, component: gitlab, ecosystem: generic, where: body,
+     pattern: '<meta[^>]+(?:content="GitLab"[^>]*property="og:site_name"|property="og:site_name"[^>]*content="GitLab")',
+     sample: '<meta content="GitLab" property="og:site_name">', expect: ''}
+  - {id: gitlab-signin-body, component: gitlab, ecosystem: generic, where: body,
+     pattern: '<title>Sign in\s*[^<\s]{1,3}\s*GitLab</title>',
+     sample: "<title>Sign in · GitLab</title>", expect: ''}
+  - {id: gitlab-logo-url, component: gitlab, ecosystem: generic, where: url,
+     pattern: '(?:^|/)assets/gitlab_logo',
+     sample: '/assets/gitlab_logo-2957169c8ef64c58.png', expect: ''}
+  - {id: gitlab-webpack-url, component: gitlab, ecosystem: generic, where: url,
+     pattern: '(?:^|/)assets/webpack/main\.[0-9a-f]{6,}\.chunk\.js$',
+     sample: '/assets/webpack/main.1a2b3c4d.chunk.js', expect: ''}
+  # ---- the default backend page of the ingress-nginx controller (a request no ingress rule claims)
+  - {id: ingress-nginx-default-backend, component: ingress-nginx, ecosystem: generic, where: body,
+     pattern: '\Adefault backend - 404\s*\Z',
+     sample: 'default backend - 404', expect: ''}
+  # ---- Express, Flask (Werkzeug) and gunicorn
+  - {id: powered-by-express-presence, component: express, ecosystem: npm, where: header, header: X-Powered-By,
+     pattern: '^Express$',
+     sample: 'Express', expect: ''}
+  - {id: server-werkzeug, component: werkzeug, ecosystem: pypi, where: header, header: Server,
+     pattern: '^Werkzeug(?:/(?P<version>\d+\.\d+(?:\.\d+)?))?',
+     sample: 'Werkzeug/2.0.3 Python/3.10.12', expect: '2.0.3'}
+  - {id: server-gunicorn, component: gunicorn, ecosystem: pypi, where: header, header: Server,
+     pattern: '^gunicorn(?:/(?P<version>\d+\.\d+(?:\.\d+)?))?\s*$',
+     sample: 'gunicorn/20.1.0', expect: '20.1.0'}
+  # ---- Django: the CSRF cookie name, admin markers and the version on a debug page
+  - {id: django-csrf-cookie, component: django, ecosystem: pypi, where: header, header: Set-Cookie,
+     pattern: '(?:^|[\s,;])csrftoken=',
+     sample: 'csrftoken=<value withheld>; Path=/; SameSite=Lax', expect: ''}
+  - {id: django-admin-body, component: django, ecosystem: pypi, where: body,
+     pattern: 'Django (?:administration|site admin)',
+     sample: '<title>Log in | Django site admin</title>', expect: ''}
+  - {id: django-admin-url, component: django, ecosystem: pypi, where: url,
+     pattern: '(?:^|/)static/admin/(?:css|js|img)/',
+     sample: '/static/admin/css/login.css', expect: ''}
+  - {id: django-debug-version, component: django, ecosystem: pypi, where: body,
+     pattern: 'Django Version:\s*(?:</\w+>\s*<\w+[^>]*>)?\s*(?P<version>\d+\.\d+(?:\.\d+)?)',
+     sample: '<tr><th>Django Version:</th><td>4.2.1</td></tr>', expect: '4.2.1'}
+  # ---- Amazon Cognito: the identity SDK file names and the hosted sign-in domain
+  - {id: cognito-identity-url, component: amazon-cognito-identity-js, ecosystem: npm, where: url,
+     pattern: '(?:^|/)amazon-cognito-identity-js[-@/](?P<version>\d+\.\d+(?:\.\d+){0,2})',
+     sample: '/npm/amazon-cognito-identity-js@6.3.1/dist/amazon-cognito-identity.min.js', expect: '6.3.1'}
+  - {id: cognito-identity-file, component: amazon-cognito-identity-js, ecosystem: npm, where: url,
+     pattern: '(?:^|/)(?:amazon-cognito-identity|aws-cognito-sdk)(?:\.min)?\.js$',
+     sample: '/js/amazon-cognito-identity.min.js', expect: ''}
+  - {id: cognito-hosted-domain-body, component: amazon-cognito, ecosystem: generic, where: body,
+     pattern: '[a-z0-9-]+\.auth\.[a-z0-9-]+\.amazoncognito\.com',
+     sample: 'https://login-example.auth.eu-west-1.amazoncognito.com/login?client_id=x', expect: ''}
+  - {id: cognito-idp-body, component: amazon-cognito, ecosystem: generic, where: body,
+     pattern: 'cognito-idp\.[a-z0-9-]+\.amazonaws\.com',
+     sample: 'endpoint: "https://cognito-idp.eu-west-1.amazonaws.com/"', expect: ''}

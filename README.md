@@ -5,7 +5,7 @@
 **A guarded harness for AI-driven web penetration testing.**
 The model does the testing. AIRT enforces scope, depth and proof. You approve what matters.
 
-![version](https://img.shields.io/badge/version-2.1.0-1E3A5F)
+![version](https://img.shields.io/badge/version-2.5.0-1E3A5F)
 ![license](https://img.shields.io/badge/license-MIT-2DA44E)
 ![python](https://img.shields.io/badge/python-3.11%2B-0969DA)
 ![ci](https://img.shields.io/github/actions/workflow/status/suramya12/airt/ci.yml?label=ci)
@@ -171,7 +171,7 @@ and a depth floor. Reflected and stored XSS share one playbook.
 | Exposure and AI | Information disclosure, LLM applications |
 
 AIRT also ships framework packs (Spring Boot, Next.js, Django, Laravel, ASP.NET, Express, WordPress, Firebase and
-Supabase), drives ZAP, Burp and newman, and can run sqlmap, ffuf, nuclei and other tools in a sealed container
+Supabase, Cognito, GitLab, build pipelines, Kubernetes ingress, the AWS edge), drives ZAP, Burp and newman, and can run sqlmap, ffuf, nuclei and other tools in a sealed container
 whose only way out is AIRT's scope proxy. [docs/FEATURES.md](docs/FEATURES.md) has the full list.
 
 **Infrastructure too.** Give the manifest a `network` block (hosts, address ranges, ports) and AIRT maps what is

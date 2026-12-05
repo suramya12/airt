@@ -320,7 +320,9 @@ def browser_attack_surface(run_id, path="/", url=None):
         out = redact.scrub(out)
         touched = _register_surface_from(store, scope, run_id, page.url, surface)
         out["evidence_id"] = _store_recon(store, scope, run_id, "browser_attack_surface", dict(out), touched)
-        from .. import hints
+        from .. import components, hints
+        components.observe_page(store, run_id, out["url"], hdrs, surface["scripts"], surface.get("generator"),
+                                out["evidence_id"])
         hints.attach(out, hints.observe_page(store, run_id, out))
         store.emit(run_id, "browser.attack_surface", {"url": safe_url(url), "forms": len(surface["forms"]),
                                                       "endpoints": len(surface["endpoints"]),

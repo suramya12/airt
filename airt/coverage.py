@@ -34,7 +34,7 @@ VARIANT_CAP = 25
 MAX_CELLS = 200
 REFUSALS = ("out_of_scope", "budget", "method_blocked", "header_blocked", "run_not_active", "out_of_window",
             "active_not_authorized", "secret_in_request", "blocked", "refused", "model_requests_disabled",
-            "target_unavailable", "recon_not_requested")
+            "target_unavailable", "recon_not_requested", "waf_blocked")
 GATE_MAX_BLOCKS = 3
 ACTIVE_WITHIN = timedelta(hours=12)
 SKIP_HINTS = ("submit", "button", "image", "reset")
@@ -359,11 +359,12 @@ _WF_PARAM = re.compile(r"(WF\d+)\.A\d+\Z")
 
 def note_request(store: Store, scope, run_id: str, method: str, url: str, body, evidence_id: str,
                  test_class: str | None = None, test_param: str | None = None, test_family: str | None = None,
-                 session: str | None = None) -> dict:
+                 session: str | None = None, waf_blocked: bool = False) -> dict:
     """Called after every send_request: the URL joins the surface; test_class/test_param attach the
     request's evidence to that cell (the status stays open until record_coverage). test_family also records
     which payload family the request tried (the depth floor of record_coverage counts them). A business_logic
-    request whose test_param is a workflow assumption (WF1.A2) attaches to that workflow's cell."""
+    request whose test_param is a workflow assumption (WF1.A2) attaches to that workflow's cell. A request the
+    firewall blocked (waf_blocked) attaches its evidence but is never recorded as a tried family."""
     params = query_params(url) + _body_params(body)
     cls = str(test_class).strip() if test_class not in (None, "") else None
     if cls and cls not in class_order():
@@ -394,7 +395,7 @@ def note_request(store: Store, scope, run_id: str, method: str, url: str, body, 
                 store.conn.execute("UPDATE coverage SET evidence_ids=?, updated_at=? WHERE run_id=? AND surface_id=? "
                                    "AND param=? AND vuln_class=?",
                                    (json.dumps(ev + [evidence_id]), now_iso(), run_id, cell_sid, cell_param, cls))
-            if fam:
+            if fam and not waf_blocked:
                 store.conn.execute(
                     "INSERT OR IGNORE INTO coverage_attempts(run_id,surface_id,param,vuln_class,family,evidence_id,"
                     "session,source,ts) VALUES (?,?,?,?,?,?,?,'send_request',?)",
@@ -402,7 +403,10 @@ def note_request(store: Store, scope, run_id: str, method: str, url: str, body, 
         out["cell"] = {"param": cell_param, "vuln_class": cls, "status": "open", "surface_id": cell_sid,
                        "note": "evidence attached; call record_coverage to close the cell"}
         if fam:
-            out["cell"]["family"] = fam
+            if waf_blocked:
+                out["cell"]["waf_blocked"] = True
+            else:
+                out["cell"]["family"] = fam
             d = depth_state(store, run_id, cell_sid, cell_param, cls)
             out["cell"]["depth"] = {"min_families": d["min"], "tried": d["tried"], "missing": d["missing"]}
     return out
@@ -487,7 +491,20 @@ def sessions_values(store: Store, run_id: str) -> set[str]:
 
 def observe_response(store: Store, run_id: str, method: str, url: str, request_headers, body, detail: dict) -> list[str]:
     """Called after every send_request: note which technologies the run has now shown (the event carries no values),
-    then re-open the cells those technologies had closed automatically."""
+    then re-open the cells those technologies had closed automatically. The component inventory reads the same
+    response first; it never raises."""
+    try:
+        from . import components
+        components.observe_response(store, run_id, url, detail)
+    except Exception:
+        pass
+    try:                                  # secrets in the body: masked leads, never the value
+        from . import leaks
+        found = leaks.observe_response(store, run_id, url, detail)
+        if found:
+            detail["secrets_seen"] = [{"kind": h["kind"], "masked": h["masked"]} for h in found]
+    except Exception:
+        pass
     have = tech_seen(store, run_id)
     if set(TECH_REASONS) <= have:
         return []
@@ -853,13 +870,19 @@ def status_data(store: Store, run_id: str, limit: int = 30, classes=None) -> dic
                 "depth_met": len(got & set(fams)) >= min_families(r["vuln_class"])}
     open_rows = [(r, depth_of(r)) for r in store.conn.execute(q, (run_id,))]
     # Cells that still lack families come first: they need testing, the others only need record_coverage.
-    for r, depth in sorted(open_rows, key=lambda x: (x[1].get("depth_met", True), x[0]["first_seen"] or "",
-                                                     x[0]["surface_id"], order.get(x[0]["vuln_class"], 99),
-                                                     x[0]["param"])):
+    from . import impact
+    by_impact = impact.mode(scope) == "impact"          # manifest autonomy.order: impact (airt/impact.py)
+    sort_key = impact.sorter(store, run_id, order) if by_impact else (
+        lambda x: (x[1].get("depth_met", True), x[0]["first_seen"] or "", x[0]["surface_id"],
+                   order.get(x[0]["vuln_class"], 99), x[0]["param"]))
+    pace = impact.pace(store, run, scope, open_rows) if by_impact else None
+    for r, depth in sorted(open_rows, key=sort_key):
         if left <= 0:
             break
         left -= 1
         g = surf_by_id.get(r["surface_id"])
+        if by_impact and g is not None and nxt[-1] is not g:
+            g = None                                 # impact order: a surface comes back in a later group, in order
         if g is None:
             g = surf_by_id[r["surface_id"]] = {"surface_id": r["surface_id"], "method": r["method"],
                                                "path_template": r["path_template"], "example_url": r["example_url"],
@@ -908,7 +931,8 @@ def status_data(store: Store, run_id: str, limit: int = 30, classes=None) -> dic
                      "model_testing_without_class_ids": no_class[:30]},
             "findings_missing_report_fields": incomplete, "findings_unvalidated": unvalidated,
             "findings_with_open_class_cells": open_class, "findings_failing_checks": failing,
-            "tech": tech_summary(store, run_id), "next": nxt, **_hint_summary(store, run_id, classes)}
+            "tech": tech_summary(store, run_id), "next": nxt, **({"pace": pace} if pace else {}),
+            **_hint_summary(store, run_id, classes)}
 
 
 def _class_list(value) -> list | None:
@@ -943,6 +967,13 @@ def coverage_status(run_id, limit=30, classes=None):
             out["packet"] = packets.build(store, run_id, _class_list(classes))
         except Exception:
             out["packet"] = None
+        try:                         # firewall blocks: a control that worked, and requests that were never tests
+            from . import waf
+            blocks = waf.summary(store, run_id)
+            if blocks["blocks"]:
+                out["waf"] = blocks
+        except Exception:
+            pass
         out["note"] = ("complete: call build_report" if out["complete"] else
                        "hard stop: say which and what the analyst can change" if out["hard_stop"] else
                        "keep testing: take `next`, send_request with test_class/test_param, then record_coverage")
@@ -1163,14 +1194,19 @@ def record_coverage(run_id, cells):
                 except OpError as e:
                     raise OpError(f"cells[{i}]: {e}", e.code)
             if status == "tested_clean" and class_families(cls):
-                d = depth_state(store, run_id, sid, param, cls, list(dict.fromkeys(ids + json.loads(cell["evidence_ids"] or "[]"))))
+                cell_ev = list(dict.fromkeys(ids + json.loads(cell["evidence_ids"] or "[]")))
+                d = depth_state(store, run_id, sid, param, cls, cell_ev)
                 if not d["met"]:
+                    from . import waf
+                    n_blocked = waf.blocked_count(store, run_id, cell_ev)
+                    fw = (f" The firewall blocked {n_blocked} request(s) on this cell; a blocked request does not "
+                          "count as a family." if n_blocked else "")
                     raise OpError(
                         f"cells[{i}]: depth_not_met: {cls} needs requests covering {d['min']} distinct payload "
                         f"families before tested_clean ({len(d['tried'])} tried: {d['tried'] or 'none'}). Missing "
                         f"families: {d['missing']}. Send requests with test_class={cls}, test_param and "
                         "test_family for them (the skill " + playbook_skill(cls) + " describes each), then record "
-                        "again; if the class cannot apply here use not_applicable with a reason",
+                        "again; if the class cannot apply here use not_applicable with a reason." + fw,
                         "depth_not_met")
                 depth = "met"
             fid = str(c.get("finding_id") or "").strip() or None

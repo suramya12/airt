@@ -3,7 +3,32 @@
 What changed for the analyst in each release, newest first. AIRT only tests targets you are authorized to test; every
 release keeps the same limits: scope from the manifest, a run-level approval for active work, secrets never in results or logs.
 
-## Unreleased (after 2.1.0)
+## 2.5.0 (2026-12-05)
+
+- **Firewall blocks are no longer counted as tests.** `send_request` checks each response against a signature
+  catalog (AWS WAF and load balancer, Cloudflare, Akamai, Imperva, F5, ModSecurity, Azure). A blocked request
+  carries `waf_block`, stays out of the cell's depth count, and `record_coverage` takes `blocked` with the code
+  `waf_blocked`. `coverage_status.waf` counts the blocks, and the report names the firewall as a control that held.
+  AIRT does not try to get past a firewall.
+- **Components and known-vulnerable versions.** AIRT reads component names and versions from the responses it
+  already receives (script addresses, banners, generator tags, 77 fingerprints) and from a dependency list or SBOM
+  you hand it (`import_sbom`). `list_components` returns the inventory and its leads: each version that falls in a
+  known-vulnerable range (63 rows), with a harmless confirmation step and the classes it opens. Each lead raises a
+  hint, and the report gains a Components table.
+- **Leaked secrets, masked.** Each stored response is scanned for keys, tokens and passwords (21 patterns). A hit
+  becomes a lead with a masked form and a fingerprint; `send_request` shows `secrets_seen` and masks the value in
+  the excerpt it returns; `list_secrets` lists the leads; the report shows the masked form and the place. AIRT
+  never uses a found value.
+- **Attack paths and stop lines.** `record_stop_line` records, against a finding, the next step an attacker could
+  take, marked inferred and not performed, with a confidence tier and the reason AIRT stopped. `list_paths` lays
+  out each chain of findings with its stop lines, and the report gains an Attack paths section.
+- **Impact first, for short windows.** A manifest with `autonomy.order: impact` (set by `create_manifest` for
+  autonomous runs) offers the first-tier cells of every surface before the rest, and `coverage_status.pace` says
+  how many open cells fit in the time left. Cells still open at the end stay open and the report lists them as
+  untested. The tiers live in `airt/catalog/coverage-rules.yaml`.
+- **Five more stack packs.** `airt-fw-cognito`, `airt-fw-gitlab`, `airt-fw-build-pipeline`, `airt-fw-k8s-ingress`
+  and `airt-fw-aws-edge` say what to look for on each stack, what a flaw opens there and where the stop line is.
+  `plan_escalation` names the packs that match the target.
 
 - **Go in the console.** In a run that can map hosts, Go files the scope request for the hosts you ticked, waits
   for your approval in the popup, maps the hosts and starts the pilot. You still run the `amend_scope` command

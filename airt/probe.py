@@ -649,13 +649,21 @@ def send_request(run_id, method, url, headers=None, body=None, row_id=None, purp
             store.emit(run_id, "state_change.sent", note)
             out["state_change"] = {**note, "note": "this approval is used up. Cite the evidence ids as before and "
                                    "after proof; the recorded undo is yours to send with a normal send_request."}
+        from . import waf                       # a firewall block is labelled and kept out of the depth count
+        blocked = waf.observe(store, run_id, str(method), str(url).strip(), detail, out, test_class, test_param, test_family)
         try:                                    # bookkeeping never turns a sent request into an error
             scope = load_manifest(store.get_engagement(store.get_run(run_id)["engagement_id"])["manifest_path"])
             out["coverage"] = coverage.note_request(store, scope, run_id, str(method).upper().strip(), str(url).strip(),
                                                     body, out["evidence_id"], test_class, test_param,
-                                                    test_family, out.get("session"))
+                                                    test_family, out.get("session"), waf_blocked=bool(blocked))
             coverage.observe_response(store, run_id, str(method), str(url).strip(), headers, body, detail)
             coverage.reopen_unavailable(store, run_id)
+            if detail.get("secrets_seen"):
+                out["secrets_seen"] = detail["secrets_seen"]
+            from . import leaks                # a secret the target leaked reaches the model masked, never whole
+            out["body_excerpt"], n_masked = leaks.withhold(out.get("body_excerpt") or "")
+            if n_masked:
+                out["secrets_masked"] = n_masked
             from . import hints
             hints.attach(out, hints.observe_http(store, run_id, str(method), str(url).strip(), body, headers, detail))
         except Exception as e:
