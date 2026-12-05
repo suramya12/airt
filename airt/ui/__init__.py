@@ -19,7 +19,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import yaml
 
-from .. import bridge, chat_workers, credentials, pilot, redact, review_chat as chat
+from .. import bridge, chat_workers, credentials, pilot, recon_stage, redact, review_chat as chat
 from ..common import OpError, data_root, kit_root, load_config, projects_dir
 from ..providers import PRESETS, _backend, remove_key, save_settings, update_section
 from ..intake import BUDGET_PRESETS, RECON_PRESETS
@@ -362,25 +362,22 @@ def run_events(run_id, after, limit):
 
 
 def _run_recon(run_id):
-    """The domains a run's manifest names under network.hosts (a wildcard as its base name, at most 5) and whether
-    its recon block asks for passive_discovery. Read-only; ([], False) when the manifest cannot be read."""
+    """The domains a run's manifest names under network.hosts (a wildcard as its base name, at most 5), whether its
+    recon block asks for passive_discovery, and whether it asks for any mapping power (dns, port_scan, tls_audit,
+    web_probe). Read-only; ([], False, False) when the manifest cannot be read."""
     try:
-        conn = sqlite3.connect((data_root() / "airt.db").resolve().as_uri() + "?mode=ro", uri=True, timeout=5)
-        try:
-            row = conn.execute("SELECT e.manifest_path FROM runs r JOIN engagements e ON e.id=r.engagement_id "
-                               "WHERE r.run_id=?", (run_id,)).fetchone()
-        finally:
-            conn.close()
-        if not row:
-            return [], False
-        scope = load_manifest(row[0])
-        network = (yaml.safe_load(Path(row[0]).read_text(encoding="utf-8")) or {}).get("network") or {}
+        path = recon_stage.manifest_path(run_id)
+        if not path:
+            return [], False, False
+        scope = load_manifest(path)
+        network = (yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}).get("network") or {}
         names = list(dict.fromkeys(HostRule(h).name for h in network.get("hosts") or []))
         # A host below another named one is covered by that one's lookup (hosts added by a scope amendment).
         domains = [d for d in names if not any(d.endswith("." + other) for other in names)][:5]
-        return domains, bool(domains) and bool(scope.net.recon.get("passive_discovery"))
+        mapping = bool(domains) and any(scope.net.recon.get(power) for power in recon_stage.MAPPING_POWERS)
+        return domains, bool(domains) and bool(scope.net.recon.get("passive_discovery")), mapping
     except (sqlite3.Error, OSError, OpError, AttributeError, TypeError, yaml.YAMLError):
-        return [], False
+        return [], False, False
 
 
 def run_inventory(run_id):
@@ -398,11 +395,11 @@ def run_inventory(run_id):
                       "evidence": [_event_text(e) for e in h.get("evidence") or []],
                       "addresses": [_event_text(a["address"]) for a in addresses],
                       "third_party": list(dict.fromkeys(providers))})
-    domains, can_discover = _run_recon(run_id)
+    domains, can_discover, can_map = _run_recon(run_id)
     return {"run_id": run_id, "counts": {k: v for k, v in result["counts"].items()
                                          if k in ("in_scope", "discovered_unapproved", "out_of_scope")},
             "hosts_total": result["hosts_total"], "recon_complete": result["recon_complete"], "hosts": hosts,
-            "can_discover": can_discover, "domains": domains}
+            "can_discover": can_discover, "can_map": can_map, "domains": domains}
 
 
 def _scope_request_fields(body):
@@ -438,6 +435,7 @@ class LocalServer(ThreadingHTTPServer):
         self.lock = threading.RLock()
         self.discovering = threading.Lock()
         self.pilots = {}
+        self.maps = {}                         # run id -> the Map hosts job (a PilotJob that holds recon steps)
         self.tickets = {}                      # report view ticket -> (run id, expiry); oldest first
         self.page = Path(__file__).with_name("index.html").read_text(encoding="utf-8")
         js = re.search(r"<script>(.*?)</script>", self.page, re.S)[1]
@@ -514,6 +512,9 @@ class Handler(BaseHTTPRequestHandler):
                         self.respond(200, {"chat": _public_settings(), "presets": PRESETS, "runs": chat.runs(),
                                            "chats": chat.list_chats(), "keychain": _backend() is not None,
                                            "efforts": _efforts(), "recon_presets": _recon_presets()})
+                    return
+                if urlsplit(self.path).path == "/recon/progress":
+                    self.respond(200, self.recon_progress(parse_qs(urlsplit(self.path).query)))
                     return
                 if urlsplit(self.path).path == "/pilot/progress":
                     self.respond(200, self.pilot_progress(parse_qs(urlsplit(self.path).query)))
@@ -607,9 +608,14 @@ class Handler(BaseHTTPRequestHandler):
                 raise OpError(result["error"], result["code"])
             if self.path == "/run/stop":
                 self.pilot_action("stop", body)      # a pilot running in this server stops with the run
+                job = self.server.maps.get(run_id)
+                if job is not None and job.running:
+                    job.cancel.set()                 # and so does a host mapping
             return result
         if self.path == "/scope/request":
             return self.scope_request(body)
+        if self.path == "/recon/map":
+            return self.recon_map(body)
         if self.path == "/report/ticket":
             return self.report_ticket(_pilot_run_id(body))
         if self.path == "/panel":
@@ -672,6 +678,46 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             self.server.discovering.release()
         return {"domains": domains, "names": names}
+
+    def recon_map(self, body):
+        """Start the Map hosts stage for a run in a background thread and return at once. The stage only calls AIRT's
+        recon operations, each of which checks approval, power, scope and budget itself; nothing is approved here."""
+        if body.keys() - {"run_id"}:
+            raise OpError("Unexpected mapping field.", "bad_input")
+        run_id = _pilot_run_id(body)
+        pilot_job = self.server.pilots.get(run_id)
+        if pilot_job is not None and pilot_job.running:
+            raise OpError("A pilot is running for this run.", "pilot_running")
+        old = self.server.maps.get(run_id)
+        if old is not None and old.running:
+            raise OpError("Mapping is already running for this run.", "busy")
+        job = PilotJob(run_id)
+
+        def work():
+            try:
+                job.summary = recon_stage.map_hosts(run_id, job.add, job.cancel.is_set)
+            except Exception as exc:                # say what failed; never a traceback with possible secrets
+                detail = redact.scrub(f"{type(exc).__name__}: {exc}")[:300]
+                job.summary = {"run_id": run_id, "hosts": 0, "steps_run": 0, "refused": 0, "stopped": "error",
+                               "detail": detail}
+            finally:
+                job.add({"type": "map", "stage": "finished"})
+
+        job.thread = threading.Thread(target=work, daemon=True, name=f"airt-map-{run_id}")
+        self.server.maps[run_id] = job
+        job.thread.start()
+        return {"running": True}
+
+    def recon_progress(self, query):
+        run_id = _query_run(query)
+        try:
+            after = max(0, int((query.get("after") or ["0"])[0]))
+        except ValueError:
+            raise OpError("after is a number.", "bad_input")
+        job = self.server.maps.get(run_id)
+        if job is None:
+            return {"running": False, "events": [], "next": 0, "counters": None, "summary": None}
+        return job.view(after)
 
     def report_ticket(self, run_id):
         if not _report_path(run_id).is_file():

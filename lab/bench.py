@@ -16,6 +16,7 @@ lab network, because the lab publishes no port.
 A model run, with a person at the desk for the approval popup:
 
     python lab/bench.py --model-up DIR --target shop      start the lab and AIRT for a model, write the folder DIR
+    (DIR is new for every run; what an earlier run left in the model's data folder is renamed, not deleted)
     (open DIR in Claude Code with the model to measure, and give it PROMPT.md; approve the popup when asked)
     python lab/bench.py --model-score NAME --target shop --n 1    score the last run as run 1 of model NAME
     (--target is infra, shop, notes or portal; infra when left out)
@@ -156,7 +157,21 @@ def write_kit(folder: Path, stamp: str, target: str = "infra") -> Path:
     return folder
 
 
+# Renames a data folder that holds anything; prints the new name. Never deletes.
+SET_ASIDE = ('if [ -d {d} ] && [ -n "$(ls -A {d})" ]; then n={d}-$(date -u +%Y%m%d-%H%M%S); mv {d} "$n" && echo "$n"; fi')
+
+
+def set_aside_model_data() -> str:
+    """A model starts with an empty AIRT data folder: what an earlier run left there (findings, evidence, sessions)
+    is renamed first, so the next model cannot read it. Returns the new name, or '' when there was nothing."""
+    done = run(["docker", "exec", "-i", MODEL, "sh", "-c", SET_ASIDE.format(d=MODEL_DATA)], check=False, capture=True)
+    return done.stdout.strip()
+
+
 def model_up(folder: Path, target: str = "infra") -> int:
+    if (Path(folder) / MARKER).is_file():
+        raise SystemExit(f"{folder} already held a model run. A run needs a folder no model has worked in: "
+                         "Claude Code keeps the earlier session with the folder. Choose a new folder.")
     stamp = commit()
     env = {**os.environ, "AIRT_LAB_COMMIT": stamp, **display_env()}
     runner_image()
@@ -166,6 +181,9 @@ def model_up(folder: Path, target: str = "infra") -> int:
     popup = run(["docker", "exec", "-i", MODEL, "python", "-c",
                  "from airt.trust.provider import get_platform_provider as g; print(g().name)"],
                 check=False, capture=True).stdout.strip()
+    aside = set_aside_model_data()
+    if aside:
+        print(f"an earlier run's data was renamed to {aside} on the Docker host; this run starts empty")
     folder = write_kit(folder, stamp, target)
     print(f"\ncommit {stamp}, target {target}. The lab and AIRT for the model are up; the folder for Claude Code "
           f"is {folder}")

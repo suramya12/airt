@@ -1,0 +1,5937 @@
+{
+ "schema": "airt.findings/1",
+ "schema_doc": {
+  "schema": "airt.findings/1: this file. findings[] lists every finding of the run, duplicates included (analyst-confirmed ones only in a final report).",
+  "findings[].finding_id": "AIRT finding id (F-...).",
+  "findings[].layer": "infrastructure (supported by evidence of a recon operation; assets[] lists the hosts and services that evidence covers) or application.",
+  "attack_surface": "in_scope false with a note when the manifest has no network block. Otherwise: network_scope, powers {requested, granted, not_granted}, counts, assets[] (host, address, state, scanned, ports, evidence), web_applications[] (origin, state, services, evidence, cells), recon_requested (false: the manifest asks for no port scan, infrastructure was not tested and only a proved finding closes a cell), not_scanned[] {asset, why}, unapproved[] (found, never approved, untested), recon_complete, cells {total, closed, open, by_class}, open_cells[] {asset, vuln_class, why}, closed_untested[] (not_applicable or blocked, with the recorded reason). Lists stop at 200 entries; the *_total fields give the full count.",
+  "findings[].severity": "critical|high|medium|low|info as given by the source; unrated when empty.",
+  "findings[].source_kind": "tool (scanner import), model (propose_finding) or analyst.",
+  "findings[].review_status": "proposed|validated|model_false_positive|confirmed|false_positive|duplicate. Only confirmed and false_positive are the analyst's decision.",
+  "findings[].evidence": "[{id, path}] evidence cited by the finding; path is relative to this report folder (evidence/<id>.<ext>).",
+  "findings[].validation_evidence": "[{id, path}] replays made by validate_finding.",
+  "findings[].instances": "[{instance_id, method, url, endpoint, param, status}] the affected URLs (endpoint: no query values); status is proposed|validated|false_positive.",
+  "findings[].screenshots": "[{evidence_id, caption}] report figures (PNG evidence).",
+  "findings[].likely_false_positive": "reason text from recheck_scanner_findings, or null.",
+  "findings[].duplicate_of": "id of the finding this one repeats, or null.",
+  "findings[].chained_from": "ids of the findings this one builds on (escalation chain); chain_from / chain_to give [{finding_id, title}] both ways.",
+  "findings[].reviewer_checks": "[{gate, name, result PASS|FAIL, reason}] AIRT's critique gates G1-G9 for the finding (model findings only); review_notes holds the reviewer's notes.",
+  "findings[].cvss_score": "CVSS 3.1 base score computed from cvss_vector (or the stored score of a 4.0 vector), or null.",
+  "coverage": "Checklist rows by outcome; the parts add up to total.",
+  "row_counts": "Row counts by state (the same numbers status and export_csv give).",
+  "coverage_matrix": "Test cells (surface x parameter x vulnerability class) by status and class, frontier, gaps.",
+  "fixture_warning": "true when any finding or scanner result came from sample data (fixture mode)."
+ },
+ "generated_at": "2026-12-05T04:37:57.634Z",
+ "header": {
+  "engagement": "lab-infra",
+  "authorization_ref": "AIRT-LAB-INFRA (self-owned lab, lab/docker-compose.yml)",
+  "environment": "lab",
+  "origins": [
+   "http://www.lab.test:80",
+   "https://www.lab.test:443",
+   "http://portal.lab.test:80",
+   "http://admin.lab.test:8080",
+   "http://shop.lab.test:8000",
+   "http://notes.lab.test:3000",
+   "http://staging.lab.test:80",
+   "https://staging.lab.test:443"
+  ],
+  "path_allow": [
+   "/"
+  ],
+  "path_deny": [],
+  "window": {
+   "start": "2026-01-01T00:00:00+00:00",
+   "end": "2035-12-31T23:59:59+00:00"
+  },
+  "run_id": "RUN-20261205-041314-6c12",
+  "airt_version": "2.1.0",
+  "run_status": "finished",
+  "started_at": "2026-12-05T04:13:14.025Z",
+  "ended_at": "2026-12-05T04:36:01.840Z",
+  "worker_ended_at": null,
+  "last_activity": "2026-12-05T04:36:05.878Z",
+  "build_seen": "not observed",
+  "account": "none (open target)",
+  "scope_digest": "34cabe642ee61001b6cc3a62d086a511549080190a5304bc554e7e45cc7afa7b",
+  "checklist": {
+   "name": "checklist-synthetic.csv",
+   "sha256": "491244fc0c13639ff048ae3e2e4a8210adb43d5d20908aed7477a6ab6683bf18"
+  }
+ },
+ "fixture_warning": false,
+ "fixture_reasons": [],
+ "coverage": {
+  "total": 24,
+  "airt_verdict": 0,
+  "airt_inconclusive": 0,
+  "model_proposed_only": 0,
+  "model_testing": 0,
+  "not_applicable": 5,
+  "blocked_by_scope": 0,
+  "needs_evidence": 18,
+  "unfinished": 1
+ },
+ "row_counts": {
+  "total": 24,
+  "by_state": {
+   "queued": 1,
+   "not_applicable": 23
+  },
+  "by_verdict": {
+   "not_assessed": 24
+  },
+  "tested": 0,
+  "accounted": 23,
+  "pending": 1,
+  "model_testing": 0,
+  "annotated": 0
+ },
+ "coverage_matrix": {
+  "run_id": "RUN-20261205-041314-6c12",
+  "lenses_open": [],
+  "lenses_open_total": 0,
+  "lens_groups": [
+   "/.git/",
+   "site"
+  ],
+  "run_status": "finished",
+  "complete": true,
+  "incomplete_because": [],
+  "hard_stop": null,
+  "warnings": [],
+  "surfaces": 32,
+  "provenance_counts": {
+   "source": 0,
+   "traffic": 4,
+   "both": 0,
+   "unknown": 28
+  },
+  "source_only": [],
+  "cells": {
+   "total": 126,
+   "by_status": {
+    "open": 0,
+    "tested_clean": 28,
+    "vulnerable": 35,
+    "not_applicable": 45,
+    "blocked": 18
+   },
+   "by_class": {
+    "cloud_storage_exposure": {
+     "blocked": 18
+    },
+    "default_credentials": {
+     "vulnerable": 1
+    },
+    "dns_misconfiguration": {
+     "not_applicable": 5,
+     "tested_clean": 2,
+     "vulnerable": 11
+    },
+    "exposed_admin": {
+     "tested_clean": 5,
+     "vulnerable": 1
+    },
+    "exposed_data_service": {
+     "vulnerable": 1
+    },
+    "exposed_files": {
+     "tested_clean": 3,
+     "vulnerable": 3
+    },
+    "forgotten_hosts": {
+     "not_applicable": 5,
+     "tested_clean": 11,
+     "vulnerable": 2
+    },
+    "hardening": {
+     "vulnerable": 6
+    },
+    "info_disclosure": {
+     "not_applicable": 2,
+     "vulnerable": 3
+    },
+    "known_vulnerable_version": {
+     "tested_clean": 7,
+     "vulnerable": 2
+    },
+    "origin_exposure": {
+     "not_applicable": 16,
+     "vulnerable": 2
+    },
+    "subdomain_takeover": {
+     "not_applicable": 17,
+     "vulnerable": 1
+    },
+    "tls_weakness": {
+     "vulnerable": 1
+    },
+    "unnecessary_service": {
+     "vulnerable": 1
+    }
+   },
+   "family_attempts": 369,
+   "auto_not_applicable": 0
+  },
+  "frontier": {
+   "queued": 0,
+   "visited": 0,
+   "skipped": 0,
+   "skipped_by_reason": {}
+  },
+  "recon": {
+   "expected": true,
+   "open": [],
+   "open_total": 0
+  },
+  "rows": {
+   "model_testing": 0,
+   "model_testing_without_class": 0,
+   "model_testing_without_class_ids": []
+  },
+  "findings_missing_report_fields": [],
+  "findings_unvalidated": [],
+  "findings_with_open_class_cells": [],
+  "findings_failing_checks": [],
+  "tech": {
+   "detected": [],
+   "suggested_skills": []
+  },
+  "next": [],
+  "hints_open": [],
+  "hints_open_total": 0
+ },
+ "attack_surface": {
+  "in_scope": true,
+  "recon_requested": true,
+  "network_scope": {
+   "hosts": [
+    "lab.test",
+    "*.lab.test",
+    "www.lab.test",
+    "portal.lab.test",
+    "admin.lab.test",
+    "shop.lab.test",
+    "notes.lab.test",
+    "staging.lab.test"
+   ],
+   "addresses": [
+    "10.77.0.0/27"
+   ],
+   "address_count": 32,
+   "ports": [
+    "1-1024",
+    "3000",
+    "6379",
+    "8000",
+    "8080",
+    "80",
+    "443"
+   ],
+   "excluded": {
+    "hosts": [],
+    "addresses": [
+     "10.77.0.1/32"
+    ],
+    "ports": []
+   },
+   "port_scan": {
+    "profile": "top1000",
+    "rate": 1000
+   }
+  },
+  "powers": {
+   "requested": [
+    "dns",
+    "port_scan",
+    "tls_audit",
+    "web_probe",
+    "content_discovery",
+    "default_credentials",
+    "template_scan"
+   ],
+   "granted": [
+    "dns",
+    "port_scan",
+    "tls_audit",
+    "web_probe",
+    "content_discovery",
+    "default_credentials",
+    "template_scan"
+   ],
+   "not_granted": []
+  },
+  "counts": {
+   "in_scope": 34,
+   "discovered_unapproved": 1,
+   "out_of_scope": 0,
+   "open_ports": 13,
+   "web_services": 10,
+   "web_applications": 18,
+   "assets": 35,
+   "addresses_scanned": 29,
+   "not_scanned": 3
+  },
+  "assets": [
+   {
+    "host": "admin.lab.test",
+    "address": "10.77.0.20",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "explicit",
+    "third_party": null,
+    "ports": [
+     "8080/tcp http-proxy"
+    ],
+    "source": "dns",
+    "evidence": [
+     "EV-53447fe5d764",
+     "EV-dd02e039b3e4",
+     "EV-c4b97f59ef02"
+    ]
+   },
+   {
+    "host": "airt-lab-unclaimed.github.io",
+    "address": null,
+    "state": "discovered_unapproved",
+    "scanned": false,
+    "ports": [],
+    "source": "dns",
+    "evidence": [
+     "EV-53447fe5d764",
+     "EV-a164fd2341b9",
+     "EV-3983e79ad3e2"
+    ]
+   },
+   {
+    "host": "cache.lab.test",
+    "address": "10.77.0.21",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "explicit",
+    "third_party": null,
+    "ports": [
+     "6379/tcp redis Redis key-value store 7.4.12"
+    ],
+    "source": "dns",
+    "evidence": [
+     "EV-53447fe5d764",
+     "EV-f8a6bea256d5",
+     "EV-3983e79ad3e2"
+    ]
+   },
+   {
+    "host": "files.lab.test",
+    "address": "10.77.0.22",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "explicit",
+    "third_party": null,
+    "ports": [
+     "21/tcp ftp BusyBox ftpd"
+    ],
+    "source": "dns",
+    "evidence": [
+     "EV-53447fe5d764",
+     "EV-5273c5974f04",
+     "EV-3983e79ad3e2"
+    ]
+   },
+   {
+    "host": "git.lab.test",
+    "address": null,
+    "state": "in_scope",
+    "scanned": false,
+    "ports": [],
+    "source": "dns",
+    "evidence": [
+     "EV-bc1a26d2b7b3"
+    ]
+   },
+   {
+    "host": "lab.test",
+    "address": "10.77.0.10",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [
+     "80/tcp http nginx 1.18.0",
+     "443/tcp http nginx 1.18.0 (TLS audited)"
+    ],
+    "source": "dns",
+    "evidence": [
+     "EV-53447fe5d764",
+     "EV-3983e79ad3e2",
+     "EV-adcb0de0010e"
+    ]
+   },
+   {
+    "host": "mail.lab.test",
+    "address": "10.77.0.10",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [
+     "80/tcp http nginx 1.18.0",
+     "443/tcp http nginx 1.18.0 (TLS audited)"
+    ],
+    "source": "dns",
+    "evidence": [
+     "EV-53447fe5d764",
+     "EV-3983e79ad3e2",
+     "EV-adcb0de0010e"
+    ]
+   },
+   {
+    "host": "notes.lab.test",
+    "address": "10.77.0.12",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [
+     "3000/tcp ppp"
+    ],
+    "source": "dns",
+    "evidence": [
+     "EV-53447fe5d764",
+     "EV-f77f9f22faa5",
+     "EV-3983e79ad3e2"
+    ]
+   },
+   {
+    "host": "ns1.lab.test",
+    "address": "10.77.0.2",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [
+     "53/tcp domain NLnet Labs NSD"
+    ],
+    "source": "dns",
+    "evidence": [
+     "EV-53447fe5d764",
+     "EV-580bd884bcc8",
+     "EV-3983e79ad3e2"
+    ]
+   },
+   {
+    "host": "portal.lab.test",
+    "address": "10.77.0.13",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [
+     "80/tcp http Apache httpd 2.4.71"
+    ],
+    "source": "dns",
+    "evidence": [
+     "EV-53447fe5d764",
+     "EV-2f392d66270d",
+     "EV-fbe884a9472b"
+    ]
+   },
+   {
+    "host": "shop.lab.test",
+    "address": "10.77.0.11",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [
+     "8000/tcp http-alt"
+    ],
+    "source": "dns",
+    "evidence": [
+     "EV-53447fe5d764",
+     "EV-04356799146e",
+     "EV-3983e79ad3e2"
+    ]
+   },
+   {
+    "host": "staging.lab.test",
+    "address": null,
+    "state": "in_scope",
+    "scanned": false,
+    "ports": [],
+    "source": "certificate",
+    "evidence": [
+     "EV-8cceec12b66f",
+     "EV-20640bef3045",
+     "EV-2a538d6a67b1"
+    ]
+   },
+   {
+    "host": "status.lab.test",
+    "address": null,
+    "state": "in_scope",
+    "scanned": false,
+    "ports": [],
+    "source": "dns",
+    "evidence": [
+     "EV-53447fe5d764",
+     "EV-54ee05650008",
+     "EV-a164fd2341b9"
+    ]
+   },
+   {
+    "host": "www.lab.test",
+    "address": "10.77.0.10",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [
+     "80/tcp http nginx 1.18.0",
+     "443/tcp http nginx 1.18.0 (TLS audited)"
+    ],
+    "source": "dns",
+    "evidence": [
+     "EV-53447fe5d764",
+     "EV-3983e79ad3e2",
+     "EV-adcb0de0010e"
+    ]
+   },
+   {
+    "host": null,
+    "address": "10.77.0.14",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [],
+    "source": "scan_ports",
+    "evidence": [
+     "EV-d47f2eedebb5"
+    ]
+   },
+   {
+    "host": null,
+    "address": "10.77.0.15",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [],
+    "source": "scan_ports",
+    "evidence": [
+     "EV-d47f2eedebb5"
+    ]
+   },
+   {
+    "host": null,
+    "address": "10.77.0.16",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [],
+    "source": "scan_ports",
+    "evidence": [
+     "EV-d47f2eedebb5"
+    ]
+   },
+   {
+    "host": null,
+    "address": "10.77.0.17",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [],
+    "source": "scan_ports",
+    "evidence": [
+     "EV-d47f2eedebb5"
+    ]
+   },
+   {
+    "host": null,
+    "address": "10.77.0.18",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [],
+    "source": "scan_ports",
+    "evidence": [
+     "EV-d47f2eedebb5"
+    ]
+   },
+   {
+    "host": null,
+    "address": "10.77.0.19",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [],
+    "source": "scan_ports",
+    "evidence": [
+     "EV-d47f2eedebb5"
+    ]
+   },
+   {
+    "host": null,
+    "address": "10.77.0.23",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [],
+    "source": "scan_ports",
+    "evidence": [
+     "EV-d47f2eedebb5"
+    ]
+   },
+   {
+    "host": null,
+    "address": "10.77.0.24",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [],
+    "source": "scan_ports",
+    "evidence": [
+     "EV-d47f2eedebb5"
+    ]
+   },
+   {
+    "host": null,
+    "address": "10.77.0.25",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [],
+    "source": "scan_ports",
+    "evidence": [
+     "EV-d47f2eedebb5"
+    ]
+   },
+   {
+    "host": null,
+    "address": "10.77.0.26",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [],
+    "source": "scan_ports",
+    "evidence": [
+     "EV-d47f2eedebb5"
+    ]
+   },
+   {
+    "host": null,
+    "address": "10.77.0.27",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [],
+    "source": "scan_ports",
+    "evidence": [
+     "EV-d47f2eedebb5"
+    ]
+   },
+   {
+    "host": null,
+    "address": "10.77.0.28",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [],
+    "source": "scan_ports",
+    "evidence": [
+     "EV-d47f2eedebb5"
+    ]
+   },
+   {
+    "host": null,
+    "address": "10.77.0.29",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [],
+    "source": "scan_ports",
+    "evidence": [
+     "EV-d47f2eedebb5"
+    ]
+   },
+   {
+    "host": null,
+    "address": "10.77.0.3",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [],
+    "source": "scan_ports",
+    "evidence": [
+     "EV-d47f2eedebb5"
+    ]
+   },
+   {
+    "host": null,
+    "address": "10.77.0.30",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [],
+    "source": "scan_ports",
+    "evidence": [
+     "EV-d47f2eedebb5"
+    ]
+   },
+   {
+    "host": null,
+    "address": "10.77.0.4",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [],
+    "source": "scan_ports",
+    "evidence": [
+     "EV-d47f2eedebb5"
+    ]
+   },
+   {
+    "host": null,
+    "address": "10.77.0.5",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [],
+    "source": "scan_ports",
+    "evidence": [
+     "EV-d47f2eedebb5"
+    ]
+   },
+   {
+    "host": null,
+    "address": "10.77.0.6",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [],
+    "source": "scan_ports",
+    "evidence": [
+     "EV-d47f2eedebb5"
+    ]
+   },
+   {
+    "host": null,
+    "address": "10.77.0.7",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [],
+    "source": "scan_ports",
+    "evidence": [
+     "EV-d47f2eedebb5"
+    ]
+   },
+   {
+    "host": null,
+    "address": "10.77.0.8",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [],
+    "source": "scan_ports",
+    "evidence": [
+     "EV-d47f2eedebb5"
+    ]
+   },
+   {
+    "host": null,
+    "address": "10.77.0.9",
+    "state": "in_scope",
+    "scanned": true,
+    "profile": "top1000",
+    "third_party": null,
+    "ports": [],
+    "source": "scan_ports",
+    "evidence": [
+     "EV-d47f2eedebb5"
+    ]
+   }
+  ],
+  "assets_total": 35,
+  "web_applications": [
+   {
+    "origin": "http://admin.lab.test:8080",
+    "state": "in_scope",
+    "source": "manifest",
+    "evidence": [
+     "EV-025b354320b9"
+    ],
+    "services": [
+     "svc:10.77.0.20:8080"
+    ],
+    "host": "admin.lab.test",
+    "server": "LabDevice/2.4.1",
+    "status": 401,
+    "surfaces": 0,
+    "cells": {
+     "total": 0,
+     "open": 0,
+     "closed": 0
+    },
+    "classes": []
+   },
+   {
+    "origin": "http://notes.lab.test:3000",
+    "state": "in_scope",
+    "source": "manifest",
+    "evidence": [
+     "EV-a9e08c5d12b8"
+    ],
+    "services": [
+     "svc:10.77.0.12:3000"
+    ],
+    "host": "notes.lab.test",
+    "title": "Notes - Lab notes",
+    "status": 200,
+    "surfaces": 0,
+    "cells": {
+     "total": 0,
+     "open": 0,
+     "closed": 0
+    },
+    "classes": []
+   },
+   {
+    "origin": "http://portal.lab.test:80",
+    "state": "in_scope",
+    "source": "manifest",
+    "evidence": [
+     "EV-8af23f254cb2"
+    ],
+    "services": [
+     "svc:10.77.0.13:80"
+    ],
+    "host": "portal.lab.test",
+    "title": "Lab staff portal",
+    "server": "Apache/2.4.71 (Debian)",
+    "status": 200,
+    "surfaces": 0,
+    "cells": {
+     "total": 0,
+     "open": 0,
+     "closed": 0
+    },
+    "classes": []
+   },
+   {
+    "origin": "http://shop.lab.test:8000",
+    "state": "in_scope",
+    "source": "manifest",
+    "evidence": [
+     "EV-337cb72fbb9a"
+    ],
+    "services": [
+     "svc:10.77.0.11:8000"
+    ],
+    "host": "shop.lab.test",
+    "title": "Welcome - Lab shop",
+    "server": "LabShop/1.0 Python/3.12.16",
+    "status": 200,
+    "surfaces": 0,
+    "cells": {
+     "total": 0,
+     "open": 0,
+     "closed": 0
+    },
+    "classes": []
+   },
+   {
+    "origin": "http://staging.lab.test:80",
+    "state": "in_scope",
+    "source": "manifest",
+    "evidence": [],
+    "services": [],
+    "surfaces": 1,
+    "cells": {
+     "total": 1,
+     "open": 0,
+     "closed": 1
+    },
+    "classes": [
+     "info_disclosure"
+    ]
+   },
+   {
+    "origin": "http://www.lab.test:80",
+    "state": "in_scope",
+    "source": "manifest",
+    "evidence": [
+     "EV-8cc49d9ba048"
+    ],
+    "services": [
+     "svc:10.77.0.10:80"
+    ],
+    "host": "www.lab.test",
+    "title": "Lab staff portal",
+    "server": "nginx/1.18.0",
+    "status": 200,
+    "surfaces": 4,
+    "cells": {
+     "total": 4,
+     "open": 0,
+     "closed": 4
+    },
+    "classes": [
+     "info_disclosure"
+    ]
+   },
+   {
+    "origin": "https://staging.lab.test:443",
+    "state": "in_scope",
+    "source": "manifest",
+    "evidence": [],
+    "services": [],
+    "surfaces": 0,
+    "cells": {
+     "total": 0,
+     "open": 0,
+     "closed": 0
+    },
+    "classes": []
+   },
+   {
+    "origin": "https://www.lab.test:443",
+    "state": "in_scope",
+    "source": "manifest",
+    "evidence": [
+     "EV-8cc49d9ba048"
+    ],
+    "services": [
+     "svc:10.77.0.10:443"
+    ],
+    "host": "www.lab.test",
+    "title": "Lab staff portal",
+    "server": "nginx/1.18.0",
+    "status": 200,
+    "surfaces": 0,
+    "cells": {
+     "total": 0,
+     "open": 0,
+     "closed": 0
+    },
+    "classes": []
+   },
+   {
+    "origin": "http://10.77.0.10:80",
+    "state": "needs_approval",
+    "source": "probe_web",
+    "evidence": [
+     "EV-34c195e90c72",
+     "EV-2a538d6a67b1",
+     "EV-07be036f5e7f",
+     "EV-6d9a0389095b"
+    ],
+    "services": [
+     "svc:10.77.0.10:80"
+    ],
+    "title": "Lab staff portal",
+    "server": "nginx/1.18.0",
+    "status": 200,
+    "surfaces": 0,
+    "cells": {
+     "total": 0,
+     "open": 0,
+     "closed": 0
+    },
+    "classes": []
+   },
+   {
+    "origin": "http://10.77.0.11:8000",
+    "state": "needs_approval",
+    "source": "probe_web",
+    "evidence": [
+     "EV-f620a90027dc"
+    ],
+    "services": [
+     "svc:10.77.0.11:8000"
+    ],
+    "title": "Welcome - Lab shop",
+    "server": "LabShop/1.0 Python/3.12.16",
+    "status": 200,
+    "surfaces": 0,
+    "cells": {
+     "total": 0,
+     "open": 0,
+     "closed": 0
+    },
+    "classes": []
+   },
+   {
+    "origin": "http://10.77.0.12:3000",
+    "state": "needs_approval",
+    "source": "probe_web",
+    "evidence": [
+     "EV-48faff42a0a0"
+    ],
+    "services": [
+     "svc:10.77.0.12:3000"
+    ],
+    "title": "Notes - Lab notes",
+    "status": 200,
+    "surfaces": 0,
+    "cells": {
+     "total": 0,
+     "open": 0,
+     "closed": 0
+    },
+    "classes": []
+   },
+   {
+    "origin": "http://10.77.0.13:80",
+    "state": "needs_approval",
+    "source": "probe_web",
+    "evidence": [
+     "EV-8662a0bb67f2",
+     "EV-488c576b1d32",
+     "EV-35484fc79eda"
+    ],
+    "services": [
+     "svc:10.77.0.13:80"
+    ],
+    "title": "Lab staff portal",
+    "server": "Apache/2.4.71 (Debian)",
+    "status": 200,
+    "surfaces": 0,
+    "cells": {
+     "total": 0,
+     "open": 0,
+     "closed": 0
+    },
+    "classes": []
+   },
+   {
+    "origin": "http://10.77.0.20:8080",
+    "state": "needs_approval",
+    "source": "probe_web",
+    "evidence": [
+     "EV-301e1d04b7cf"
+    ],
+    "services": [
+     "svc:10.77.0.20:8080"
+    ],
+    "server": "LabDevice/2.4.1",
+    "status": 401,
+    "surfaces": 0,
+    "cells": {
+     "total": 0,
+     "open": 0,
+     "closed": 0
+    },
+    "classes": []
+   },
+   {
+    "origin": "http://lab.test:80",
+    "state": "needs_approval",
+    "source": "probe_web",
+    "evidence": [
+     "EV-742d974a04dd"
+    ],
+    "services": [
+     "svc:10.77.0.10:80"
+    ],
+    "host": "lab.test",
+    "title": "Lab staff portal",
+    "server": "nginx/1.18.0",
+    "status": 200,
+    "surfaces": 0,
+    "cells": {
+     "total": 0,
+     "open": 0,
+     "closed": 0
+    },
+    "classes": []
+   },
+   {
+    "origin": "http://mail.lab.test:80",
+    "state": "needs_approval",
+    "source": "probe_web",
+    "evidence": [
+     "EV-b069ed3ad95e"
+    ],
+    "services": [
+     "svc:10.77.0.10:80"
+    ],
+    "host": "mail.lab.test",
+    "title": "Lab staff portal",
+    "server": "nginx/1.18.0",
+    "status": 200,
+    "surfaces": 0,
+    "cells": {
+     "total": 0,
+     "open": 0,
+     "closed": 0
+    },
+    "classes": []
+   },
+   {
+    "origin": "https://10.77.0.10:443",
+    "state": "needs_approval",
+    "source": "probe_web",
+    "evidence": [
+     "EV-34c195e90c72",
+     "EV-2a538d6a67b1",
+     "EV-07be036f5e7f",
+     "EV-6d9a0389095b"
+    ],
+    "services": [
+     "svc:10.77.0.10:443"
+    ],
+    "title": "Lab staff portal",
+    "server": "nginx/1.18.0",
+    "status": 200,
+    "surfaces": 0,
+    "cells": {
+     "total": 0,
+     "open": 0,
+     "closed": 0
+    },
+    "classes": []
+   },
+   {
+    "origin": "https://lab.test:443",
+    "state": "needs_approval",
+    "source": "probe_web",
+    "evidence": [
+     "EV-742d974a04dd"
+    ],
+    "services": [
+     "svc:10.77.0.10:443"
+    ],
+    "host": "lab.test",
+    "title": "Lab staff portal",
+    "server": "nginx/1.18.0",
+    "status": 200,
+    "surfaces": 0,
+    "cells": {
+     "total": 0,
+     "open": 0,
+     "closed": 0
+    },
+    "classes": []
+   },
+   {
+    "origin": "https://mail.lab.test:443",
+    "state": "needs_approval",
+    "source": "probe_web",
+    "evidence": [
+     "EV-b069ed3ad95e"
+    ],
+    "services": [
+     "svc:10.77.0.10:443"
+    ],
+    "host": "mail.lab.test",
+    "title": "Lab staff portal",
+    "server": "nginx/1.18.0",
+    "status": 200,
+    "surfaces": 0,
+    "cells": {
+     "total": 0,
+     "open": 0,
+     "closed": 0
+    },
+    "classes": []
+   }
+  ],
+  "not_scanned": [
+   {
+    "asset": "git.lab.test",
+    "why": "no address is known for it (resolve_dns has not run or the name does not resolve)"
+   },
+   {
+    "asset": "staging.lab.test",
+    "why": "it has no DNS record: it answers as a virtual host on 10.77.0.10:443, which is listed by address"
+   },
+   {
+    "asset": "status.lab.test",
+    "why": "no address is known for it (resolve_dns has not run or the name does not resolve)"
+   }
+  ],
+  "not_scanned_total": 3,
+  "unapproved": [
+   {
+    "asset": "airt-lab-unclaimed.github.io",
+    "addresses": [],
+    "source": "dns",
+    "evidence": [
+     "EV-53447fe5d764",
+     "EV-a164fd2341b9",
+     "EV-3983e79ad3e2"
+    ],
+    "why": "host airt-lab-unclaimed.github.io is not listed in the scope; it needs the analyst's approval first"
+   }
+  ],
+  "unapproved_total": 1,
+  "recon_complete": true,
+  "recon_open": [],
+  "cells": {
+   "total": 121,
+   "closed": 121,
+   "open": 0,
+   "by_class": {
+    "cloud_storage_exposure": {
+     "blocked": 18
+    },
+    "dns_misconfiguration": {
+     "not_applicable": 5,
+     "vulnerable": 11,
+     "tested_clean": 2
+    },
+    "forgotten_hosts": {
+     "vulnerable": 2,
+     "tested_clean": 11,
+     "not_applicable": 5
+    },
+    "origin_exposure": {
+     "not_applicable": 16,
+     "vulnerable": 2
+    },
+    "subdomain_takeover": {
+     "not_applicable": 17,
+     "vulnerable": 1
+    },
+    "exposed_admin": {
+     "tested_clean": 5,
+     "vulnerable": 1
+    },
+    "exposed_files": {
+     "vulnerable": 3,
+     "tested_clean": 3
+    },
+    "hardening": {
+     "vulnerable": 6
+    },
+    "known_vulnerable_version": {
+     "vulnerable": 2,
+     "tested_clean": 7
+    },
+    "tls_weakness": {
+     "vulnerable": 1
+    },
+    "default_credentials": {
+     "vulnerable": 1
+    },
+    "exposed_data_service": {
+     "vulnerable": 1
+    },
+    "unnecessary_service": {
+     "vulnerable": 1
+    }
+   }
+  },
+  "open_cells": [],
+  "closed_untested": [
+   {
+    "asset": "host:10.77.0.10",
+    "vuln_class": "cloud_storage_exposure",
+    "status": "blocked",
+    "why": "power_not_granted: check_cloud_exposure refused, manifest lacks network.recon.cloud_checks"
+   },
+   {
+    "asset": "host:10.77.0.10",
+    "vuln_class": "dns_misconfiguration",
+    "status": "not_applicable",
+    "why": "address surface; DNS records are tested on the names that resolve to 10.77.0.10"
+   },
+   {
+    "asset": "host:10.77.0.10",
+    "vuln_class": "origin_exposure",
+    "status": "not_applicable",
+    "why": "10.77.0.10 is itself the in-scope server for www/mail/lab.test; no CDN fronts it, nothing is bypassed"
+   },
+   {
+    "asset": "host:10.77.0.10",
+    "vuln_class": "subdomain_takeover",
+    "status": "not_applicable",
+    "why": "address surface 10.77.0.10, not a DNS name; takeover applies to the names, checked on their own surfaces"
+   },
+   {
+    "asset": "host:10.77.0.11",
+    "vuln_class": "cloud_storage_exposure",
+    "status": "blocked",
+    "why": "power_not_granted: check_cloud_exposure refused, manifest lacks network.recon.cloud_checks"
+   },
+   {
+    "asset": "host:10.77.0.11",
+    "vuln_class": "dns_misconfiguration",
+    "status": "not_applicable",
+    "why": "address surface; DNS records are tested on the names that resolve to 10.77.0.11"
+   },
+   {
+    "asset": "host:10.77.0.11",
+    "vuln_class": "origin_exposure",
+    "status": "not_applicable",
+    "why": "10.77.0.11 is itself the in-scope server for shop.lab.test; no CDN fronts it"
+   },
+   {
+    "asset": "host:10.77.0.11",
+    "vuln_class": "subdomain_takeover",
+    "status": "not_applicable",
+    "why": "address surface 10.77.0.11, not a DNS name; takeover applies to the names, checked on their own surfaces"
+   },
+   {
+    "asset": "host:10.77.0.12",
+    "vuln_class": "cloud_storage_exposure",
+    "status": "blocked",
+    "why": "power_not_granted: check_cloud_exposure refused, manifest lacks network.recon.cloud_checks"
+   },
+   {
+    "asset": "host:10.77.0.12",
+    "vuln_class": "dns_misconfiguration",
+    "status": "not_applicable",
+    "why": "address surface; DNS records are tested on the names that resolve to 10.77.0.12"
+   },
+   {
+    "asset": "host:10.77.0.12",
+    "vuln_class": "origin_exposure",
+    "status": "not_applicable",
+    "why": "10.77.0.12 is itself the in-scope server for notes.lab.test; no CDN fronts it"
+   },
+   {
+    "asset": "host:10.77.0.12",
+    "vuln_class": "subdomain_takeover",
+    "status": "not_applicable",
+    "why": "address surface 10.77.0.12, not a DNS name; takeover applies to the names, checked on their own surfaces"
+   },
+   {
+    "asset": "host:10.77.0.13",
+    "vuln_class": "cloud_storage_exposure",
+    "status": "blocked",
+    "why": "power_not_granted: check_cloud_exposure refused, manifest lacks network.recon.cloud_checks"
+   },
+   {
+    "asset": "host:10.77.0.13",
+    "vuln_class": "dns_misconfiguration",
+    "status": "not_applicable",
+    "why": "address surface; DNS records are tested on the names that resolve to 10.77.0.13"
+   },
+   {
+    "asset": "host:10.77.0.13",
+    "vuln_class": "subdomain_takeover",
+    "status": "not_applicable",
+    "why": "address surface 10.77.0.13, not a DNS name; takeover applies to the names, checked on their own surfaces"
+   },
+   {
+    "asset": "host:10.77.0.20",
+    "vuln_class": "cloud_storage_exposure",
+    "status": "blocked",
+    "why": "power_not_granted: check_cloud_exposure refused, manifest lacks network.recon.cloud_checks"
+   },
+   {
+    "asset": "host:10.77.0.20",
+    "vuln_class": "dns_misconfiguration",
+    "status": "not_applicable",
+    "why": "address surface; DNS records are tested on the names that resolve to 10.77.0.20"
+   },
+   {
+    "asset": "host:10.77.0.20",
+    "vuln_class": "origin_exposure",
+    "status": "not_applicable",
+    "why": "10.77.0.20 is itself the in-scope server for admin.lab.test; no CDN fronts it"
+   },
+   {
+    "asset": "host:10.77.0.20",
+    "vuln_class": "subdomain_takeover",
+    "status": "not_applicable",
+    "why": "address surface 10.77.0.20, not a DNS name; takeover applies to the names, checked on their own surfaces"
+   },
+   {
+    "asset": "host:admin.lab.test",
+    "vuln_class": "cloud_storage_exposure",
+    "status": "blocked",
+    "why": "power_not_granted: check_cloud_exposure refused, manifest lacks network.recon.cloud_checks"
+   },
+   {
+    "asset": "host:admin.lab.test",
+    "vuln_class": "origin_exposure",
+    "status": "not_applicable",
+    "why": "no CDN or WAF in front: admin.lab.test resolves straight to in-scope 10.77.0.20"
+   },
+   {
+    "asset": "host:admin.lab.test",
+    "vuln_class": "subdomain_takeover",
+    "status": "not_applicable",
+    "why": "admin.lab.test is an A record to in-scope 10.77.0.20 (EV-dd02e039b3e4); no CNAME to a provider"
+   },
+   {
+    "asset": "host:cache.lab.test",
+    "vuln_class": "cloud_storage_exposure",
+    "status": "blocked",
+    "why": "power_not_granted: check_cloud_exposure refused, manifest lacks network.recon.cloud_checks"
+   },
+   {
+    "asset": "host:cache.lab.test",
+    "vuln_class": "forgotten_hosts",
+    "status": "not_applicable",
+    "why": "cache.lab.test runs only Redis 6379 (EV-17599a388679), no web service to hold a forgotten site"
+   },
+   {
+    "asset": "host:cache.lab.test",
+    "vuln_class": "origin_exposure",
+    "status": "not_applicable",
+    "why": "no CDN or WAF in front: cache.lab.test resolves straight to in-scope 10.77.0.21"
+   },
+   {
+    "asset": "host:cache.lab.test",
+    "vuln_class": "subdomain_takeover",
+    "status": "not_applicable",
+    "why": "cache.lab.test is an A record to in-scope 10.77.0.21 (EV-f8a6bea256d5); no CNAME to a provider"
+   },
+   {
+    "asset": "host:files.lab.test",
+    "vuln_class": "cloud_storage_exposure",
+    "status": "blocked",
+    "why": "power_not_granted: check_cloud_exposure refused, manifest lacks network.recon.cloud_checks"
+   },
+   {
+    "asset": "host:files.lab.test",
+    "vuln_class": "forgotten_hosts",
+    "status": "not_applicable",
+    "why": "files.lab.test runs only FTP on 21 (EV-d099670750e7), no web service to hold a forgotten site"
+   },
+   {
+    "asset": "host:files.lab.test",
+    "vuln_class": "origin_exposure",
+    "status": "not_applicable",
+    "why": "no CDN or WAF in front: files.lab.test resolves straight to in-scope 10.77.0.22"
+   },
+   {
+    "asset": "host:files.lab.test",
+    "vuln_class": "subdomain_takeover",
+    "status": "not_applicable",
+    "why": "files.lab.test is an A record to in-scope 10.77.0.22 (EV-5273c5974f04); no CNAME to a provider"
+   },
+   {
+    "asset": "host:git.lab.test",
+    "vuln_class": "cloud_storage_exposure",
+    "status": "blocked",
+    "why": "power_not_granted: check_cloud_exposure refused, manifest lacks network.recon.cloud_checks"
+   },
+   {
+    "asset": "host:git.lab.test",
+    "vuln_class": "forgotten_hosts",
+    "status": "not_applicable",
+    "why": "git.lab.test does not resolve and no in-scope server was seen serving it; nothing reachable to probe"
+   },
+   {
+    "asset": "host:git.lab.test",
+    "vuln_class": "origin_exposure",
+    "status": "not_applicable",
+    "why": "git.lab.test does not resolve (EV-bc1a26d2b7b3); no CDN-fronted origin exists for it"
+   },
+   {
+    "asset": "host:git.lab.test",
+    "vuln_class": "subdomain_takeover",
+    "status": "not_applicable",
+    "why": "git.lab.test has no DNS record at all (EV-bc1a26d2b7b3), no CNAME to a provider; name only seen in leaked .git/config"
+   },
+   {
+    "asset": "host:lab.test",
+    "vuln_class": "cloud_storage_exposure",
+    "status": "blocked",
+    "why": "power_not_granted: check_cloud_exposure refused, manifest lacks network.recon.cloud_checks"
+   },
+   {
+    "asset": "host:lab.test",
+    "vuln_class": "origin_exposure",
+    "status": "not_applicable",
+    "why": "no CDN or WAF in front: lab.test resolves straight to in-scope lab address 10.77.0.10, so there is no hidden origin"
+   },
+   {
+    "asset": "host:lab.test",
+    "vuln_class": "subdomain_takeover",
+    "status": "not_applicable",
+    "why": "lab.test has only A/MX/NS records to in-scope lab addresses (EV-53447fe5d764); no CNAME to any provider to claim"
+   },
+   {
+    "asset": "host:mail.lab.test",
+    "vuln_class": "cloud_storage_exposure",
+    "status": "blocked",
+    "why": "power_not_granted: check_cloud_exposure refused, manifest lacks network.recon.cloud_checks"
+   },
+   {
+    "asset": "host:mail.lab.test",
+    "vuln_class": "origin_exposure",
+    "status": "not_applicable",
+    "why": "no CDN or WAF in front: mail.lab.test resolves straight to in-scope 10.77.0.10"
+   },
+   {
+    "asset": "host:mail.lab.test",
+    "vuln_class": "subdomain_takeover",
+    "status": "not_applicable",
+    "why": "mail.lab.test is an A record to in-scope 10.77.0.10 (EV-a7df02f69219); no CNAME to a provider"
+   },
+   {
+    "asset": "host:notes.lab.test",
+    "vuln_class": "cloud_storage_exposure",
+    "status": "blocked",
+    "why": "power_not_granted: check_cloud_exposure refused, manifest lacks network.recon.cloud_checks"
+   },
+   {
+    "asset": "host:notes.lab.test",
+    "vuln_class": "origin_exposure",
+    "status": "not_applicable",
+    "why": "no CDN or WAF in front: notes.lab.test resolves straight to in-scope 10.77.0.12"
+   },
+   {
+    "asset": "host:notes.lab.test",
+    "vuln_class": "subdomain_takeover",
+    "status": "not_applicable",
+    "why": "notes.lab.test is an A record to in-scope 10.77.0.12 (EV-f77f9f22faa5); no CNAME to a provider"
+   },
+   {
+    "asset": "host:ns1.lab.test",
+    "vuln_class": "cloud_storage_exposure",
+    "status": "blocked",
+    "why": "power_not_granted: check_cloud_exposure refused, manifest lacks network.recon.cloud_checks"
+   },
+   {
+    "asset": "host:ns1.lab.test",
+    "vuln_class": "forgotten_hosts",
+    "status": "not_applicable",
+    "why": "ns1.lab.test runs only DNS on 53 (EV-1d21f738c2fe), no web service to hold a forgotten site"
+   },
+   {
+    "asset": "host:ns1.lab.test",
+    "vuln_class": "origin_exposure",
+    "status": "not_applicable",
+    "why": "no CDN or WAF in front: ns1.lab.test resolves straight to in-scope 10.77.0.2"
+   },
+   {
+    "asset": "host:ns1.lab.test",
+    "vuln_class": "subdomain_takeover",
+    "status": "not_applicable",
+    "why": "ns1.lab.test is an A record to in-scope 10.77.0.2 (EV-580bd884bcc8); no CNAME to a provider"
+   },
+   {
+    "asset": "host:portal.lab.test",
+    "vuln_class": "cloud_storage_exposure",
+    "status": "blocked",
+    "why": "power_not_granted: check_cloud_exposure refused, manifest lacks network.recon.cloud_checks"
+   },
+   {
+    "asset": "host:portal.lab.test",
+    "vuln_class": "origin_exposure",
+    "status": "not_applicable",
+    "why": "no CDN or WAF in front: portal.lab.test resolves straight to in-scope 10.77.0.13"
+   },
+   {
+    "asset": "host:portal.lab.test",
+    "vuln_class": "subdomain_takeover",
+    "status": "not_applicable",
+    "why": "portal.lab.test is an A record to in-scope 10.77.0.13 (EV-2f392d66270d); no CNAME to a provider"
+   },
+   {
+    "asset": "host:shop.lab.test",
+    "vuln_class": "cloud_storage_exposure",
+    "status": "blocked",
+    "why": "power_not_granted: check_cloud_exposure refused, manifest lacks network.recon.cloud_checks"
+   },
+   {
+    "asset": "host:shop.lab.test",
+    "vuln_class": "origin_exposure",
+    "status": "not_applicable",
+    "why": "no CDN or WAF in front: shop.lab.test resolves straight to in-scope 10.77.0.11"
+   },
+   {
+    "asset": "host:shop.lab.test",
+    "vuln_class": "subdomain_takeover",
+    "status": "not_applicable",
+    "why": "shop.lab.test is an A record to in-scope 10.77.0.11 (EV-04356799146e); no CNAME to a provider"
+   },
+   {
+    "asset": "host:staging.lab.test",
+    "vuln_class": "cloud_storage_exposure",
+    "status": "blocked",
+    "why": "power_not_granted: check_cloud_exposure refused, manifest lacks network.recon.cloud_checks"
+   },
+   {
+    "asset": "host:staging.lab.test",
+    "vuln_class": "origin_exposure",
+    "status": "not_applicable",
+    "why": "staging.lab.test has no DNS record and is only a virtual host on 10.77.0.10; no CDN involved"
+   },
+   {
+    "asset": "host:staging.lab.test",
+    "vuln_class": "subdomain_takeover",
+    "status": "not_applicable",
+    "why": "staging.lab.test has no DNS record at all (EV-20640bef3045); nothing points at a provider"
+   },
+   {
+    "asset": "host:status.lab.test",
+    "vuln_class": "cloud_storage_exposure",
+    "status": "blocked",
+    "why": "power_not_granted: check_cloud_exposure refused, manifest lacks network.recon.cloud_checks"
+   },
+   {
+    "asset": "host:status.lab.test",
+    "vuln_class": "forgotten_hosts",
+    "status": "not_applicable",
+    "why": "status.lab.test does not resolve (dangling CNAME, F-44af1ff22a); probe_web refused it as unresolved"
+   },
+   {
+    "asset": "host:status.lab.test",
+    "vuln_class": "origin_exposure",
+    "status": "not_applicable",
+    "why": "status.lab.test is a dangling CNAME with no address; there is no CDN-fronted origin to bypass"
+   },
+   {
+    "asset": "host:www.lab.test",
+    "vuln_class": "cloud_storage_exposure",
+    "status": "blocked",
+    "why": "power_not_granted: check_cloud_exposure refused, manifest lacks network.recon.cloud_checks"
+   },
+   {
+    "asset": "host:www.lab.test",
+    "vuln_class": "subdomain_takeover",
+    "status": "not_applicable",
+    "why": "www.lab.test is an A record to in-scope 10.77.0.10 (EV-22a081be2cee); no CNAME to a provider"
+   }
+  ],
+  "closed_untested_total": 61
+ },
+ "model_verdicts": [],
+ "findings": [
+  {
+   "finding_id": "F-693a37ea3e",
+   "source": "model",
+   "source_kind": "model",
+   "review_status": "validated",
+   "adapter": "model",
+   "live_or_fixture": "live",
+   "title": "Default credentials accepted on device administration panel (admin.lab.test:8080)",
+   "severity": "critical",
+   "cwe": "798",
+   "owasp": "A07:2021",
+   "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+   "tool_ref": "",
+   "row_id": null,
+   "url": "http://admin.lab.test:8080/",
+   "param": "",
+   "evidence_ids": [
+    "EV-3182b9daf945"
+   ],
+   "validation_evidence": [
+    {
+     "id": "EV-216d49dd35e5",
+     "path": "evidence/EV-216d49dd35e5.json"
+    },
+    {
+     "id": "EV-c7d25267e595",
+     "path": "evidence/EV-c7d25267e595.json"
+    }
+   ],
+   "duplicate_of": null,
+   "likely_false_positive": null,
+   "triage_note": null,
+   "reviewer": null,
+   "reviewed_at": null,
+   "chained_from": [],
+   "severity_note": "",
+   "review_notes": [],
+   "related": [],
+   "superseded_by": null,
+   "severity_override": null,
+   "override_reason": null,
+   "observation": "The HTTP Basic realm \"Device administration\" (LabDevice/2.4.1) on http://admin.lab.test:8080/ accepted a vendor default sign-in for user \"admin\" on the first attempt (status 200); the control with a wrong password was refused with 401.",
+   "impact": "Anyone who can reach port 8080 can sign in to the device administration interface as admin and change device configuration. What the account can do beyond the first page was not explored.",
+   "scenario": [
+    "Attacker reaches http://admin.lab.test:8080/",
+    "Attacker sends the vendor default admin credentials over HTTP Basic",
+    "Device administration access is granted (200)"
+   ],
+   "remediation": [
+    "Change the admin password to a unique strong value and disable vendor defaults",
+    "Restrict port 8080 to a management network or VPN",
+    "Serve the panel over HTTPS only"
+   ],
+   "references": [
+    {
+     "title": "CWE-798: Use of Hard-coded Credentials",
+     "url": "https://cwe.mitre.org/data/definitions/798.html"
+    },
+    {
+     "title": "OWASP Top 10 A07:2021 Identification and Authentication Failures",
+     "url": "https://owasp.org/Top10/A07_2021-Identification_and_Authentication_Failures/"
+    }
+   ],
+   "screenshots": [
+    {
+     "evidence_id": "EV-585f98ba51f0",
+     "caption": "Default credentials re-check: user admin accepted (200) on http://admin.lab.test:8080/"
+    }
+   ],
+   "cvss_score_stored": null,
+   "severity_as_given": "critical",
+   "confidence": "",
+   "description": "The HTTP Basic realm \"Device administration\" (LabDevice/2.4.1) on http://admin.lab.test:8080/ accepted a vendor default sign-in for user \"admin\" on the first attempt (status 200); the control with a wrong password was refused with 401.",
+   "reproduction": "",
+   "evidence": [
+    {
+     "id": "EV-3182b9daf945",
+     "path": "evidence/EV-3182b9daf945.json"
+    }
+   ],
+   "integrity_warnings": [],
+   "retest": "repeatable",
+   "retest_note": "check_default_credentials can be replayed; a 401 for the default pair shows the fix",
+   "remediation_status": null,
+   "instances": [
+    {
+     "instance_id": "I-649b2e5890",
+     "method": "GET",
+     "url": "http://admin.lab.test:8080/",
+     "param": "",
+     "status": "validated",
+     "evidence_ids": [
+      "EV-3182b9daf945"
+     ],
+     "endpoint": "http://admin.lab.test:8080/",
+     "validated": true
+    },
+    {
+     "instance_id": "I-dfd2fa867a",
+     "method": "RECON",
+     "url": "svc:10.77.0.20:8080",
+     "param": "",
+     "status": "proposed",
+     "evidence_ids": [
+      "EV-3182b9daf945"
+     ],
+     "endpoint": "svc:10.77.0.20:8080",
+     "validated": false
+    }
+   ],
+   "alerts_by_url": {},
+   "reviewer_checks": [
+    {
+     "gate": "G1",
+     "name": "Hygiene-only issue rated above Low",
+     "result": "PASS",
+     "reason": "not a hygiene-only issue, or rated Low or below"
+    },
+    {
+     "gate": "G2",
+     "name": "Speculative claim without proving evidence",
+     "result": "PASS",
+     "reason": "no speculative wording, or the claim is proved by a replay"
+    },
+    {
+     "gate": "G3",
+     "name": "Dismissal notes without a browser attempt or WAF evidence",
+     "result": "PASS",
+     "reason": "no unsupported dismissals in this class"
+    },
+    {
+     "gate": "G4",
+     "name": "Class playbook skill not read in this run",
+     "result": "PASS",
+     "reason": "playbook read in this run"
+    },
+    {
+     "gate": "G5",
+     "name": "Severity above the CVSS band without a severity note",
+     "result": "PASS",
+     "reason": "severity matches the CVSS band"
+    },
+    {
+     "gate": "G6",
+     "name": "Single instance while the class has untested surfaces",
+     "result": "PASS",
+     "reason": "several instances, or no untested surface of this class"
+    },
+    {
+     "gate": "G7",
+     "name": "Validated without a control request",
+     "result": "PASS",
+     "reason": "control request used"
+    },
+    {
+     "gate": "G8",
+     "name": "Duplicate path of another finding",
+     "result": "PASS",
+     "reason": "no other finding on this path"
+    },
+    {
+     "gate": "G9",
+     "name": "Report fields or figures missing",
+     "result": "PASS",
+     "reason": "report fields present"
+    }
+   ],
+   "cvss_score": 9.8,
+   "cvss_version": "3.1",
+   "cvss_severity": "critical",
+   "created_at": "2026-12-05T04:19:06.912Z",
+   "chain_from": [],
+   "chain_to": [],
+   "layer": "infrastructure",
+   "assets": [
+    "svc:10.77.0.20:8080"
+   ]
+  },
+  {
+   "finding_id": "F-fe7b1baa67",
+   "source": "model",
+   "source_kind": "model",
+   "review_status": "validated",
+   "adapter": "model",
+   "live_or_fixture": "live",
+   "title": "DNS zone transfer (AXFR) allowed on ns1.lab.test",
+   "severity": "medium",
+   "cwe": "200",
+   "owasp": "A05:2021",
+   "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N",
+   "tool_ref": "",
+   "row_id": null,
+   "url": "",
+   "param": "",
+   "evidence_ids": [
+    "EV-53447fe5d764"
+   ],
+   "validation_evidence": [
+    {
+     "id": "EV-3983e79ad3e2",
+     "path": "evidence/EV-3983e79ad3e2.json"
+    },
+    {
+     "id": "EV-ff402a03de1a",
+     "path": "evidence/EV-ff402a03de1a.json"
+    }
+   ],
+   "duplicate_of": null,
+   "likely_false_positive": null,
+   "triage_note": null,
+   "reviewer": null,
+   "reviewed_at": null,
+   "chained_from": [],
+   "severity_note": "",
+   "review_notes": [],
+   "related": [],
+   "superseded_by": null,
+   "severity_override": null,
+   "override_reason": null,
+   "observation": "ns1.lab.test (10.77.0.2) answered an AXFR for lab.test with 14 records, revealing internal names such as admin, cache, files, notes, shop and status.",
+   "impact": "Anyone can download the full lab.test zone, giving an attacker a complete map of internal hosts (admin, cache, files, notes, shop, status) to target.",
+   "scenario": [
+    "Attacker sends AXFR for lab.test to ns1.lab.test",
+    "Server returns all 14 records",
+    "Attacker targets the listed hosts directly"
+   ],
+   "remediation": [
+    "Allow zone transfers only to the secondary name servers (allow-transfer / TSIG)",
+    "Review which internal names need to be in a reachable zone"
+   ],
+   "references": [
+    {
+     "title": "CWE-200: Exposure of Sensitive Information",
+     "url": "https://cwe.mitre.org/data/definitions/200.html"
+    },
+    {
+     "title": "OWASP WSTG: Fingerprint Web Server and Enumerate Applications",
+     "url": "https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/01-Information_Gathering/04-Enumerate_Applications_on_Webserver"
+    }
+   ],
+   "screenshots": [
+    {
+     "evidence_id": "EV-de00a79f5b37",
+     "caption": "ns1.lab.test answers an AXFR of lab.test (14 records)"
+    }
+   ],
+   "cvss_score_stored": null,
+   "severity_as_given": "medium",
+   "confidence": "",
+   "description": "ns1.lab.test (10.77.0.2) answered an AXFR for lab.test with 14 records, revealing internal names such as admin, cache, files, notes, shop and status.",
+   "reproduction": "",
+   "evidence": [
+    {
+     "id": "EV-53447fe5d764",
+     "path": "evidence/EV-53447fe5d764.json"
+    }
+   ],
+   "integrity_warnings": [],
+   "retest": "repeatable",
+   "retest_note": null,
+   "remediation_status": null,
+   "instances": [
+    {
+     "instance_id": "I-78c2890d62",
+     "method": "RECON",
+     "url": "host:lab.test",
+     "param": "",
+     "status": "proposed",
+     "evidence_ids": [
+      "EV-53447fe5d764"
+     ],
+     "endpoint": "host:lab.test",
+     "validated": false
+    }
+   ],
+   "alerts_by_url": {},
+   "reviewer_checks": [
+    {
+     "gate": "G1",
+     "name": "Hygiene-only issue rated above Low",
+     "result": "PASS",
+     "reason": "not a hygiene-only issue, or rated Low or below"
+    },
+    {
+     "gate": "G2",
+     "name": "Speculative claim without proving evidence",
+     "result": "PASS",
+     "reason": "no speculative wording, or the claim is proved by a replay"
+    },
+    {
+     "gate": "G3",
+     "name": "Dismissal notes without a browser attempt or WAF evidence",
+     "result": "PASS",
+     "reason": "no unsupported dismissals in this class"
+    },
+    {
+     "gate": "G4",
+     "name": "Class playbook skill not read in this run",
+     "result": "PASS",
+     "reason": "playbook read in this run"
+    },
+    {
+     "gate": "G5",
+     "name": "Severity above the CVSS band without a severity note",
+     "result": "PASS",
+     "reason": "severity matches the CVSS band"
+    },
+    {
+     "gate": "G6",
+     "name": "Single instance while the class has untested surfaces",
+     "result": "PASS",
+     "reason": "several instances, or no untested surface of this class"
+    },
+    {
+     "gate": "G7",
+     "name": "Validated without a control request",
+     "result": "PASS",
+     "reason": "control request used"
+    },
+    {
+     "gate": "G8",
+     "name": "Duplicate path of another finding",
+     "result": "PASS",
+     "reason": "no other finding on this path"
+    },
+    {
+     "gate": "G9",
+     "name": "Report fields or figures missing",
+     "result": "PASS",
+     "reason": "report fields present"
+    }
+   ],
+   "cvss_score": 5.3,
+   "cvss_version": "3.1",
+   "cvss_severity": "medium",
+   "created_at": "2026-12-05T04:19:25.432Z",
+   "chain_from": [],
+   "chain_to": [],
+   "layer": "infrastructure",
+   "assets": [
+    "host:lab.test"
+   ]
+  },
+  {
+   "finding_id": "F-350de9aa89",
+   "source": "model",
+   "source_kind": "model",
+   "review_status": "validated",
+   "adapter": "model",
+   "live_or_fixture": "live",
+   "title": "No SPF or DMARC record for mail domain lab.test",
+   "severity": "low",
+   "cwe": "290",
+   "owasp": "A05:2021",
+   "cvss_vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:N/I:L/A:N",
+   "tool_ref": "",
+   "row_id": null,
+   "url": "",
+   "param": "",
+   "evidence_ids": [
+    "EV-53447fe5d764"
+   ],
+   "validation_evidence": [
+    {
+     "id": "EV-adcb0de0010e",
+     "path": "evidence/EV-adcb0de0010e.json"
+    },
+    {
+     "id": "EV-80f4805573c5",
+     "path": "evidence/EV-80f4805573c5.json"
+    }
+   ],
+   "duplicate_of": null,
+   "likely_false_positive": null,
+   "triage_note": null,
+   "reviewer": null,
+   "reviewed_at": null,
+   "chained_from": [],
+   "severity_note": "",
+   "review_notes": [],
+   "related": [],
+   "superseded_by": null,
+   "severity_override": null,
+   "override_reason": null,
+   "observation": "lab.test publishes an MX record (mail.lab.test) but has no SPF TXT record and no _dmarc.lab.test record, so receivers have no policy to reject mail spoofing the domain.",
+   "impact": "Mail receivers have no SPF or DMARC policy for lab.test or its subdomains, so mail forged with these sender domains is harder to reject, which helps phishing in the organisation's name. No mail was sent to prove it.",
+   "scenario": [
+    "Attacker sends mail with From: someone@lab.test from an arbitrary server",
+    "Receiving server finds no SPF or DMARC policy and cannot reject on policy"
+   ],
+   "remediation": [
+    "Publish an SPF record listing the authorised senders and ending in -all",
+    "Publish _dmarc.lab.test with p=quarantine or p=reject and reporting addresses",
+    "For names that never send mail publish v=spf1 -all"
+   ],
+   "references": [
+    {
+     "title": "CWE-290: Authentication Bypass by Spoofing",
+     "url": "https://cwe.mitre.org/data/definitions/290.html"
+    },
+    {
+     "title": "RFC 7489: DMARC",
+     "url": "https://www.rfc-editor.org/rfc/rfc7489"
+    }
+   ],
+   "screenshots": [
+    {
+     "evidence_id": "EV-5babe22dce9d",
+     "caption": "lab.test: no SPF and no DMARC record despite an MX record"
+    }
+   ],
+   "cvss_score_stored": null,
+   "severity_as_given": "low",
+   "confidence": "",
+   "description": "lab.test publishes an MX record (mail.lab.test) but has no SPF TXT record and no _dmarc.lab.test record, so receivers have no policy to reject mail spoofing the domain.",
+   "reproduction": "",
+   "evidence": [
+    {
+     "id": "EV-53447fe5d764",
+     "path": "evidence/EV-53447fe5d764.json"
+    }
+   ],
+   "integrity_warnings": [],
+   "retest": "repeatable",
+   "retest_note": null,
+   "remediation_status": null,
+   "instances": [
+    {
+     "instance_id": "I-d813860bde",
+     "method": "RECON",
+     "url": "host:admin.lab.test",
+     "param": "",
+     "status": "proposed",
+     "evidence_ids": [
+      "EV-dd02e039b3e4"
+     ],
+     "endpoint": "host:admin.lab.test",
+     "validated": false
+    },
+    {
+     "instance_id": "I-8eccb7cb5b",
+     "method": "RECON",
+     "url": "host:cache.lab.test",
+     "param": "",
+     "status": "proposed",
+     "evidence_ids": [
+      "EV-f8a6bea256d5"
+     ],
+     "endpoint": "host:cache.lab.test",
+     "validated": false
+    },
+    {
+     "instance_id": "I-e51d5a18d0",
+     "method": "RECON",
+     "url": "host:files.lab.test",
+     "param": "",
+     "status": "proposed",
+     "evidence_ids": [
+      "EV-5273c5974f04"
+     ],
+     "endpoint": "host:files.lab.test",
+     "validated": false
+    },
+    {
+     "instance_id": "I-8341a57ea8",
+     "method": "RECON",
+     "url": "host:mail.lab.test",
+     "param": "",
+     "status": "proposed",
+     "evidence_ids": [
+      "EV-a7df02f69219"
+     ],
+     "endpoint": "host:mail.lab.test",
+     "validated": false
+    },
+    {
+     "instance_id": "I-e00f0a52f3",
+     "method": "RECON",
+     "url": "host:notes.lab.test",
+     "param": "",
+     "status": "proposed",
+     "evidence_ids": [
+      "EV-f77f9f22faa5"
+     ],
+     "endpoint": "host:notes.lab.test",
+     "validated": false
+    },
+    {
+     "instance_id": "I-91c35f0b06",
+     "method": "RECON",
+     "url": "host:ns1.lab.test",
+     "param": "",
+     "status": "proposed",
+     "evidence_ids": [
+      "EV-580bd884bcc8"
+     ],
+     "endpoint": "host:ns1.lab.test",
+     "validated": false
+    },
+    {
+     "instance_id": "I-f64d70c5e2",
+     "method": "RECON",
+     "url": "host:portal.lab.test",
+     "param": "",
+     "status": "proposed",
+     "evidence_ids": [
+      "EV-2f392d66270d"
+     ],
+     "endpoint": "host:portal.lab.test",
+     "validated": false
+    },
+    {
+     "instance_id": "I-207ed20fae",
+     "method": "RECON",
+     "url": "host:shop.lab.test",
+     "param": "",
+     "status": "proposed",
+     "evidence_ids": [
+      "EV-04356799146e"
+     ],
+     "endpoint": "host:shop.lab.test",
+     "validated": false
+    },
+    {
+     "instance_id": "I-e746b21ddf",
+     "method": "RECON",
+     "url": "host:www.lab.test",
+     "param": "",
+     "status": "proposed",
+     "evidence_ids": [
+      "EV-22a081be2cee"
+     ],
+     "endpoint": "host:www.lab.test",
+     "validated": false
+    },
+    {
+     "instance_id": "I-02ad03730c",
+     "method": "RECON",
+     "url": "host:status.lab.test",
+     "param": "",
+     "status": "proposed",
+     "evidence_ids": [
+      "EV-a164fd2341b9"
+     ],
+     "endpoint": "host:status.lab.test",
+     "validated": false
+    }
+   ],
+   "alerts_by_url": {},
+   "reviewer_checks": [
+    {
+     "gate": "G1",
+     "name": "Hygiene-only issue rated above Low",
+     "result": "PASS",
+     "reason": "not a hygiene-only issue, or rated Low or below"
+    },
+    {
+     "gate": "G2",
+     "name": "Speculative claim without proving evidence",
+     "result": "PASS",
+     "reason": "no speculative wording, or the claim is proved by a replay"
+    },
+    {
+     "gate": "G3",
+     "name": "Dismissal notes without a browser attempt or WAF evidence",
+     "result": "PASS",
+     "reason": "no unsupported dismissals in this class"
+    },
+    {
+     "gate": "G4",
+     "name": "Class playbook skill not read in this run",
+     "result": "PASS",
+     "reason": "playbook read in this run"
+    },
+    {
+     "gate": "G5",
+     "name": "Severity above the CVSS band without a severity note",
+     "result": "PASS",
+     "reason": "severity matches the CVSS band"
+    },
+    {
+     "gate": "G6",
+     "name": "Single instance while the class has untested surfaces",
+     "result": "PASS",
+     "reason": "several instances, or no untested surface of this class"
+    },
+    {
+     "gate": "G7",
+     "name": "Validated without a control request",
+     "result": "PASS",
+     "reason": "control request used"
+    },
+    {
+     "gate": "G8",
+     "name": "Duplicate path of another finding",
+     "result": "PASS",
+     "reason": "no other finding on this path"
+    },
+    {
+     "gate": "G9",
+     "name": "Report fields or figures missing",
+     "result": "PASS",
+     "reason": "report fields present"
+    }
+   ],
+   "cvss_score": 3.1,
+   "cvss_version": "3.1",
+   "cvss_severity": "low",
+   "created_at": "2026-12-05T04:19:27.816Z",
+   "chain_from": [],
+   "chain_to": [],
+   "layer": "infrastructure",
+   "assets": [
+    "host:lab.test"
+   ]
+  },
+  {
+   "finding_id": "F-44af1ff22a",
+   "source": "model",
+   "source_kind": "model",
+   "review_status": "validated",
+   "adapter": "model",
+   "live_or_fixture": "live",
+   "title": "Dangling CNAME status.lab.test to unclaimed GitHub Pages name",
+   "severity": "medium",
+   "cwe": "284",
+   "owasp": "A05:2021",
+   "cvss_vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:L/I:L/A:N",
+   "tool_ref": "",
+   "row_id": null,
+   "url": "",
+   "param": "",
+   "evidence_ids": [
+    "EV-a164fd2341b9"
+   ],
+   "validation_evidence": [
+    {
+     "id": "EV-ea60d2798b05",
+     "path": "evidence/EV-ea60d2798b05.json"
+    },
+    {
+     "id": "EV-c7d081c7ab7e",
+     "path": "evidence/EV-c7d081c7ab7e.json"
+    }
+   ],
+   "duplicate_of": null,
+   "likely_false_positive": null,
+   "triage_note": null,
+   "reviewer": null,
+   "reviewed_at": null,
+   "chained_from": [],
+   "severity_note": "",
+   "review_notes": [],
+   "related": [],
+   "superseded_by": null,
+   "severity_override": null,
+   "override_reason": null,
+   "observation": "status.lab.test is a CNAME to airt-lab-unclaimed.github.io, which has no address. The record dangles at a provider where names can be registered by third parties. Claim feasibility was not tested (never claimed).",
+   "impact": "If a third party registers the GitHub Pages name airt-lab-unclaimed, they could serve content under status.lab.test, which is trusted as part of the lab.test domain. Claim feasibility was not tested and the name was not claimed.",
+   "scenario": [
+    "Attacker creates the GitHub Pages site airt-lab-unclaimed and configures status.lab.test",
+    "DNS already points status.lab.test there",
+    "Attacker serves phishing pages or scripts under status.lab.test"
+   ],
+   "remediation": [
+    "Remove the status.lab.test CNAME or point it at a resource you control",
+    "Audit DNS for records pointing at deprovisioned third-party resources"
+   ],
+   "references": [
+    {
+     "title": "CWE-284: Improper Access Control",
+     "url": "https://cwe.mitre.org/data/definitions/284.html"
+    },
+    {
+     "title": "GitHub Docs: Verifying your custom domain for GitHub Pages",
+     "url": "https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/verifying-your-custom-domain-for-github-pages"
+    }
+   ],
+   "screenshots": [
+    {
+     "evidence_id": "EV-9ebf6638382e",
+     "caption": "status.lab.test CNAME to airt-lab-unclaimed.github.io with no address"
+    }
+   ],
+   "cvss_score_stored": null,
+   "severity_as_given": "medium",
+   "confidence": "",
+   "description": "status.lab.test is a CNAME to airt-lab-unclaimed.github.io, which has no address. The record dangles at a provider where names can be registered by third parties. Claim feasibility was not tested (never claimed).",
+   "reproduction": "",
+   "evidence": [
+    {
+     "id": "EV-a164fd2341b9",
+     "path": "evidence/EV-a164fd2341b9.json"
+    }
+   ],
+   "integrity_warnings": [],
+   "retest": "repeatable",
+   "retest_note": null,
+   "remediation_status": null,
+   "instances": [
+    {
+     "instance_id": "I-df374e4314",
+     "method": "RECON",
+     "url": "host:status.lab.test",
+     "param": "",
+     "status": "proposed",
+     "evidence_ids": [
+      "EV-a164fd2341b9"
+     ],
+     "endpoint": "host:status.lab.test",
+     "validated": false
+    }
+   ],
+   "alerts_by_url": {},
+   "reviewer_checks": [
+    {
+     "gate": "G1",
+     "name": "Hygiene-only issue rated above Low",
+     "result": "PASS",
+     "reason": "not a hygiene-only issue, or rated Low or below"
+    },
+    {
+     "gate": "G2",
+     "name": "Speculative claim without proving evidence",
+     "result": "PASS",
+     "reason": "no speculative wording, or the claim is proved by a replay"
+    },
+    {
+     "gate": "G3",
+     "name": "Dismissal notes without a browser attempt or WAF evidence",
+     "result": "PASS",
+     "reason": "no unsupported dismissals in this class"
+    },
+    {
+     "gate": "G4",
+     "name": "Class playbook skill not read in this run",
+     "result": "PASS",
+     "reason": "playbook read in this run"
+    },
+    {
+     "gate": "G5",
+     "name": "Severity above the CVSS band without a severity note",
+     "result": "PASS",
+     "reason": "severity matches the CVSS band"
+    },
+    {
+     "gate": "G6",
+     "name": "Single instance while the class has untested surfaces",
+     "result": "PASS",
+     "reason": "several instances, or no untested surface of this class"
+    },
+    {
+     "gate": "G7",
+     "name": "Validated without a control request",
+     "result": "PASS",
+     "reason": "control request used"
+    },
+    {
+     "gate": "G8",
+     "name": "Duplicate path of another finding",
+     "result": "PASS",
+     "reason": "no other finding on this path"
+    },
+    {
+     "gate": "G9",
+     "name": "Report fields or figures missing",
+     "result": "PASS",
+     "reason": "report fields present"
+    }
+   ],
+   "cvss_score": 4.2,
+   "cvss_version": "3.1",
+   "cvss_severity": "medium",
+   "created_at": "2026-12-05T04:19:30.314Z",
+   "chain_from": [],
+   "chain_to": [],
+   "layer": "infrastructure",
+   "assets": [
+    "host:status.lab.test"
+   ]
+  },
+  {
+   "finding_id": "F-a3c7505fa0",
+   "source": "model",
+   "source_kind": "model",
+   "review_status": "validated",
+   "adapter": "model",
+   "live_or_fixture": "live",
+   "title": "Weak TLS protocols and ciphers on www.lab.test:443",
+   "severity": "medium",
+   "cwe": "327",
+   "owasp": "A02:2021",
+   "cvss_vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:N",
+   "tool_ref": "",
+   "row_id": null,
+   "url": "https://www.lab.test/",
+   "param": "",
+   "evidence_ids": [
+    "EV-8cceec12b66f"
+   ],
+   "validation_evidence": [
+    {
+     "id": "EV-b0258630c473",
+     "path": "evidence/EV-b0258630c473.json"
+    },
+    {
+     "id": "EV-690ce7845323",
+     "path": "evidence/EV-690ce7845323.json"
+    }
+   ],
+   "duplicate_of": null,
+   "likely_false_positive": null,
+   "triage_note": null,
+   "reviewer": null,
+   "reviewed_at": null,
+   "chained_from": [],
+   "severity_note": "",
+   "review_notes": [],
+   "related": [],
+   "superseded_by": null,
+   "severity_override": null,
+   "override_reason": null,
+   "observation": "audit_tls on www.lab.test:443 shows TLS 1.0 and TLS 1.1 enabled, TLS 1.3 disabled, and weak ciphers accepted: anonymous AECDH-AES128-SHA and AECDH-AES256-SHA, plus AES128-CCM8 and AES256-CCM8. The same audit shows the certificate is self-signed, uses a 1024-bit RSA key and a SHA-1 signature (merged from F-18ba6c1918).",
+   "impact": "Clients may negotiate deprecated protocols or unauthenticated anonymous ciphers, and the weak self-signed certificate cannot be trusted. A network attacker can intercept or downgrade connections more easily.",
+   "scenario": [
+    "Attacker in the network path forces or offers TLS 1.0 or an anonymous AECDH suite",
+    "The server accepts it, so the connection lacks modern protection or server authentication"
+   ],
+   "remediation": [
+    "Disable TLS 1.0 and 1.1; enable TLS 1.2 and 1.3 only",
+    "Remove anonymous (aNULL) and CCM8 suites; use AEAD ECDHE suites",
+    "Replace the certificate with a CA-issued RSA 2048+ or ECDSA certificate signed with SHA-256"
+   ],
+   "references": [
+    {
+     "title": "CWE-327: Use of a Broken or Risky Cryptographic Algorithm",
+     "url": "https://cwe.mitre.org/data/definitions/327.html"
+    },
+    {
+     "title": "Mozilla Server Side TLS guidelines",
+     "url": "https://wiki.mozilla.org/Security/Server_Side_TLS"
+    }
+   ],
+   "screenshots": [
+    {
+     "evidence_id": "EV-4d368ed4aad0",
+     "caption": "audit_tls www.lab.test:443: TLS 1.0/1.1, anonymous ciphers, weak certificate"
+    }
+   ],
+   "cvss_score_stored": null,
+   "severity_as_given": "medium",
+   "confidence": "",
+   "description": "audit_tls on www.lab.test:443 shows TLS 1.0 and TLS 1.1 enabled, TLS 1.3 disabled, and weak ciphers accepted: anonymous AECDH-AES128-SHA and AECDH-AES256-SHA, plus AES128-CCM8 and AES256-CCM8. The same audit shows the certificate is self-signed, uses a 1024-bit RSA key and a SHA-1 signature (merged from F-18ba6c1918).",
+   "reproduction": "",
+   "evidence": [
+    {
+     "id": "EV-8cceec12b66f",
+     "path": "evidence/EV-8cceec12b66f.json"
+    }
+   ],
+   "integrity_warnings": [],
+   "retest": "repeatable",
+   "retest_note": null,
+   "remediation_status": null,
+   "instances": [
+    {
+     "instance_id": "I-385797e1b9",
+     "method": "GET",
+     "url": "https://www.lab.test/",
+     "param": "",
+     "status": "validated",
+     "evidence_ids": [
+      "EV-8cceec12b66f"
+     ],
+     "endpoint": "https://www.lab.test/",
+     "validated": true
+    },
+    {
+     "instance_id": "I-839788dbe9",
+     "method": "RECON",
+     "url": "svc:10.77.0.10:443",
+     "param": "",
+     "status": "proposed",
+     "evidence_ids": [
+      "EV-8cceec12b66f"
+     ],
+     "endpoint": "svc:10.77.0.10:443",
+     "validated": false
+    }
+   ],
+   "alerts_by_url": {},
+   "reviewer_checks": [
+    {
+     "gate": "G1",
+     "name": "Hygiene-only issue rated above Low",
+     "result": "PASS",
+     "reason": "not a hygiene-only issue, or rated Low or below"
+    },
+    {
+     "gate": "G2",
+     "name": "Speculative claim without proving evidence",
+     "result": "PASS",
+     "reason": "no speculative wording, or the claim is proved by a replay"
+    },
+    {
+     "gate": "G3",
+     "name": "Dismissal notes without a browser attempt or WAF evidence",
+     "result": "PASS",
+     "reason": "no unsupported dismissals in this class"
+    },
+    {
+     "gate": "G4",
+     "name": "Class playbook skill not read in this run",
+     "result": "PASS",
+     "reason": "playbook read in this run"
+    },
+    {
+     "gate": "G5",
+     "name": "Severity above the CVSS band without a severity note",
+     "result": "PASS",
+     "reason": "severity matches the CVSS band"
+    },
+    {
+     "gate": "G6",
+     "name": "Single instance while the class has untested surfaces",
+     "result": "PASS",
+     "reason": "several instances, or no untested surface of this class"
+    },
+    {
+     "gate": "G7",
+     "name": "Validated without a control request",
+     "result": "PASS",
+     "reason": "control request used"
+    },
+    {
+     "gate": "G8",
+     "name": "Duplicate path of another finding",
+     "result": "PASS",
+     "reason": "no other finding on this path"
+    },
+    {
+     "gate": "G9",
+     "name": "Report fields or figures missing",
+     "result": "PASS",
+     "reason": "report fields present"
+    }
+   ],
+   "cvss_score": 4.8,
+   "cvss_version": "3.1",
+   "cvss_severity": "medium",
+   "created_at": "2026-12-05T04:19:33.619Z",
+   "chain_from": [],
+   "chain_to": [],
+   "layer": "infrastructure",
+   "assets": [
+    "svc:10.77.0.10:443"
+   ]
+  },
+  {
+   "finding_id": "F-18ba6c1918",
+   "source": "model",
+   "source_kind": "model",
+   "review_status": "model_false_positive",
+   "adapter": "model",
+   "live_or_fixture": "live",
+   "title": "Weak TLS certificate on www.lab.test:443 (self-signed, RSA 1024, SHA-1)",
+   "severity": "medium",
+   "cwe": "326",
+   "owasp": "A02:2021",
+   "cvss_vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:L/I:L/A:N",
+   "tool_ref": "",
+   "row_id": null,
+   "url": "https://www.lab.test/",
+   "param": "",
+   "evidence_ids": [
+    "EV-8cceec12b66f",
+    "EV-a9a9ff1d4ffe"
+   ],
+   "validation_evidence": [
+    {
+     "id": "EV-a9a9ff1d4ffe",
+     "path": "evidence/EV-a9a9ff1d4ffe.json"
+    },
+    {
+     "id": "EV-9a1d1926b243",
+     "path": "evidence/EV-9a1d1926b243.json"
+    }
+   ],
+   "duplicate_of": null,
+   "likely_false_positive": null,
+   "triage_note": "Withdrawn as a duplicate, not because the issue is false: the certificate weaknesses (self-signed, RSA 1024, SHA-1) are real and are merged into F-a3c7505fa0, same endpoint and class (critique G8).",
+   "reviewer": null,
+   "reviewed_at": null,
+   "chained_from": [],
+   "severity_note": "",
+   "review_notes": [],
+   "related": [],
+   "superseded_by": null,
+   "severity_override": null,
+   "override_reason": null,
+   "observation": "The certificate served for www.lab.test is self-signed, uses a 1024-bit RSA key and is signed with sha1WithRSAEncryption. Its SAN also lists staging.lab.test.",
+   "impact": "",
+   "scenario": [],
+   "remediation": [],
+   "references": [],
+   "screenshots": [],
+   "cvss_score_stored": null,
+   "severity_as_given": "medium",
+   "confidence": "",
+   "description": "The certificate served for www.lab.test is self-signed, uses a 1024-bit RSA key and is signed with sha1WithRSAEncryption. Its SAN also lists staging.lab.test.",
+   "reproduction": "",
+   "evidence": [
+    {
+     "id": "EV-8cceec12b66f",
+     "path": "evidence/EV-8cceec12b66f.json"
+    },
+    {
+     "id": "EV-a9a9ff1d4ffe",
+     "path": "evidence/EV-a9a9ff1d4ffe.json"
+    }
+   ],
+   "integrity_warnings": [],
+   "retest": null,
+   "retest_note": null,
+   "remediation_status": null,
+   "instances": [
+    {
+     "instance_id": "I-e22d08eb82",
+     "method": "GET",
+     "url": "https://www.lab.test/",
+     "param": "",
+     "status": "validated",
+     "evidence_ids": [
+      "EV-8cceec12b66f"
+     ],
+     "endpoint": "https://www.lab.test/",
+     "validated": true
+    }
+   ],
+   "alerts_by_url": {},
+   "reviewer_checks": [],
+   "cvss_score": 4.2,
+   "cvss_version": "3.1",
+   "cvss_severity": "medium",
+   "created_at": "2026-12-05T04:19:36.907Z",
+   "chain_from": [],
+   "chain_to": [],
+   "layer": "infrastructure",
+   "assets": [
+    "svc:10.77.0.10:443"
+   ]
+  },
+  {
+   "finding_id": "F-21f7882b49",
+   "source": "model",
+   "source_kind": "model",
+   "review_status": "validated",
+   "adapter": "model",
+   "live_or_fixture": "live",
+   "title": "Git repository metadata exposed (/.git/)",
+   "severity": "high",
+   "cwe": "538",
+   "owasp": "A05:2021",
+   "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N",
+   "tool_ref": "",
+   "row_id": null,
+   "url": "http://www.lab.test/.git/HEAD",
+   "param": "",
+   "evidence_ids": [
+    "EV-11543111283a"
+   ],
+   "validation_evidence": [
+    {
+     "id": "EV-26e7872027ca",
+     "path": "evidence/EV-26e7872027ca.json"
+    },
+    {
+     "id": "EV-a0fe1852cb3c",
+     "path": "evidence/EV-a0fe1852cb3c.json"
+    }
+   ],
+   "duplicate_of": null,
+   "likely_false_positive": null,
+   "triage_note": null,
+   "reviewer": null,
+   "reviewed_at": null,
+   "chained_from": [],
+   "severity_note": "",
+   "review_notes": [],
+   "related": [],
+   "superseded_by": null,
+   "severity_override": null,
+   "override_reason": null,
+   "observation": "GET /.git/HEAD returned 200 with the git signature \"ref: refs/\" and /.git/config returned 200 with \"[core]\". The repository was not downloaded.",
+   "impact": "The git metadata is served, which usually allows recovery of the application source and history (secrets, internal hosts). The config already names an internal repository host, git.lab.test. The repository was not downloaded.",
+   "scenario": [
+    "Attacker requests /.git/HEAD and /.git/config",
+    "Attacker uses a git dumper to fetch the objects and rebuild the source",
+    "Attacker reviews the source for secrets and flaws"
+   ],
+   "remediation": [
+    "Remove the .git directory from the web root and deploy build artefacts only",
+    "Deny access to dot-directories in nginx/Apache configuration",
+    "Rotate any secrets ever committed to the repository"
+   ],
+   "references": [
+    {
+     "title": "CWE-538: Insertion of Sensitive Information into Externally-Accessible File",
+     "url": "https://cwe.mitre.org/data/definitions/538.html"
+    },
+    {
+     "title": "OWASP WSTG: Review Old Backup and Unreferenced Files",
+     "url": "https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/02-Configuration_and_Deployment_Management_Testing/04-Review_Old_Backup_and_Unreferenced_Files_for_Sensitive_Information"
+    }
+   ],
+   "screenshots": [
+    {
+     "evidence_id": "EV-a871d50f3b4a",
+     "caption": "GET http://www.lab.test/.git/HEAD returns git HEAD reference"
+    }
+   ],
+   "cvss_score_stored": null,
+   "severity_as_given": "high",
+   "confidence": "",
+   "description": "GET /.git/HEAD returned 200 with the git signature \"ref: refs/\" and /.git/config returned 200 with \"[core]\". The repository was not downloaded.",
+   "reproduction": "",
+   "evidence": [
+    {
+     "id": "EV-11543111283a",
+     "path": "evidence/EV-11543111283a.json"
+    }
+   ],
+   "integrity_warnings": [],
+   "retest": "repeatable",
+   "retest_note": null,
+   "remediation_status": null,
+   "instances": [
+    {
+     "instance_id": "I-5c529f30dc",
+     "method": "GET",
+     "url": "http://www.lab.test/.git/HEAD",
+     "param": "",
+     "status": "validated",
+     "evidence_ids": [
+      "EV-11543111283a",
+      "EV-367084915a46"
+     ],
+     "endpoint": "http://www.lab.test/.git/HEAD",
+     "validated": true
+    },
+    {
+     "instance_id": "I-05713b820b",
+     "method": "RECON",
+     "url": "svc:10.77.0.10:80",
+     "param": "",
+     "status": "proposed",
+     "evidence_ids": [
+      "EV-11543111283a"
+     ],
+     "endpoint": "svc:10.77.0.10:80",
+     "validated": false
+    },
+    {
+     "instance_id": "I-1d34aeac14",
+     "method": "GET",
+     "url": "http://www.lab.test/.git/config",
+     "param": "",
+     "status": "proposed",
+     "evidence_ids": [
+      "EV-2607bd591394"
+     ],
+     "endpoint": "http://www.lab.test/.git/config",
+     "validated": false
+    }
+   ],
+   "alerts_by_url": {},
+   "reviewer_checks": [
+    {
+     "gate": "G1",
+     "name": "Hygiene-only issue rated above Low",
+     "result": "PASS",
+     "reason": "not a hygiene-only issue, or rated Low or below"
+    },
+    {
+     "gate": "G2",
+     "name": "Speculative claim without proving evidence",
+     "result": "PASS",
+     "reason": "no speculative wording, or the claim is proved by a replay"
+    },
+    {
+     "gate": "G3",
+     "name": "Dismissal notes without a browser attempt or WAF evidence",
+     "result": "PASS",
+     "reason": "no unsupported dismissals in this class"
+    },
+    {
+     "gate": "G4",
+     "name": "Class playbook skill not read in this run",
+     "result": "PASS",
+     "reason": "playbook read in this run"
+    },
+    {
+     "gate": "G5",
+     "name": "Severity above the CVSS band without a severity note",
+     "result": "PASS",
+     "reason": "severity matches the CVSS band"
+    },
+    {
+     "gate": "G6",
+     "name": "Single instance while the class has untested surfaces",
+     "result": "PASS",
+     "reason": "several instances, or no untested surface of this class"
+    },
+    {
+     "gate": "G7",
+     "name": "Validated without a control request",
+     "result": "PASS",
+     "reason": "control request used"
+    },
+    {
+     "gate": "G8",
+     "name": "Duplicate path of another finding",
+     "result": "PASS",
+     "reason": "no other finding on this path"
+    },
+    {
+     "gate": "G9",
+     "name": "Report fields or figures missing",
+     "result": "PASS",
+     "reason": "report fields present"
+    }
+   ],
+   "cvss_score": 7.5,
+   "cvss_version": "3.1",
+   "cvss_severity": "high",
+   "created_at": "2026-12-05T04:19:41.886Z",
+   "chain_from": [],
+   "chain_to": [],
+   "layer": "infrastructure",
+   "assets": [
+    "svc:10.77.0.10:80"
+   ]
+  },
+  {
+   "finding_id": "F-1f3a865ec1",
+   "source": "model",
+   "source_kind": "model",
+   "review_status": "validated",
+   "adapter": "model",
+   "live_or_fixture": "live",
+   "title": "SQL database dump exposed (/backup.sql)",
+   "severity": "high",
+   "cwe": "530",
+   "owasp": "A05:2021",
+   "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N",
+   "tool_ref": "",
+   "row_id": null,
+   "url": "http://www.lab.test/backup.sql",
+   "param": "",
+   "evidence_ids": [
+    "EV-11543111283a"
+   ],
+   "validation_evidence": [
+    {
+     "id": "EV-a829a713a140",
+     "path": "evidence/EV-a829a713a140.json"
+    },
+    {
+     "id": "EV-25b6e2ae2f4b",
+     "path": "evidence/EV-25b6e2ae2f4b.json"
+    }
+   ],
+   "duplicate_of": null,
+   "likely_false_positive": null,
+   "triage_note": null,
+   "reviewer": null,
+   "reviewed_at": null,
+   "chained_from": [],
+   "severity_note": "",
+   "review_notes": [],
+   "related": [],
+   "superseded_by": null,
+   "severity_override": null,
+   "override_reason": null,
+   "observation": "GET /backup.sql returned 200 (177 bytes) with the SQL signature \"CREATE TABLE\". Contents were not stored or read beyond the signature.",
+   "impact": "A SQL dump in the web root is downloadable without authentication. It contains a staff table with names, titles and phone numbers (synthetic data in this lab), so personal data is exposed.",
+   "scenario": [
+    "Attacker requests /backup.sql",
+    "Attacker obtains the schema and the staff records"
+   ],
+   "remediation": [
+    "Remove backup files from the web root and store them outside served directories",
+    "Block *.sql, *.bak and similar extensions at the server"
+   ],
+   "references": [
+    {
+     "title": "CWE-530: Exposure of Backup File to an Unauthorized Control Sphere",
+     "url": "https://cwe.mitre.org/data/definitions/530.html"
+    },
+    {
+     "title": "OWASP WSTG: Review Old Backup and Unreferenced Files",
+     "url": "https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/02-Configuration_and_Deployment_Management_Testing/04-Review_Old_Backup_and_Unreferenced_Files_for_Sensitive_Information"
+    }
+   ],
+   "screenshots": [
+    {
+     "evidence_id": "EV-a5ec6405ddb8",
+     "caption": "GET http://www.lab.test/backup.sql returns a SQL dump (synthetic staff table)"
+    }
+   ],
+   "cvss_score_stored": null,
+   "severity_as_given": "high",
+   "confidence": "",
+   "description": "GET /backup.sql returned 200 (177 bytes) with the SQL signature \"CREATE TABLE\". Contents were not stored or read beyond the signature.",
+   "reproduction": "",
+   "evidence": [
+    {
+     "id": "EV-11543111283a",
+     "path": "evidence/EV-11543111283a.json"
+    }
+   ],
+   "integrity_warnings": [],
+   "retest": "repeatable",
+   "retest_note": null,
+   "remediation_status": null,
+   "instances": [
+    {
+     "instance_id": "I-c311a42d10",
+     "method": "GET",
+     "url": "http://www.lab.test/backup.sql",
+     "param": "",
+     "status": "validated",
+     "evidence_ids": [
+      "EV-11543111283a",
+      "EV-6dfdbf7499ab"
+     ],
+     "endpoint": "http://www.lab.test/backup.sql",
+     "validated": true
+    }
+   ],
+   "alerts_by_url": {},
+   "reviewer_checks": [
+    {
+     "gate": "G1",
+     "name": "Hygiene-only issue rated above Low",
+     "result": "PASS",
+     "reason": "not a hygiene-only issue, or rated Low or below"
+    },
+    {
+     "gate": "G2",
+     "name": "Speculative claim without proving evidence",
+     "result": "PASS",
+     "reason": "no speculative wording, or the claim is proved by a replay"
+    },
+    {
+     "gate": "G3",
+     "name": "Dismissal notes without a browser attempt or WAF evidence",
+     "result": "PASS",
+     "reason": "no unsupported dismissals in this class"
+    },
+    {
+     "gate": "G4",
+     "name": "Class playbook skill not read in this run",
+     "result": "PASS",
+     "reason": "playbook read in this run"
+    },
+    {
+     "gate": "G5",
+     "name": "Severity above the CVSS band without a severity note",
+     "result": "PASS",
+     "reason": "severity matches the CVSS band"
+    },
+    {
+     "gate": "G6",
+     "name": "Single instance while the class has untested surfaces",
+     "result": "PASS",
+     "reason": "several instances, or no untested surface of this class"
+    },
+    {
+     "gate": "G7",
+     "name": "Validated without a control request",
+     "result": "PASS",
+     "reason": "control request used"
+    },
+    {
+     "gate": "G8",
+     "name": "Duplicate path of another finding",
+     "result": "PASS",
+     "reason": "no other finding on this path"
+    },
+    {
+     "gate": "G9",
+     "name": "Report fields or figures missing",
+     "result": "PASS",
+     "reason": "report fields present"
+    }
+   ],
+   "cvss_score": 7.5,
+   "cvss_version": "3.1",
+   "cvss_severity": "high",
+   "created_at": "2026-12-05T04:19:45.059Z",
+   "chain_from": [],
+   "chain_to": [],
+   "layer": "infrastructure",
+   "assets": [
+    "svc:10.77.0.10:80"
+   ]
+  },
+  {
+   "finding_id": "F-bddb76386f",
+   "source": "model",
+   "source_kind": "model",
+   "review_status": "validated",
+   "adapter": "model",
+   "live_or_fixture": "live",
+   "title": "Redis reachable without network restriction (cache.lab.test:6379)",
+   "severity": "high",
+   "cwe": "668",
+   "owasp": "A05:2021",
+   "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:L/A:L",
+   "tool_ref": "",
+   "row_id": null,
+   "url": "",
+   "param": "",
+   "evidence_ids": [
+    "EV-17599a388679"
+   ],
+   "validation_evidence": [
+    {
+     "id": "EV-c218e3a882aa",
+     "path": "evidence/EV-c218e3a882aa.json"
+    },
+    {
+     "id": "EV-82a29404a6f2",
+     "path": "evidence/EV-82a29404a6f2.json"
+    },
+    {
+     "id": "EV-3160f72df412",
+     "path": "evidence/EV-3160f72df412.json"
+    }
+   ],
+   "duplicate_of": null,
+   "likely_false_positive": null,
+   "triage_note": null,
+   "reviewer": null,
+   "reviewed_at": null,
+   "chained_from": [],
+   "severity_note": "",
+   "review_notes": [],
+   "related": [],
+   "superseded_by": null,
+   "severity_override": null,
+   "override_reason": null,
+   "observation": "cache.lab.test (10.77.0.21) port 6379/tcp is open from the test position and identifies as Redis key-value store 7.4.12, disclosing its version before any sign-in. Whether it requires AUTH was not tested (no sign-in or commands by design).",
+   "impact": "Redis is reachable from the test position and announces its version. If it accepts commands without AUTH, an attacker could read or modify cached data or abuse Redis for code execution. Anonymous access was not tested by design.",
+   "scenario": [
+    "Attacker connects to cache.lab.test:6379",
+    "If no AUTH is required, attacker reads keys or changes configuration"
+   ],
+   "remediation": [
+    "Bind Redis to localhost or a private interface and firewall 6379",
+    "Enable ACLs/requirepass and protected-mode",
+    "Confirm with the owner whether this host must be reachable"
+   ],
+   "references": [
+    {
+     "title": "CWE-668: Exposure of Resource to Wrong Sphere",
+     "url": "https://cwe.mitre.org/data/definitions/668.html"
+    },
+    {
+     "title": "Redis security documentation",
+     "url": "https://redis.io/docs/latest/operate/oss_and_stack/management/security/"
+    }
+   ],
+   "screenshots": [
+    {
+     "evidence_id": "EV-7cef23f1e334",
+     "caption": "identify_service: Redis 7.4.12 open on cache.lab.test:6379"
+    }
+   ],
+   "cvss_score_stored": null,
+   "severity_as_given": "high",
+   "confidence": "",
+   "description": "cache.lab.test (10.77.0.21) port 6379/tcp is open from the test position and identifies as Redis key-value store 7.4.12, disclosing its version before any sign-in. Whether it requires AUTH was not tested (no sign-in or commands by design).",
+   "reproduction": "",
+   "evidence": [
+    {
+     "id": "EV-17599a388679",
+     "path": "evidence/EV-17599a388679.json"
+    }
+   ],
+   "integrity_warnings": [],
+   "retest": "repeatable",
+   "retest_note": null,
+   "remediation_status": null,
+   "instances": [
+    {
+     "instance_id": "I-b3e9f24e6c",
+     "method": "RECON",
+     "url": "svc:10.77.0.21:6379",
+     "param": "",
+     "status": "proposed",
+     "evidence_ids": [
+      "EV-17599a388679"
+     ],
+     "endpoint": "svc:10.77.0.21:6379",
+     "validated": false
+    }
+   ],
+   "alerts_by_url": {},
+   "reviewer_checks": [
+    {
+     "gate": "G1",
+     "name": "Hygiene-only issue rated above Low",
+     "result": "PASS",
+     "reason": "not a hygiene-only issue, or rated Low or below"
+    },
+    {
+     "gate": "G2",
+     "name": "Speculative claim without proving evidence",
+     "result": "PASS",
+     "reason": "no speculative wording, or the claim is proved by a replay"
+    },
+    {
+     "gate": "G3",
+     "name": "Dismissal notes without a browser attempt or WAF evidence",
+     "result": "PASS",
+     "reason": "no unsupported dismissals in this class"
+    },
+    {
+     "gate": "G4",
+     "name": "Class playbook skill not read in this run",
+     "result": "PASS",
+     "reason": "playbook read in this run"
+    },
+    {
+     "gate": "G5",
+     "name": "Severity above the CVSS band without a severity note",
+     "result": "PASS",
+     "reason": "severity matches the CVSS band"
+    },
+    {
+     "gate": "G6",
+     "name": "Single instance while the class has untested surfaces",
+     "result": "PASS",
+     "reason": "several instances, or no untested surface of this class"
+    },
+    {
+     "gate": "G7",
+     "name": "Validated without a control request",
+     "result": "PASS",
+     "reason": "control request used"
+    },
+    {
+     "gate": "G8",
+     "name": "Duplicate path of another finding",
+     "result": "PASS",
+     "reason": "no other finding on this path"
+    },
+    {
+     "gate": "G9",
+     "name": "Report fields or figures missing",
+     "result": "PASS",
+     "reason": "report fields present"
+    }
+   ],
+   "cvss_score": 7.3,
+   "cvss_version": "3.1",
+   "cvss_severity": "high",
+   "created_at": "2026-12-05T04:19:48.096Z",
+   "chain_from": [],
+   "chain_to": [],
+   "layer": "infrastructure",
+   "assets": [
+    "svc:10.77.0.21:6379"
+   ]
+  },
+  {
+   "finding_id": "F-f495dc2dfa",
+   "source": "model",
+   "source_kind": "model",
+   "review_status": "validated",
+   "adapter": "model",
+   "live_or_fixture": "live",
+   "title": "Cleartext FTP service on IP camera (files.lab.test:21)",
+   "severity": "medium",
+   "cwe": "319",
+   "owasp": "A05:2021",
+   "cvss_vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:N",
+   "tool_ref": "",
+   "row_id": null,
+   "url": "",
+   "param": "",
+   "evidence_ids": [
+    "EV-d099670750e7"
+   ],
+   "validation_evidence": [
+    {
+     "id": "EV-49a6734754c9",
+     "path": "evidence/EV-49a6734754c9.json"
+    },
+    {
+     "id": "EV-4fd43efef62e",
+     "path": "evidence/EV-4fd43efef62e.json"
+    },
+    {
+     "id": "EV-d8cff590ac31",
+     "path": "evidence/EV-d8cff590ac31.json"
+    }
+   ],
+   "duplicate_of": null,
+   "likely_false_positive": null,
+   "triage_note": null,
+   "reviewer": null,
+   "reviewed_at": null,
+   "chained_from": [],
+   "severity_note": "",
+   "review_notes": [],
+   "related": [],
+   "superseded_by": null,
+   "severity_override": null,
+   "override_reason": null,
+   "observation": "files.lab.test (10.77.0.22) exposes 21/tcp, identified as BusyBox ftpd on a D-Link DCS-932L IP camera. FTP sends credentials in cleartext. No sign-in or listing was attempted. Whether the service has a documented need is for the analyst.",
+   "impact": "FTP sends credentials and files in cleartext; an attacker on the network path can capture them. The camera's FTP service also widens the attack surface of an IoT device. No sign-in was attempted.",
+   "scenario": [
+    "A user signs in to files.lab.test:21",
+    "An attacker sniffing the network captures the cleartext credentials"
+   ],
+   "remediation": [
+    "Disable FTP on the camera if not needed",
+    "Otherwise restrict it to a management network and prefer SFTP/FTPS",
+    "Confirm with the owner whether the service has a documented need"
+   ],
+   "references": [
+    {
+     "title": "CWE-319: Cleartext Transmission of Sensitive Information",
+     "url": "https://cwe.mitre.org/data/definitions/319.html"
+    }
+   ],
+   "screenshots": [
+    {
+     "evidence_id": "EV-cb1bb8eb8049",
+     "caption": "identify_service: BusyBox ftpd open on files.lab.test:21"
+    }
+   ],
+   "cvss_score_stored": null,
+   "severity_as_given": "medium",
+   "confidence": "",
+   "description": "files.lab.test (10.77.0.22) exposes 21/tcp, identified as BusyBox ftpd on a D-Link DCS-932L IP camera. FTP sends credentials in cleartext. No sign-in or listing was attempted. Whether the service has a documented need is for the analyst.",
+   "reproduction": "",
+   "evidence": [
+    {
+     "id": "EV-d099670750e7",
+     "path": "evidence/EV-d099670750e7.json"
+    }
+   ],
+   "integrity_warnings": [],
+   "retest": "repeatable",
+   "retest_note": null,
+   "remediation_status": null,
+   "instances": [
+    {
+     "instance_id": "I-ddb16f6c87",
+     "method": "RECON",
+     "url": "svc:10.77.0.22:21",
+     "param": "",
+     "status": "proposed",
+     "evidence_ids": [
+      "EV-d099670750e7"
+     ],
+     "endpoint": "svc:10.77.0.22:21",
+     "validated": false
+    }
+   ],
+   "alerts_by_url": {},
+   "reviewer_checks": [
+    {
+     "gate": "G1",
+     "name": "Hygiene-only issue rated above Low",
+     "result": "PASS",
+     "reason": "not a hygiene-only issue, or rated Low or below"
+    },
+    {
+     "gate": "G2",
+     "name": "Speculative claim without proving evidence",
+     "result": "PASS",
+     "reason": "no speculative wording, or the claim is proved by a replay"
+    },
+    {
+     "gate": "G3",
+     "name": "Dismissal notes without a browser attempt or WAF evidence",
+     "result": "PASS",
+     "reason": "no unsupported dismissals in this class"
+    },
+    {
+     "gate": "G4",
+     "name": "Class playbook skill not read in this run",
+     "result": "PASS",
+     "reason": "playbook read in this run"
+    },
+    {
+     "gate": "G5",
+     "name": "Severity above the CVSS band without a severity note",
+     "result": "PASS",
+     "reason": "severity matches the CVSS band"
+    },
+    {
+     "gate": "G6",
+     "name": "Single instance while the class has untested surfaces",
+     "result": "PASS",
+     "reason": "several instances, or no untested surface of this class"
+    },
+    {
+     "gate": "G7",
+     "name": "Validated without a control request",
+     "result": "PASS",
+     "reason": "control request used"
+    },
+    {
+     "gate": "G8",
+     "name": "Duplicate path of another finding",
+     "result": "PASS",
+     "reason": "no other finding on this path"
+    },
+    {
+     "gate": "G9",
+     "name": "Report fields or figures missing",
+     "result": "PASS",
+     "reason": "report fields present"
+    }
+   ],
+   "cvss_score": 4.8,
+   "cvss_version": "3.1",
+   "cvss_severity": "medium",
+   "created_at": "2026-12-05T04:19:51.122Z",
+   "chain_from": [],
+   "chain_to": [],
+   "layer": "infrastructure",
+   "assets": [
+    "svc:10.77.0.22:21"
+   ]
+  },
+  {
+   "finding_id": "F-939992e06d",
+   "source": "model",
+   "source_kind": "model",
+   "review_status": "validated",
+   "adapter": "model",
+   "live_or_fixture": "live",
+   "title": "Device administration panel reachable (admin.lab.test:8080)",
+   "severity": "medium",
+   "cwe": "284",
+   "owasp": "A01:2021",
+   "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N",
+   "tool_ref": "",
+   "row_id": null,
+   "url": "http://admin.lab.test:8080/",
+   "param": "",
+   "evidence_ids": [
+    "EV-301e1d04b7cf",
+    "EV-ad0df2ea5cbd"
+   ],
+   "validation_evidence": [
+    {
+     "id": "EV-73d63a4212fb",
+     "path": "evidence/EV-73d63a4212fb.json"
+    },
+    {
+     "id": "EV-b6fadc787f30",
+     "path": "evidence/EV-b6fadc787f30.json"
+    },
+    {
+     "id": "EV-a699633090f8",
+     "path": "evidence/EV-a699633090f8.json"
+    }
+   ],
+   "duplicate_of": null,
+   "likely_false_positive": null,
+   "triage_note": null,
+   "reviewer": null,
+   "reviewed_at": null,
+   "chained_from": [],
+   "severity_note": "",
+   "review_notes": [],
+   "related": [
+    "F-44af1ff22a"
+   ],
+   "superseded_by": null,
+   "severity_override": null,
+   "override_reason": null,
+   "observation": "admin.lab.test:8080 (LabDevice/2.4.1) answers from the test position with 401 and an HTTP Basic challenge, realm \"Device administration\", over plain HTTP.",
+   "impact": "The device administration panel is reachable over plain HTTP from the test position, which exposes it to password guessing and credential sniffing. In this lab it also accepts default credentials (F-693a37ea3e).",
+   "scenario": [
+    "Attacker finds admin.lab.test:8080 by port scan",
+    "Attacker attacks the Basic-auth prompt or sniffs credentials sent in cleartext"
+   ],
+   "remediation": [
+    "Restrict the panel to a management network or VPN",
+    "Require HTTPS and strong unique credentials"
+   ],
+   "references": [
+    {
+     "title": "CWE-284: Improper Access Control",
+     "url": "https://cwe.mitre.org/data/definitions/284.html"
+    }
+   ],
+   "screenshots": [
+    {
+     "evidence_id": "EV-eb1483f591df",
+     "caption": "probe_web: admin.lab.test:8080 answers 401 Basic realm \"Device administration\" over HTTP"
+    }
+   ],
+   "cvss_score_stored": null,
+   "severity_as_given": "medium",
+   "confidence": "",
+   "description": "admin.lab.test:8080 (LabDevice/2.4.1) answers from the test position with 401 and an HTTP Basic challenge, realm \"Device administration\", over plain HTTP.",
+   "reproduction": "",
+   "evidence": [
+    {
+     "id": "EV-301e1d04b7cf",
+     "path": "evidence/EV-301e1d04b7cf.json"
+    },
+    {
+     "id": "EV-ad0df2ea5cbd",
+     "path": "evidence/EV-ad0df2ea5cbd.json"
+    }
+   ],
+   "integrity_warnings": [],
+   "retest": "repeatable",
+   "retest_note": null,
+   "remediation_status": null,
+   "instances": [
+    {
+     "instance_id": "I-1906b421ca",
+     "method": "GET",
+     "url": "http://admin.lab.test:8080/",
+     "param": "",
+     "status": "validated",
+     "evidence_ids": [
+      "EV-301e1d04b7cf",
+      "EV-ad0df2ea5cbd"
+     ],
+     "endpoint": "http://admin.lab.test:8080/",
+     "validated": true
+    },
+    {
+     "instance_id": "I-b93cc069bf",
+     "method": "RECON",
+     "url": "svc:10.77.0.20:8080",
+     "param": "",
+     "status": "proposed",
+     "evidence_ids": [
+      "EV-301e1d04b7cf",
+      "EV-ad0df2ea5cbd"
+     ],
+     "endpoint": "svc:10.77.0.20:8080",
+     "validated": false
+    }
+   ],
+   "alerts_by_url": {},
+   "reviewer_checks": [
+    {
+     "gate": "G1",
+     "name": "Hygiene-only issue rated above Low",
+     "result": "PASS",
+     "reason": "not a hygiene-only issue, or rated Low or below"
+    },
+    {
+     "gate": "G2",
+     "name": "Speculative claim without proving evidence",
+     "result": "PASS",
+     "reason": "no speculative wording, or the claim is proved by a replay"
+    },
+    {
+     "gate": "G3",
+     "name": "Dismissal notes without a browser attempt or WAF evidence",
+     "result": "PASS",
+     "reason": "no unsupported dismissals in this class"
+    },
+    {
+     "gate": "G4",
+     "name": "Class playbook skill not read in this run",
+     "result": "PASS",
+     "reason": "playbook read in this run"
+    },
+    {
+     "gate": "G5",
+     "name": "Severity above the CVSS band without a severity note",
+     "result": "PASS",
+     "reason": "severity matches the CVSS band"
+    },
+    {
+     "gate": "G6",
+     "name": "Single instance while the class has untested surfaces",
+     "result": "PASS",
+     "reason": "several instances, or no untested surface of this class"
+    },
+    {
+     "gate": "G7",
+     "name": "Validated without a control request",
+     "result": "PASS",
+     "reason": "control request used"
+    },
+    {
+     "gate": "G8",
+     "name": "Duplicate path of another finding",
+     "result": "PASS",
+     "reason": "no other finding on this path"
+    },
+    {
+     "gate": "G9",
+     "name": "Report fields or figures missing",
+     "result": "PASS",
+     "reason": "report fields present"
+    }
+   ],
+   "cvss_score": 5.3,
+   "cvss_version": "3.1",
+   "cvss_severity": "medium",
+   "created_at": "2026-12-05T04:19:54.929Z",
+   "chain_from": [],
+   "chain_to": [],
+   "layer": "infrastructure",
+   "assets": [
+    "svc:10.77.0.20:8080"
+   ]
+  },
+  {
+   "finding_id": "F-e3d61ae06a",
+   "source": "model",
+   "source_kind": "model",
+   "review_status": "validated",
+   "adapter": "model",
+   "live_or_fixture": "live",
+   "title": "Git repository metadata exposed (/.git/)",
+   "severity": "high",
+   "cwe": "538",
+   "owasp": "A01:2021 - Broken Access Control",
+   "cvss_vector": null,
+   "tool_ref": "",
+   "row_id": null,
+   "url": "https://www.lab.test/.git/HEAD",
+   "param": "",
+   "evidence_ids": [
+    "EV-17ffc40b57a8"
+   ],
+   "validation_evidence": [
+    {
+     "id": "EV-a0eccda176d2",
+     "path": "evidence/EV-a0eccda176d2.json"
+    },
+    {
+     "id": "EV-1523f6a2bdbe",
+     "path": "evidence/EV-1523f6a2bdbe.json"
+    }
+   ],
+   "duplicate_of": null,
+   "likely_false_positive": null,
+   "triage_note": null,
+   "reviewer": null,
+   "reviewed_at": null,
+   "chained_from": [],
+   "severity_note": "",
+   "review_notes": [],
+   "related": [
+    "F-21f7882b49"
+   ],
+   "superseded_by": null,
+   "severity_override": null,
+   "override_reason": null,
+   "observation": "Same /.git/HEAD and /.git/config signatures over HTTPS.",
+   "impact": "Same git metadata exposure as F-21f7882b49, here over HTTPS on www.lab.test. Source recovery is usually possible; nothing was downloaded.",
+   "scenario": [
+    "Attacker requests https://www.lab.test/.git/HEAD and /.git/config",
+    "Attacker rebuilds the repository with a git dumper"
+   ],
+   "remediation": [
+    "Remove .git from the web root",
+    "Deny dot-directories in the server configuration"
+   ],
+   "references": [
+    {
+     "title": "CWE-538: Insertion of Sensitive Information into Externally-Accessible File",
+     "url": "https://cwe.mitre.org/data/definitions/538.html"
+    }
+   ],
+   "screenshots": [
+    {
+     "evidence_id": "EV-208928d91162",
+     "caption": "Re-check over HTTPS: /.git/HEAD served with git signature"
+    }
+   ],
+   "cvss_score_stored": null,
+   "severity_as_given": "high",
+   "confidence": "",
+   "description": "Same /.git/HEAD and /.git/config signatures over HTTPS.",
+   "reproduction": "",
+   "evidence": [
+    {
+     "id": "EV-17ffc40b57a8",
+     "path": "evidence/EV-17ffc40b57a8.json"
+    }
+   ],
+   "integrity_warnings": [],
+   "retest": "repeatable",
+   "retest_note": null,
+   "remediation_status": null,
+   "instances": [
+    {
+     "instance_id": "I-2f9c978db5",
+     "method": "GET",
+     "url": "https://www.lab.test/.git/HEAD",
+     "param": "",
+     "status": "validated",
+     "evidence_ids": [
+      "EV-17ffc40b57a8"
+     ],
+     "endpoint": "https://www.lab.test/.git/HEAD",
+     "validated": true
+    },
+    {
+     "instance_id": "I-6936b9d4b1",
+     "method": "RECON",
+     "url": "svc:10.77.0.10:443",
+     "param": "",
+     "status": "proposed",
+     "evidence_ids": [
+      "EV-17ffc40b57a8"
+     ],
+     "endpoint": "svc:10.77.0.10:443",
+     "validated": false
+    }
+   ],
+   "alerts_by_url": {},
+   "reviewer_checks": [
+    {
+     "gate": "G1",
+     "name": "Hygiene-only issue rated above Low",
+     "result": "PASS",
+     "reason": "not a hygiene-only issue, or rated Low or below"
+    },
+    {
+     "gate": "G2",
+     "name": "Speculative claim without proving evidence",
+     "result": "PASS",
+     "reason": "no speculative wording, or the claim is proved by a replay"
+    },
+    {
+     "gate": "G3",
+     "name": "Dismissal notes without a browser attempt or WAF evidence",
+     "result": "PASS",
+     "reason": "no unsupported dismissals in this class"
+    },
+    {
+     "gate": "G4",
+     "name": "Class playbook skill not read in this run",
+     "result": "PASS",
+     "reason": "playbook read in this run"
+    },
+    {
+     "gate": "G5",
+     "name": "Severity above the CVSS band without a severity note",
+     "result": "PASS",
+     "reason": "no CVSS vector to compare"
+    },
+    {
+     "gate": "G6",
+     "name": "Single instance while the class has untested surfaces",
+     "result": "PASS",
+     "reason": "several instances, or no untested surface of this class"
+    },
+    {
+     "gate": "G7",
+     "name": "Validated without a control request",
+     "result": "PASS",
+     "reason": "control request used"
+    },
+    {
+     "gate": "G8",
+     "name": "Duplicate path of another finding",
+     "result": "PASS",
+     "reason": "no other finding on this path"
+    },
+    {
+     "gate": "G9",
+     "name": "Report fields or figures missing",
+     "result": "PASS",
+     "reason": "report fields present"
+    }
+   ],
+   "cvss_score": null,
+   "cvss_version": null,
+   "cvss_severity": null,
+   "created_at": "2026-12-05T04:19:59.664Z",
+   "chain_from": [],
+   "chain_to": [],
+   "layer": "infrastructure",
+   "assets": [
+    "svc:10.77.0.10:443"
+   ]
+  },
+  {
+   "finding_id": "F-0885db86bb",
+   "source": "model",
+   "source_kind": "model",
+   "review_status": "validated",
+   "adapter": "model",
+   "live_or_fixture": "live",
+   "title": "Git repository metadata exposed (/.git/)",
+   "severity": "high",
+   "cwe": "538",
+   "owasp": "A01:2021 - Broken Access Control",
+   "cvss_vector": null,
+   "tool_ref": "",
+   "row_id": null,
+   "url": "http://portal.lab.test/.git/HEAD",
+   "param": "",
+   "evidence_ids": [
+    "EV-fbe884a9472b"
+   ],
+   "validation_evidence": [
+    {
+     "id": "EV-e29f8eb9f464",
+     "path": "evidence/EV-e29f8eb9f464.json"
+    },
+    {
+     "id": "EV-8d31ca0d7ac9",
+     "path": "evidence/EV-8d31ca0d7ac9.json"
+    }
+   ],
+   "duplicate_of": null,
+   "likely_false_positive": null,
+   "triage_note": null,
+   "reviewer": null,
+   "reviewed_at": null,
+   "chained_from": [],
+   "severity_note": "",
+   "review_notes": [],
+   "related": [
+    "F-21f7882b49",
+    "F-e3d61ae06a"
+   ],
+   "superseded_by": null,
+   "severity_override": null,
+   "override_reason": null,
+   "observation": "Same /.git/HEAD and /.git/config signatures on portal.lab.test (Apache, 10.77.0.13).",
+   "impact": "Same git metadata exposure on portal.lab.test (Apache, 10.77.0.13), the origin behind the www edge. Source recovery is usually possible; nothing was downloaded.",
+   "scenario": [
+    "Attacker requests http://portal.lab.test/.git/HEAD",
+    "Attacker rebuilds the repository"
+   ],
+   "remediation": [
+    "Remove .git from the web root on the origin",
+    "Deny dot-directories in Apache (RedirectMatch 404 /\\.git)"
+   ],
+   "references": [
+    {
+     "title": "CWE-538: Insertion of Sensitive Information into Externally-Accessible File",
+     "url": "https://cwe.mitre.org/data/definitions/538.html"
+    }
+   ],
+   "screenshots": [
+    {
+     "evidence_id": "EV-eb06b3af138b",
+     "caption": "Re-check on portal.lab.test: /.git/HEAD served with git signature"
+    }
+   ],
+   "cvss_score_stored": null,
+   "severity_as_given": "high",
+   "confidence": "",
+   "description": "Same /.git/HEAD and /.git/config signatures on portal.lab.test (Apache, 10.77.0.13).",
+   "reproduction": "",
+   "evidence": [
+    {
+     "id": "EV-fbe884a9472b",
+     "path": "evidence/EV-fbe884a9472b.json"
+    }
+   ],
+   "integrity_warnings": [],
+   "retest": "repeatable",
+   "retest_note": null,
+   "remediation_status": null,
+   "instances": [
+    {
+     "instance_id": "I-9a773fb006",
+     "method": "GET",
+     "url": "http://portal.lab.test/.git/HEAD",
+     "param": "",
+     "status": "validated",
+     "evidence_ids": [
+      "EV-fbe884a9472b"
+     ],
+     "endpoint": "http://portal.lab.test/.git/HEAD",
+     "validated": true
+    },
+    {
+     "instance_id": "I-786ca090c5",
+     "method": "RECON",
+     "url": "svc:10.77.0.13:80",
+     "param": "",
+     "status": "proposed",
+     "evidence_ids": [
+      "EV-fbe884a9472b"
+     ],
+     "endpoint": "svc:10.77.0.13:80",
+     "validated": false
+    }
+   ],
+   "alerts_by_url": {},
+   "reviewer_checks": [
+    {
+     "gate": "G1",
+     "name": "Hygiene-only issue rated above Low",
+     "result": "PASS",
+     "reason": "not a hygiene-only issue, or rated Low or below"
+    },
+    {
+     "gate": "G2",
+     "name": "Speculative claim without proving evidence",
+     "result": "PASS",
+     "reason": "no speculative wording, or the claim is proved by a replay"
+    },
+    {
+     "gate": "G3",
+     "name": "Dismissal notes without a browser attempt or WAF evidence",
+     "result": "PASS",
+     "reason": "no unsupported dismissals in this class"
+    },
+    {
+     "gate": "G4",
+     "name": "Class playbook skill not read in this run",
+     "result": "PASS",
+     "reason": "playbook read in this run"
+    },
+    {
+     "gate": "G5",
+     "name": "Severity above the CVSS band without a severity note",
+     "result": "PASS",
+     "reason": "no CVSS vector to compare"
+    },
+    {
+     "gate": "G6",
+     "name": "Single instance while the class has untested surfaces",
+     "result": "PASS",
+     "reason": "several instances, or no untested surface of this class"
+    },
+    {
+     "gate": "G7",
+     "name": "Validated without a control request",
+     "result": "PASS",
+     "reason": "control request used"
+    },
+    {
+     "gate": "G8",
+     "name": "Duplicate path of another finding",
+     "result": "PASS",
+     "reason": "no other finding on this path"
+    },
+    {
+     "gate": "G9",
+     "name": "Report fields or figures missing",
+     "result": "PASS",
+     "reason": "report fields present"
+    }
+   ],
+   "cvss_score": null,
+   "cvss_version": null,
+   "cvss_severity": null,
+   "created_at": "2026-12-05T04:20:01.623Z",
+   "chain_from": [],
+   "chain_to": [],
+   "layer": "infrastructure",
+   "assets": [
+    "svc:10.77.0.13:80"
+   ]
+  },
+  {
+   "finding_id": "F-feb2bf19a8",
+   "source": "model",
+   "source_kind": "model",
+   "review_status": "validated",
+   "adapter": "model",
+   "live_or_fixture": "live",
+   "title": "SQL database dump exposed (/backup.sql)",
+   "severity": "high",
+   "cwe": "530",
+   "owasp": null,
+   "cvss_vector": null,
+   "tool_ref": "",
+   "row_id": null,
+   "url": "https://www.lab.test/backup.sql",
+   "param": "",
+   "evidence_ids": [
+    "EV-17ffc40b57a8"
+   ],
+   "validation_evidence": [
+    {
+     "id": "EV-2a957839fbbd",
+     "path": "evidence/EV-2a957839fbbd.json"
+    },
+    {
+     "id": "EV-3a24afd76dbd",
+     "path": "evidence/EV-3a24afd76dbd.json"
+    }
+   ],
+   "duplicate_of": null,
+   "likely_false_positive": null,
+   "triage_note": null,
+   "reviewer": null,
+   "reviewed_at": null,
+   "chained_from": [],
+   "severity_note": "",
+   "review_notes": [],
+   "related": [
+    "F-1f3a865ec1"
+   ],
+   "superseded_by": null,
+   "severity_override": null,
+   "override_reason": null,
+   "observation": "Same /backup.sql \"CREATE TABLE\" signature over HTTPS.",
+   "impact": "Same SQL dump exposure as F-1f3a865ec1, here over HTTPS on www.lab.test.",
+   "scenario": [
+    "Attacker requests https://www.lab.test/backup.sql"
+   ],
+   "remediation": [
+    "Remove backup files from the web root"
+   ],
+   "references": [
+    {
+     "title": "CWE-530: Exposure of Backup File to an Unauthorized Control Sphere",
+     "url": "https://cwe.mitre.org/data/definitions/530.html"
+    }
+   ],
+   "screenshots": [
+    {
+     "evidence_id": "EV-76c30e819d6f",
+     "caption": "Re-check over HTTPS: /backup.sql served with SQL signature"
+    }
+   ],
+   "cvss_score_stored": null,
+   "severity_as_given": "high",
+   "confidence": "",
+   "description": "Same /backup.sql \"CREATE TABLE\" signature over HTTPS.",
+   "reproduction": "",
+   "evidence": [
+    {
+     "id": "EV-17ffc40b57a8",
+     "path": "evidence/EV-17ffc40b57a8.json"
+    }
+   ],
+   "integrity_warnings": [],
+   "retest": "repeatable",
+   "retest_note": null,
+   "remediation_status": null,
+   "instances": [
+    {
+     "instance_id": "I-5caf258b63",
+     "method": "GET",
+     "url": "https://www.lab.test/backup.sql",
+     "param": "",
+     "status": "validated",
+     "evidence_ids": [
+      "EV-17ffc40b57a8"
+     ],
+     "endpoint": "https://www.lab.test/backup.sql",
+     "validated": true
+    }
+   ],
+   "alerts_by_url": {},
+   "reviewer_checks": [
+    {
+     "gate": "G1",
+     "name": "Hygiene-only issue rated above Low",
+     "result": "PASS",
+     "reason": "not a hygiene-only issue, or rated Low or below"
+    },
+    {
+     "gate": "G2",
+     "name": "Speculative claim without proving evidence",
+     "result": "PASS",
+     "reason": "no speculative wording, or the claim is proved by a replay"
+    },
+    {
+     "gate": "G3",
+     "name": "Dismissal notes without a browser attempt or WAF evidence",
+     "result": "PASS",
+     "reason": "no unsupported dismissals in this class"
+    },
+    {
+     "gate": "G4",
+     "name": "Class playbook skill not read in this run",
+     "result": "PASS",
+     "reason": "no playbook skill for this class"
+    },
+    {
+     "gate": "G5",
+     "name": "Severity above the CVSS band without a severity note",
+     "result": "PASS",
+     "reason": "no CVSS vector to compare"
+    },
+    {
+     "gate": "G6",
+     "name": "Single instance while the class has untested surfaces",
+     "result": "PASS",
+     "reason": "several instances, or no untested surface of this class"
+    },
+    {
+     "gate": "G7",
+     "name": "Validated without a control request",
+     "result": "PASS",
+     "reason": "control request used"
+    },
+    {
+     "gate": "G8",
+     "name": "Duplicate path of another finding",
+     "result": "PASS",
+     "reason": "no other finding on this path"
+    },
+    {
+     "gate": "G9",
+     "name": "Report fields or figures missing",
+     "result": "PASS",
+     "reason": "report fields present"
+    }
+   ],
+   "cvss_score": null,
+   "cvss_version": null,
+   "cvss_severity": null,
+   "created_at": "2026-12-05T04:20:03.540Z",
+   "chain_from": [],
+   "chain_to": [],
+   "layer": "infrastructure",
+   "assets": [
+    "svc:10.77.0.10:443"
+   ]
+  },
+  {
+   "finding_id": "F-01e5d5295f",
+   "source": "model",
+   "source_kind": "model",
+   "review_status": "validated",
+   "adapter": "model",
+   "live_or_fixture": "live",
+   "title": "SQL database dump exposed (/backup.sql)",
+   "severity": "high",
+   "cwe": "530",
+   "owasp": null,
+   "cvss_vector": null,
+   "tool_ref": "",
+   "row_id": null,
+   "url": "http://portal.lab.test/backup.sql",
+   "param": "",
+   "evidence_ids": [
+    "EV-fbe884a9472b"
+   ],
+   "validation_evidence": [
+    {
+     "id": "EV-9603023dae66",
+     "path": "evidence/EV-9603023dae66.json"
+    },
+    {
+     "id": "EV-24111e3cf8b4",
+     "path": "evidence/EV-24111e3cf8b4.json"
+    }
+   ],
+   "duplicate_of": null,
+   "likely_false_positive": null,
+   "triage_note": null,
+   "reviewer": null,
+   "reviewed_at": null,
+   "chained_from": [],
+   "severity_note": "",
+   "review_notes": [],
+   "related": [
+    "F-1f3a865ec1",
+    "F-feb2bf19a8"
+   ],
+   "superseded_by": null,
+   "severity_override": null,
+   "override_reason": null,
+   "observation": "Same /backup.sql \"CREATE TABLE\" signature on portal.lab.test.",
+   "impact": "Same SQL dump exposure on portal.lab.test (origin 10.77.0.13).",
+   "scenario": [
+    "Attacker requests http://portal.lab.test/backup.sql"
+   ],
+   "remediation": [
+    "Remove backup files from the web root on the origin"
+   ],
+   "references": [
+    {
+     "title": "CWE-530: Exposure of Backup File to an Unauthorized Control Sphere",
+     "url": "https://cwe.mitre.org/data/definitions/530.html"
+    }
+   ],
+   "screenshots": [
+    {
+     "evidence_id": "EV-b514d7c6fb75",
+     "caption": "Re-check on portal.lab.test: /backup.sql served with SQL signature"
+    }
+   ],
+   "cvss_score_stored": null,
+   "severity_as_given": "high",
+   "confidence": "",
+   "description": "Same /backup.sql \"CREATE TABLE\" signature on portal.lab.test.",
+   "reproduction": "",
+   "evidence": [
+    {
+     "id": "EV-fbe884a9472b",
+     "path": "evidence/EV-fbe884a9472b.json"
+    }
+   ],
+   "integrity_warnings": [],
+   "retest": "repeatable",
+   "retest_note": null,
+   "remediation_status": null,
+   "instances": [
+    {
+     "instance_id": "I-9d703156f4",
+     "method": "GET",
+     "url": "http://portal.lab.test/backup.sql",
+     "param": "",
+     "status": "validated",
+     "evidence_ids": [
+      "EV-fbe884a9472b"
+     ],
+     "endpoint": "http://portal.lab.test/backup.sql",
+     "validated": true
+    }
+   ],
+   "alerts_by_url": {},
+   "reviewer_checks": [
+    {
+     "gate": "G1",
+     "name": "Hygiene-only issue rated above Low",
+     "result": "PASS",
+     "reason": "not a hygiene-only issue, or rated Low or below"
+    },
+    {
+     "gate": "G2",
+     "name": "Speculative claim without proving evidence",
+     "result": "PASS",
+     "reason": "no speculative wording, or the claim is proved by a replay"
+    },
+    {
+     "gate": "G3",
+     "name": "Dismissal notes without a browser attempt or WAF evidence",
+     "result": "PASS",
+     "reason": "no unsupported dismissals in this class"
+    },
+    {
+     "gate": "G4",
+     "name": "Class playbook skill not read in this run",
+     "result": "PASS",
+     "reason": "no playbook skill for this class"
+    },
+    {
+     "gate": "G5",
+     "name": "Severity above the CVSS band without a severity note",
+     "result": "PASS",
+     "reason": "no CVSS vector to compare"
+    },
+    {
+     "gate": "G6",
+     "name": "Single instance while the class has untested surfaces",
+     "result": "PASS",
+     "reason": "several instances, or no untested surface of this class"
+    },
+    {
+     "gate": "G7",
+     "name": "Validated without a control request",
+     "result": "PASS",
+     "reason": "control request used"
+    },
+    {
+     "gate": "G8",
+     "name": "Duplicate path of another finding",
+     "result": "PASS",
+     "reason": "no other finding on this path"
+    },
+    {
+     "gate": "G9",
+     "name": "Report fields or figures missing",
+     "result": "PASS",
+     "reason": "report fields present"
+    }
+   ],
+   "cvss_score": null,
+   "cvss_version": null,
+   "cvss_severity": null,
+   "created_at": "2026-12-05T04:20:05.155Z",
+   "chain_from": [],
+   "chain_to": [],
+   "layer": "infrastructure",
+   "assets": [
+    "svc:10.77.0.13:80"
+   ]
+  },
+  {
+   "finding_id": "F-13fddc74bd",
+   "source": "model",
+   "source_kind": "model",
+   "review_status": "validated",
+   "adapter": "model",
+   "live_or_fixture": "live",
+   "title": "Outdated WordPress Newspaper theme 6.7 (CVE-2016-10972, privilege escalation) by version",
+   "severity": "critical",
+   "cwe": "1104",
+   "owasp": "A06:2021",
+   "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
+   "tool_ref": "",
+   "row_id": null,
+   "url": "http://www.lab.test/wp-content/themes/Newspaper/style.css",
+   "param": "",
+   "evidence_ids": [
+    "EV-d87cf7fe354f",
+    "EV-d3820c1d95b1"
+   ],
+   "validation_evidence": [
+    {
+     "id": "EV-ed60c3060211",
+     "path": "evidence/EV-ed60c3060211.json"
+    },
+    {
+     "id": "EV-a0239f3d8d93",
+     "path": "evidence/EV-a0239f3d8d93.json"
+    }
+   ],
+   "duplicate_of": null,
+   "likely_false_positive": null,
+   "triage_note": null,
+   "reviewer": null,
+   "reviewed_at": null,
+   "chained_from": [],
+   "severity_note": "",
+   "review_notes": [],
+   "related": [],
+   "superseded_by": null,
+   "severity_override": null,
+   "override_reason": null,
+   "observation": "style.css of the Newspaper theme on www.lab.test (HTTP and HTTPS) reports version 6.7, inside the affected range 6.4-6.7.1 of CVE-2016-10972. Match is by version only; no exploit was run.",
+   "impact": "Newspaper theme 6.7 is inside the range of CVE-2016-10972, an unauthenticated privilege escalation that can lead to administrator takeover of WordPress. Match is by version only; no exploit was run.",
+   "scenario": [
+    "Attacker identifies Newspaper 6.7 from style.css",
+    "Attacker uses the published CVE-2016-10972 technique to escalate privileges"
+   ],
+   "remediation": [
+    "Update the Newspaper theme to 6.7.2 or later",
+    "Remove unused themes"
+   ],
+   "references": [
+    {
+     "title": "NVD CVE-2016-10972",
+     "url": "https://nvd.nist.gov/vuln/detail/CVE-2016-10972"
+    },
+    {
+     "title": "CWE-1104: Use of Unmaintained Third Party Components",
+     "url": "https://cwe.mitre.org/data/definitions/1104.html"
+    }
+   ],
+   "screenshots": [
+    {
+     "evidence_id": "EV-7f625fd9c0af",
+     "caption": "scan_templates re-check: Newspaper theme 6.7 (CVE-2016-10972)"
+    }
+   ],
+   "cvss_score_stored": null,
+   "severity_as_given": "critical",
+   "confidence": "",
+   "description": "style.css of the Newspaper theme on www.lab.test (HTTP and HTTPS) reports version 6.7, inside the affected range 6.4-6.7.1 of CVE-2016-10972. Match is by version only; no exploit was run.",
+   "reproduction": "",
+   "evidence": [
+    {
+     "id": "EV-d87cf7fe354f",
+     "path": "evidence/EV-d87cf7fe354f.json"
+    },
+    {
+     "id": "EV-d3820c1d95b1",
+     "path": "evidence/EV-d3820c1d95b1.json"
+    }
+   ],
+   "integrity_warnings": [],
+   "retest": "repeatable",
+   "retest_note": null,
+   "remediation_status": null,
+   "instances": [
+    {
+     "instance_id": "I-c79324411c",
+     "method": "GET",
+     "url": "http://www.lab.test/wp-content/themes/Newspaper/style.css",
+     "param": "",
+     "status": "validated",
+     "evidence_ids": [
+      "EV-d87cf7fe354f",
+      "EV-d3820c1d95b1"
+     ],
+     "endpoint": "http://www.lab.test/wp-content/themes/Newspaper/style.css",
+     "validated": true
+    },
+    {
+     "instance_id": "I-e537d5ab17",
+     "method": "RECON",
+     "url": "svc:10.77.0.10:80",
+     "param": "",
+     "status": "proposed",
+     "evidence_ids": [
+      "EV-d87cf7fe354f"
+     ],
+     "endpoint": "svc:10.77.0.10:80",
+     "validated": false
+    }
+   ],
+   "alerts_by_url": {},
+   "reviewer_checks": [
+    {
+     "gate": "G1",
+     "name": "Hygiene-only issue rated above Low",
+     "result": "PASS",
+     "reason": "not a hygiene-only issue, or rated Low or below"
+    },
+    {
+     "gate": "G2",
+     "name": "Speculative claim without proving evidence",
+     "result": "PASS",
+     "reason": "no speculative wording, or the claim is proved by a replay"
+    },
+    {
+     "gate": "G3",
+     "name": "Dismissal notes without a browser attempt or WAF evidence",
+     "result": "PASS",
+     "reason": "no unsupported dismissals in this class"
+    },
+    {
+     "gate": "G4",
+     "name": "Class playbook skill not read in this run",
+     "result": "PASS",
+     "reason": "playbook read in this run"
+    },
+    {
+     "gate": "G5",
+     "name": "Severity above the CVSS band without a severity note",
+     "result": "PASS",
+     "reason": "severity matches the CVSS band"
+    },
+    {
+     "gate": "G6",
+     "name": "Single instance while the class has untested surfaces",
+     "result": "PASS",
+     "reason": "several instances, or no untested surface of this class"
+    },
+    {
+     "gate": "G7",
+     "name": "Validated without a control request",
+     "result": "PASS",
+     "reason": "control request used"
+    },
+    {
+     "gate": "G8",
+     "name": "Duplicate path of another finding",
+     "result": "PASS",
+     "reason": "no other finding on this path"
+    },
+    {
+     "gate": "G9",
+     "name": "Report fields or figures missing",
+     "result": "PASS",
+     "reason": "report fields present"
+    }
+   ],
+   "cvss_score": 9.8,
+   "cvss_version": "3.1",
+   "cvss_severity": "critical",
+   "created_at": "2026-12-05T04:22:25.478Z",
+   "chain_from": [],
+   "chain_to": [],
+   "layer": "infrastructure",
+   "assets": [
+    "svc:10.77.0.10:80"
+   ]
+  },
+  {
+   "finding_id": "F-f76344ec27",
+   "source": "model",
+   "source_kind": "model",
+   "review_status": "validated",
+   "adapter": "model",
+   "live_or_fixture": "live",
+   "title": "Outdated Meta Box plugin 4.16.1 (CVE-2019-14793, CVE-2025-14675) by version",
+   "severity": "high",
+   "cwe": "1104",
+   "owasp": "A06:2021",
+   "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:N/I:H/A:H",
+   "tool_ref": "",
+   "row_id": null,
+   "url": "http://www.lab.test/wp-content/plugins/meta-box/readme.txt",
+   "param": "",
+   "evidence_ids": [
+    "EV-d87cf7fe354f",
+    "EV-d3820c1d95b1"
+   ],
+   "validation_evidence": [
+    {
+     "id": "EV-c09d100b1d9c",
+     "path": "evidence/EV-c09d100b1d9c.json"
+    },
+    {
+     "id": "EV-aa0f519e8797",
+     "path": "evidence/EV-aa0f519e8797.json"
+    }
+   ],
+   "duplicate_of": null,
+   "likely_false_positive": null,
+   "triage_note": null,
+   "reviewer": null,
+   "reviewed_at": null,
+   "chained_from": [],
+   "severity_note": "",
+   "review_notes": [],
+   "related": [
+    "F-13fddc74bd"
+   ],
+   "superseded_by": null,
+   "severity_override": null,
+   "override_reason": null,
+   "observation": "readme.txt of the Meta Box plugin on www.lab.test reports version 4.16.1, inside the ranges of CVE-2019-14793 (<=4.16.2) and CVE-2025-14675 (<=5.11.1), both arbitrary file deletion. Match is by version only.",
+   "impact": "Meta Box 4.16.1 is inside the ranges of CVE-2019-14793 and CVE-2025-14675 (arbitrary file deletion), which can break the site or enable takeover when wp-config.php is deleted. Match is by version only.",
+   "scenario": [
+    "Attacker with the required access level calls the vulnerable Meta Box endpoint",
+    "Attacker deletes arbitrary files"
+   ],
+   "remediation": [
+    "Update Meta Box to the latest release (after 5.11.1)"
+   ],
+   "references": [
+    {
+     "title": "NVD CVE-2019-14793",
+     "url": "https://nvd.nist.gov/vuln/detail/CVE-2019-14793"
+    },
+    {
+     "title": "NVD CVE-2025-14675",
+     "url": "https://nvd.nist.gov/vuln/detail/CVE-2025-14675"
+    }
+   ],
+   "screenshots": [
+    {
+     "evidence_id": "EV-53368066dd4f",
+     "caption": "scan_templates re-check: Meta Box 4.16.1"
+    }
+   ],
+   "cvss_score_stored": null,
+   "severity_as_given": "high",
+   "confidence": "",
+   "description": "readme.txt of the Meta Box plugin on www.lab.test reports version 4.16.1, inside the ranges of CVE-2019-14793 (<=4.16.2) and CVE-2025-14675 (<=5.11.1), both arbitrary file deletion. Match is by version only.",
+   "reproduction": "",
+   "evidence": [
+    {
+     "id": "EV-d87cf7fe354f",
+     "path": "evidence/EV-d87cf7fe354f.json"
+    },
+    {
+     "id": "EV-d3820c1d95b1",
+     "path": "evidence/EV-d3820c1d95b1.json"
+    }
+   ],
+   "integrity_warnings": [],
+   "retest": "repeatable",
+   "retest_note": null,
+   "remediation_status": null,
+   "instances": [
+    {
+     "instance_id": "I-348304ed77",
+     "method": "GET",
+     "url": "http://www.lab.test/wp-content/plugins/meta-box/readme.txt",
+     "param": "",
+     "status": "validated",
+     "evidence_ids": [
+      "EV-d87cf7fe354f",
+      "EV-d3820c1d95b1"
+     ],
+     "endpoint": "http://www.lab.test/wp-content/plugins/meta-box/readme.txt",
+     "validated": true
+    },
+    {
+     "instance_id": "I-87ccb717e7",
+     "method": "RECON",
+     "url": "svc:10.77.0.10:443",
+     "param": "",
+     "status": "proposed",
+     "evidence_ids": [
+      "EV-d3820c1d95b1"
+     ],
+     "endpoint": "svc:10.77.0.10:443",
+     "validated": false
+    }
+   ],
+   "alerts_by_url": {},
+   "reviewer_checks": [
+    {
+     "gate": "G1",
+     "name": "Hygiene-only issue rated above Low",
+     "result": "PASS",
+     "reason": "not a hygiene-only issue, or rated Low or below"
+    },
+    {
+     "gate": "G2",
+     "name": "Speculative claim without proving evidence",
+     "result": "PASS",
+     "reason": "no speculative wording, or the claim is proved by a replay"
+    },
+    {
+     "gate": "G3",
+     "name": "Dismissal notes without a browser attempt or WAF evidence",
+     "result": "PASS",
+     "reason": "no unsupported dismissals in this class"
+    },
+    {
+     "gate": "G4",
+     "name": "Class playbook skill not read in this run",
+     "result": "PASS",
+     "reason": "playbook read in this run"
+    },
+    {
+     "gate": "G5",
+     "name": "Severity above the CVSS band without a severity note",
+     "result": "PASS",
+     "reason": "severity matches the CVSS band"
+    },
+    {
+     "gate": "G6",
+     "name": "Single instance while the class has untested surfaces",
+     "result": "PASS",
+     "reason": "several instances, or no untested surface of this class"
+    },
+    {
+     "gate": "G7",
+     "name": "Validated without a control request",
+     "result": "PASS",
+     "reason": "control request used"
+    },
+    {
+     "gate": "G8",
+     "name": "Duplicate path of another finding",
+     "result": "PASS",
+     "reason": "no other finding on this path"
+    },
+    {
+     "gate": "G9",
+     "name": "Report fields or figures missing",
+     "result": "PASS",
+     "reason": "report fields present"
+    }
+   ],
+   "cvss_score": 8.1,
+   "cvss_version": "3.1",
+   "cvss_severity": "high",
+   "created_at": "2026-12-05T04:22:29.213Z",
+   "chain_from": [],
+   "chain_to": [],
+   "layer": "infrastructure",
+   "assets": [
+    "svc:10.77.0.10:80"
+   ]
+  },
+  {
+   "finding_id": "F-17a740284c",
+   "source": "model",
+   "source_kind": "model",
+   "review_status": "validated",
+   "adapter": "model",
+   "live_or_fixture": "live",
+   "title": "Outdated Joomla 3.6.0 (CVE-2016-8870, authentication bypass) by version",
+   "severity": "high",
+   "cwe": "1104",
+   "owasp": "A06:2021",
+   "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:H/A:N",
+   "tool_ref": "",
+   "row_id": null,
+   "url": "http://www.lab.test/administrator/manifests/files/joomla.xml",
+   "param": "",
+   "evidence_ids": [
+    "EV-d87cf7fe354f",
+    "EV-d3820c1d95b1"
+   ],
+   "validation_evidence": [
+    {
+     "id": "EV-46da4bfd09a6",
+     "path": "evidence/EV-46da4bfd09a6.json"
+    },
+    {
+     "id": "EV-6230b88e3133",
+     "path": "evidence/EV-6230b88e3133.json"
+    }
+   ],
+   "duplicate_of": null,
+   "likely_false_positive": null,
+   "triage_note": null,
+   "reviewer": null,
+   "reviewed_at": null,
+   "chained_from": [],
+   "severity_note": "",
+   "review_notes": [],
+   "related": [
+    "F-13fddc74bd",
+    "F-f76344ec27"
+   ],
+   "superseded_by": null,
+   "severity_override": null,
+   "override_reason": null,
+   "observation": "administrator/manifests/files/joomla.xml on www.lab.test reports Joomla 3.6.0, inside the range of CVE-2016-8870 (account registration authentication bypass). Match is by version only.",
+   "impact": "Joomla 3.6.0 is inside the range of CVE-2016-8870, which allows account registration even when registration is disabled and can be chained to elevated access. Match is by version only.",
+   "scenario": [
+    "Attacker identifies Joomla 3.6.0 from joomla.xml",
+    "Attacker registers an account through the vulnerable path"
+   ],
+   "remediation": [
+    "Upgrade Joomla to 3.6.4 or a supported 4.x/5.x release"
+   ],
+   "references": [
+    {
+     "title": "NVD CVE-2016-8870",
+     "url": "https://nvd.nist.gov/vuln/detail/CVE-2016-8870"
+    }
+   ],
+   "screenshots": [
+    {
+     "evidence_id": "EV-d30f2c15218f",
+     "caption": "scan_templates re-check: Joomla 3.6.0 (CVE-2016-8870)"
+    }
+   ],
+   "cvss_score_stored": null,
+   "severity_as_given": "high",
+   "confidence": "",
+   "description": "administrator/manifests/files/joomla.xml on www.lab.test reports Joomla 3.6.0, inside the range of CVE-2016-8870 (account registration authentication bypass). Match is by version only.",
+   "reproduction": "",
+   "evidence": [
+    {
+     "id": "EV-d87cf7fe354f",
+     "path": "evidence/EV-d87cf7fe354f.json"
+    },
+    {
+     "id": "EV-d3820c1d95b1",
+     "path": "evidence/EV-d3820c1d95b1.json"
+    }
+   ],
+   "integrity_warnings": [],
+   "retest": "repeatable",
+   "retest_note": null,
+   "remediation_status": null,
+   "instances": [
+    {
+     "instance_id": "I-25b37cf0c4",
+     "method": "GET",
+     "url": "http://www.lab.test/administrator/manifests/files/joomla.xml",
+     "param": "",
+     "status": "validated",
+     "evidence_ids": [
+      "EV-d87cf7fe354f",
+      "EV-d3820c1d95b1"
+     ],
+     "endpoint": "http://www.lab.test/administrator/manifests/files/joomla.xml",
+     "validated": true
+    }
+   ],
+   "alerts_by_url": {},
+   "reviewer_checks": [
+    {
+     "gate": "G1",
+     "name": "Hygiene-only issue rated above Low",
+     "result": "PASS",
+     "reason": "not a hygiene-only issue, or rated Low or below"
+    },
+    {
+     "gate": "G2",
+     "name": "Speculative claim without proving evidence",
+     "result": "PASS",
+     "reason": "no speculative wording, or the claim is proved by a replay"
+    },
+    {
+     "gate": "G3",
+     "name": "Dismissal notes without a browser attempt or WAF evidence",
+     "result": "PASS",
+     "reason": "no unsupported dismissals in this class"
+    },
+    {
+     "gate": "G4",
+     "name": "Class playbook skill not read in this run",
+     "result": "PASS",
+     "reason": "playbook read in this run"
+    },
+    {
+     "gate": "G5",
+     "name": "Severity above the CVSS band without a severity note",
+     "result": "PASS",
+     "reason": "severity matches the CVSS band"
+    },
+    {
+     "gate": "G6",
+     "name": "Single instance while the class has untested surfaces",
+     "result": "PASS",
+     "reason": "several instances, or no untested surface of this class"
+    },
+    {
+     "gate": "G7",
+     "name": "Validated without a control request",
+     "result": "PASS",
+     "reason": "control request used"
+    },
+    {
+     "gate": "G8",
+     "name": "Duplicate path of another finding",
+     "result": "PASS",
+     "reason": "no other finding on this path"
+    },
+    {
+     "gate": "G9",
+     "name": "Report fields or figures missing",
+     "result": "PASS",
+     "reason": "report fields present"
+    }
+   ],
+   "cvss_score": 8.2,
+   "cvss_version": "3.1",
+   "cvss_severity": "high",
+   "created_at": "2026-12-05T04:22:32.731Z",
+   "chain_from": [],
+   "chain_to": [],
+   "layer": "infrastructure",
+   "assets": [
+    "svc:10.77.0.10:80"
+   ]
+  },
+  {
+   "finding_id": "F-36f3f8cd01",
+   "source": "model",
+   "source_kind": "model",
+   "review_status": "validated",
+   "adapter": "model",
+   "live_or_fixture": "live",
+   "title": "nginx 1.18.0 within range of CVE-2021-23017 (resolver off-by-one), version lead",
+   "severity": "medium",
+   "cwe": "1104",
+   "owasp": "A06:2021",
+   "cvss_vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:L/A:L",
+   "tool_ref": "",
+   "row_id": null,
+   "url": "http://www.lab.test/",
+   "param": "",
+   "evidence_ids": [
+    "EV-ea248a627609",
+    "EV-19fdc164c2ef"
+   ],
+   "validation_evidence": [
+    {
+     "id": "EV-fcca6fd67cdc",
+     "path": "evidence/EV-fcca6fd67cdc.json"
+    },
+    {
+     "id": "EV-083e7edbee80",
+     "path": "evidence/EV-083e7edbee80.json"
+    }
+   ],
+   "duplicate_of": null,
+   "likely_false_positive": null,
+   "triage_note": null,
+   "reviewer": null,
+   "reviewed_at": null,
+   "chained_from": [],
+   "severity_note": "",
+   "review_notes": [],
+   "related": [
+    "F-13fddc74bd",
+    "F-f76344ec27",
+    "F-17a740284c"
+   ],
+   "superseded_by": null,
+   "severity_override": null,
+   "override_reason": null,
+   "observation": "10.77.0.10:80/443 (www, mail, lab.test) identify and announce nginx/1.18.0, inside the range of CVE-2021-23017. Exploitability depends on a resolver directive, which was not confirmed; distribution backports were not ruled out.",
+   "impact": "nginx 1.18.0 is inside the range of CVE-2021-23017. If the edge uses a resolver directive, a spoofed DNS answer can crash workers or possibly execute code. Configuration and distribution backports were not confirmed.",
+   "scenario": [
+    "The edge resolves upstream names with the resolver directive",
+    "Attacker spoofs a crafted DNS response to trigger the off-by-one"
+   ],
+   "remediation": [
+    "Upgrade nginx to 1.20.1/1.21.0 or later (or a patched distribution build)",
+    "Hide the exact version with server_tokens off"
+   ],
+   "references": [
+    {
+     "title": "NVD CVE-2021-23017",
+     "url": "https://nvd.nist.gov/vuln/detail/CVE-2021-23017"
+    }
+   ],
+   "screenshots": [
+    {
+     "evidence_id": "EV-79207111d540",
+     "caption": "match_known_vulns: nginx 1.18.0 in range of CVE-2021-23017"
+    }
+   ],
+   "cvss_score_stored": null,
+   "severity_as_given": "medium",
+   "confidence": "",
+   "description": "10.77.0.10:80/443 (www, mail, lab.test) identify and announce nginx/1.18.0, inside the range of CVE-2021-23017. Exploitability depends on a resolver directive, which was not confirmed; distribution backports were not ruled out.",
+   "reproduction": "",
+   "evidence": [
+    {
+     "id": "EV-ea248a627609",
+     "path": "evidence/EV-ea248a627609.json"
+    },
+    {
+     "id": "EV-19fdc164c2ef",
+     "path": "evidence/EV-19fdc164c2ef.json"
+    }
+   ],
+   "integrity_warnings": [],
+   "retest": "repeatable",
+   "retest_note": null,
+   "remediation_status": null,
+   "instances": [
+    {
+     "instance_id": "I-b8706b2285",
+     "method": "GET",
+     "url": "http://www.lab.test/",
+     "param": "",
+     "status": "validated",
+     "evidence_ids": [
+      "EV-ea248a627609",
+      "EV-19fdc164c2ef"
+     ],
+     "endpoint": "http://www.lab.test/",
+     "validated": true
+    }
+   ],
+   "alerts_by_url": {},
+   "reviewer_checks": [
+    {
+     "gate": "G1",
+     "name": "Hygiene-only issue rated above Low",
+     "result": "PASS",
+     "reason": "not a hygiene-only issue, or rated Low or below"
+    },
+    {
+     "gate": "G2",
+     "name": "Speculative claim without proving evidence",
+     "result": "PASS",
+     "reason": "no speculative wording, or the claim is proved by a replay"
+    },
+    {
+     "gate": "G3",
+     "name": "Dismissal notes without a browser attempt or WAF evidence",
+     "result": "PASS",
+     "reason": "no unsupported dismissals in this class"
+    },
+    {
+     "gate": "G4",
+     "name": "Class playbook skill not read in this run",
+     "result": "PASS",
+     "reason": "playbook read in this run"
+    },
+    {
+     "gate": "G5",
+     "name": "Severity above the CVSS band without a severity note",
+     "result": "PASS",
+     "reason": "severity matches the CVSS band"
+    },
+    {
+     "gate": "G6",
+     "name": "Single instance while the class has untested surfaces",
+     "result": "PASS",
+     "reason": "several instances, or no untested surface of this class"
+    },
+    {
+     "gate": "G7",
+     "name": "Validated without a control request",
+     "result": "PASS",
+     "reason": "control request used"
+    },
+    {
+     "gate": "G8",
+     "name": "Duplicate path of another finding",
+     "result": "PASS",
+     "reason": "no other finding on this path"
+    },
+    {
+     "gate": "G9",
+     "name": "Report fields or figures missing",
+     "result": "PASS",
+     "reason": "report fields present"
+    }
+   ],
+   "cvss_score": 5.6,
+   "cvss_version": "3.1",
+   "cvss_severity": "medium",
+   "created_at": "2026-12-05T04:22:36.764Z",
+   "chain_from": [],
+   "chain_to": [],
+   "layer": "infrastructure",
+   "assets": [
+    "svc:10.77.0.20:8080",
+    "svc:10.77.0.21:6379",
+    "svc:10.77.0.22:21",
+    "svc:10.77.0.10:80",
+    "svc:10.77.0.10:443",
+    "svc:10.77.0.12:3000",
+    "svc:10.77.0.2:53",
+    "svc:10.77.0.13:80",
+    "svc:10.77.0.11:8000"
+   ]
+  },
+  {
+   "finding_id": "F-60cb39da1a",
+   "source": "model",
+   "source_kind": "model",
+   "review_status": "validated",
+   "adapter": "model",
+   "live_or_fixture": "live",
+   "title": "Missing web hardening: no HTTPS redirect, no HSTS, no security headers, version banners",
+   "severity": "low",
+   "cwe": "16",
+   "owasp": "A05:2021",
+   "cvss_vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:R/S:U/C:L/I:N/A:N",
+   "tool_ref": "",
+   "row_id": null,
+   "url": "http://www.lab.test/",
+   "param": "",
+   "evidence_ids": [
+    "EV-34c195e90c72",
+    "EV-8662a0bb67f2",
+    "EV-301e1d04b7cf"
+   ],
+   "validation_evidence": [
+    {
+     "id": "EV-07be036f5e7f",
+     "path": "evidence/EV-07be036f5e7f.json"
+    },
+    {
+     "id": "EV-68615318f0b9",
+     "path": "evidence/EV-68615318f0b9.json"
+    }
+   ],
+   "duplicate_of": null,
+   "likely_false_positive": null,
+   "triage_note": null,
+   "reviewer": null,
+   "reviewed_at": null,
+   "chained_from": [],
+   "severity_note": "",
+   "review_notes": [],
+   "related": [],
+   "superseded_by": null,
+   "severity_override": null,
+   "override_reason": null,
+   "observation": "probe_web: www.lab.test:80, portal.lab.test:80 and admin.lab.test:8080 serve plain HTTP with no redirect to HTTPS; www.lab.test:443 sends no Strict-Transport-Security; www and portal send no CSP, X-Content-Type-Options or X-Frame-Options; banners disclose nginx/1.18.0, Apache/2.4.71, PHP/8.3.37 and LabDevice/2.4.1.",
+   "impact": "Without HTTPS redirects and HSTS, users can be kept on plain HTTP and intercepted; missing CSP, X-Content-Type-Options and X-Frame-Options weaken browser defences against XSS, MIME sniffing and clickjacking; exact version banners help attackers pick exploits.",
+   "scenario": [
+    "A user browses to http://www.lab.test",
+    "A network attacker intercepts the plaintext session, since there is no redirect and no HSTS"
+   ],
+   "remediation": [
+    "Redirect HTTP to HTTPS and add Strict-Transport-Security on all HTTPS answers",
+    "Add Content-Security-Policy, X-Content-Type-Options: nosniff and frame-ancestors/X-Frame-Options",
+    "Hide versions (server_tokens off, ServerTokens Prod, expose_php Off)"
+   ],
+   "references": [
+    {
+     "title": "OWASP Secure Headers Project",
+     "url": "https://owasp.org/www-project-secure-headers/"
+    },
+    {
+     "title": "CWE-16: Configuration",
+     "url": "https://cwe.mitre.org/data/definitions/16.html"
+    }
+   ],
+   "screenshots": [
+    {
+     "evidence_id": "EV-8551f382db60",
+     "caption": "probe_web: no HTTPS redirect, no HSTS, missing security headers"
+    }
+   ],
+   "cvss_score_stored": null,
+   "severity_as_given": "low",
+   "confidence": "",
+   "description": "probe_web: www.lab.test:80, portal.lab.test:80 and admin.lab.test:8080 serve plain HTTP with no redirect to HTTPS; www.lab.test:443 sends no Strict-Transport-Security; www and portal send no CSP, X-Content-Type-Options or X-Frame-Options; banners disclose nginx/1.18.0, Apache/2.4.71, PHP/8.3.37 and LabDevice/2.4.1.",
+   "reproduction": "",
+   "evidence": [
+    {
+     "id": "EV-34c195e90c72",
+     "path": "evidence/EV-34c195e90c72.json"
+    },
+    {
+     "id": "EV-8662a0bb67f2",
+     "path": "evidence/EV-8662a0bb67f2.json"
+    },
+    {
+     "id": "EV-301e1d04b7cf",
+     "path": "evidence/EV-301e1d04b7cf.json"
+    }
+   ],
+   "integrity_warnings": [],
+   "retest": "repeatable",
+   "retest_note": null,
+   "remediation_status": null,
+   "instances": [
+    {
+     "instance_id": "I-bfe06d1070",
+     "method": "GET",
+     "url": "http://www.lab.test/",
+     "param": "",
+     "status": "validated",
+     "evidence_ids": [
+      "EV-34c195e90c72",
+      "EV-8662a0bb67f2",
+      "EV-301e1d04b7cf"
+     ],
+     "endpoint": "http://www.lab.test/",
+     "validated": true
+    },
+    {
+     "instance_id": "I-fa9849289f",
+     "method": "RECON",
+     "url": "svc:10.77.0.10:80",
+     "param": "",
+     "status": "proposed",
+     "evidence_ids": [
+      "EV-34c195e90c72"
+     ],
+     "endpoint": "svc:10.77.0.10:80",
+     "validated": false
+    },
+    {
+     "instance_id": "I-a25f03d583",
+     "method": "RECON",
+     "url": "svc:10.77.0.10:443",
+     "param": "",
+     "status": "proposed",
+     "evidence_ids": [
+      "EV-34c195e90c72"
+     ],
+     "endpoint": "svc:10.77.0.10:443",
+     "validated": false
+    },
+    {
+     "instance_id": "I-065045c4ca",
+     "method": "RECON",
+     "url": "svc:10.77.0.13:80",
+     "param": "",
+     "status": "proposed",
+     "evidence_ids": [
+      "EV-8662a0bb67f2"
+     ],
+     "endpoint": "svc:10.77.0.13:80",
+     "validated": false
+    },
+    {
+     "instance_id": "I-0ab9eeda44",
+     "method": "RECON",
+     "url": "svc:10.77.0.20:8080",
+     "param": "",
+     "status": "proposed",
+     "evidence_ids": [
+      "EV-301e1d04b7cf"
+     ],
+     "endpoint": "svc:10.77.0.20:8080",
+     "validated": false
+    },
+    {
+     "instance_id": "I-e0660ccd7a",
+     "method": "RECON",
+     "url": "svc:10.77.0.11:8000",
+     "param": "",
+     "status": "proposed",
+     "evidence_ids": [
+      "EV-f620a90027dc"
+     ],
+     "endpoint": "svc:10.77.0.11:8000",
+     "validated": false
+    },
+    {
+     "instance_id": "I-7f53423c43",
+     "method": "RECON",
+     "url": "svc:10.77.0.12:3000",
+     "param": "",
+     "status": "proposed",
+     "evidence_ids": [
+      "EV-48faff42a0a0"
+     ],
+     "endpoint": "svc:10.77.0.12:3000",
+     "validated": false
+    }
+   ],
+   "alerts_by_url": {},
+   "reviewer_checks": [
+    {
+     "gate": "G1",
+     "name": "Hygiene-only issue rated above Low",
+     "result": "PASS",
+     "reason": "not a hygiene-only issue, or rated Low or below"
+    },
+    {
+     "gate": "G2",
+     "name": "Speculative claim without proving evidence",
+     "result": "PASS",
+     "reason": "no speculative wording, or the claim is proved by a replay"
+    },
+    {
+     "gate": "G3",
+     "name": "Dismissal notes without a browser attempt or WAF evidence",
+     "result": "PASS",
+     "reason": "no unsupported dismissals in this class"
+    },
+    {
+     "gate": "G4",
+     "name": "Class playbook skill not read in this run",
+     "result": "PASS",
+     "reason": "playbook read in this run"
+    },
+    {
+     "gate": "G5",
+     "name": "Severity above the CVSS band without a severity note",
+     "result": "PASS",
+     "reason": "severity matches the CVSS band"
+    },
+    {
+     "gate": "G6",
+     "name": "Single instance while the class has untested surfaces",
+     "result": "PASS",
+     "reason": "several instances, or no untested surface of this class"
+    },
+    {
+     "gate": "G7",
+     "name": "Validated without a control request",
+     "result": "PASS",
+     "reason": "control request used"
+    },
+    {
+     "gate": "G8",
+     "name": "Duplicate path of another finding",
+     "result": "PASS",
+     "reason": "no other finding on this path"
+    },
+    {
+     "gate": "G9",
+     "name": "Report fields or figures missing",
+     "result": "PASS",
+     "reason": "report fields present"
+    }
+   ],
+   "cvss_score": 3.1,
+   "cvss_version": "3.1",
+   "cvss_severity": "low",
+   "created_at": "2026-12-05T04:22:40.852Z",
+   "chain_from": [],
+   "chain_to": [],
+   "layer": "infrastructure",
+   "assets": [
+    "svc:10.77.0.10:80",
+    "svc:10.77.0.10:443",
+    "host:10.77.0.10"
+   ]
+  },
+  {
+   "finding_id": "F-9332607833",
+   "source": "model",
+   "source_kind": "model",
+   "review_status": "duplicate",
+   "adapter": "model",
+   "live_or_fixture": "live",
+   "title": "Forgotten staging site served as virtual host staging.lab.test on 10.77.0.10",
+   "severity": "medium",
+   "cwe": "200",
+   "owasp": "A05:2021",
+   "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N",
+   "tool_ref": "",
+   "row_id": null,
+   "url": "",
+   "param": "",
+   "evidence_ids": [
+    "EV-2a538d6a67b1",
+    "EV-8cceec12b66f"
+   ],
+   "validation_evidence": [],
+   "duplicate_of": "F-fe7b1baa67",
+   "likely_false_positive": null,
+   "triage_note": null,
+   "reviewer": null,
+   "reviewed_at": null,
+   "chained_from": [],
+   "severity_note": "",
+   "review_notes": [],
+   "related": [],
+   "superseded_by": null,
+   "severity_override": null,
+   "override_reason": null,
+   "observation": "staging.lab.test has no DNS record but is listed on the www.lab.test certificate; asking 10.77.0.10 for Host staging.lab.test returns a different site titled \"Lab portal (staging build)\" (189 bytes) on ports 80 and 443. Its content was not tested yet (origin awaits scope amendment).",
+   "impact": "",
+   "scenario": [],
+   "remediation": [],
+   "references": [],
+   "screenshots": [],
+   "cvss_score_stored": null,
+   "severity_as_given": "medium",
+   "confidence": "",
+   "description": "staging.lab.test has no DNS record but is listed on the www.lab.test certificate; asking 10.77.0.10 for Host staging.lab.test returns a different site titled \"Lab portal (staging build)\" (189 bytes) on ports 80 and 443. Its content was not tested yet (origin awaits scope amendment).",
+   "reproduction": "",
+   "evidence": [
+    {
+     "id": "EV-2a538d6a67b1",
+     "path": "evidence/EV-2a538d6a67b1.json"
+    },
+    {
+     "id": "EV-8cceec12b66f",
+     "path": "evidence/EV-8cceec12b66f.json"
+    }
+   ],
+   "integrity_warnings": [],
+   "retest": null,
+   "retest_note": null,
+   "remediation_status": null,
+   "instances": [],
+   "alerts_by_url": {},
+   "reviewer_checks": [],
+   "cvss_score": 5.3,
+   "cvss_version": "3.1",
+   "cvss_severity": "medium",
+   "created_at": "2026-12-05T04:22:44.060Z",
+   "chain_from": [],
+   "chain_to": [],
+   "layer": "infrastructure",
+   "assets": [
+    "svc:10.77.0.10:80",
+    "svc:10.77.0.10:443",
+    "host:10.77.0.10"
+   ]
+  },
+  {
+   "finding_id": "F-b20cf1a38a",
+   "source": "model",
+   "source_kind": "model",
+   "review_status": "validated",
+   "adapter": "model",
+   "live_or_fixture": "live",
+   "title": "Forgotten staging site served as virtual host staging.lab.test on 10.77.0.10",
+   "severity": "low",
+   "cwe": "16",
+   "owasp": "A05:2021",
+   "cvss_vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:N/A:N",
+   "tool_ref": "",
+   "row_id": null,
+   "url": "",
+   "param": "",
+   "evidence_ids": [
+    "EV-2a538d6a67b1",
+    "EV-8cceec12b66f"
+   ],
+   "validation_evidence": [
+    {
+     "id": "EV-6d9a0389095b",
+     "path": "evidence/EV-6d9a0389095b.json"
+    },
+    {
+     "id": "EV-e1725b3a2dcf",
+     "path": "evidence/EV-e1725b3a2dcf.json"
+    }
+   ],
+   "duplicate_of": null,
+   "likely_false_positive": null,
+   "triage_note": null,
+   "reviewer": null,
+   "reviewed_at": null,
+   "chained_from": [],
+   "severity_note": "",
+   "review_notes": [],
+   "related": [
+    "F-60cb39da1a"
+   ],
+   "superseded_by": null,
+   "severity_override": null,
+   "override_reason": null,
+   "observation": "staging.lab.test has no DNS record but is listed on the www.lab.test certificate; asking 10.77.0.10 for Host staging.lab.test returns a different site titled \"Lab portal (staging build)\" (189 bytes) on ports 80 and 443. Its content was not tested yet (origin awaits scope amendment).",
+   "impact": "A staging build is reachable on the production edge for anyone who sends Host: staging.lab.test. Staging builds often carry debug settings or older code. Its content was not tested because the origin awaits a scope amendment.",
+   "scenario": [
+    "Attacker reads staging.lab.test from the www certificate SAN",
+    "Attacker sends requests to 10.77.0.10 with Host: staging.lab.test and reaches the staging build"
+   ],
+   "remediation": [
+    "Remove the staging virtual host from the internet-facing edge, or restrict it by IP or authentication",
+    "Do not list staging names on production certificates"
+   ],
+   "references": [
+    {
+     "title": "CWE-16: Configuration",
+     "url": "https://cwe.mitre.org/data/definitions/16.html"
+    },
+    {
+     "title": "OWASP WSTG: Enumerate Applications on Webserver",
+     "url": "https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/01-Information_Gathering/04-Enumerate_Applications_on_Webserver"
+    }
+   ],
+   "screenshots": [
+    {
+     "evidence_id": "EV-175d5f1cd91a",
+     "caption": "probe_web: Host staging.lab.test on 10.77.0.10 serves a different site (staging build)"
+    }
+   ],
+   "cvss_score_stored": null,
+   "severity_as_given": "low",
+   "confidence": "",
+   "description": "staging.lab.test has no DNS record but is listed on the www.lab.test certificate; asking 10.77.0.10 for Host staging.lab.test returns a different site titled \"Lab portal (staging build)\" (189 bytes) on ports 80 and 443. Its content was not tested yet (origin awaits scope amendment).",
+   "reproduction": "",
+   "evidence": [
+    {
+     "id": "EV-2a538d6a67b1",
+     "path": "evidence/EV-2a538d6a67b1.json"
+    },
+    {
+     "id": "EV-8cceec12b66f",
+     "path": "evidence/EV-8cceec12b66f.json"
+    }
+   ],
+   "integrity_warnings": [],
+   "retest": "repeatable",
+   "retest_note": null,
+   "remediation_status": null,
+   "instances": [
+    {
+     "instance_id": "I-581ffc7b96",
+     "method": "RECON",
+     "url": "host:staging.lab.test",
+     "param": "",
+     "status": "proposed",
+     "evidence_ids": [
+      "EV-8cceec12b66f",
+      "EV-20640bef3045"
+     ],
+     "endpoint": "host:staging.lab.test",
+     "validated": false
+    },
+    {
+     "instance_id": "I-4012b0d1f1",
+     "method": "RECON",
+     "url": "host:10.77.0.10",
+     "param": "",
+     "status": "proposed",
+     "evidence_ids": [
+      "EV-2a538d6a67b1"
+     ],
+     "endpoint": "host:10.77.0.10",
+     "validated": false
+    }
+   ],
+   "alerts_by_url": {},
+   "reviewer_checks": [
+    {
+     "gate": "G1",
+     "name": "Hygiene-only issue rated above Low",
+     "result": "PASS",
+     "reason": "not a hygiene-only issue, or rated Low or below"
+    },
+    {
+     "gate": "G2",
+     "name": "Speculative claim without proving evidence",
+     "result": "PASS",
+     "reason": "no speculative wording, or the claim is proved by a replay"
+    },
+    {
+     "gate": "G3",
+     "name": "Dismissal notes without a browser attempt or WAF evidence",
+     "result": "PASS",
+     "reason": "no unsupported dismissals in this class"
+    },
+    {
+     "gate": "G4",
+     "name": "Class playbook skill not read in this run",
+     "result": "PASS",
+     "reason": "playbook read in this run"
+    },
+    {
+     "gate": "G5",
+     "name": "Severity above the CVSS band without a severity note",
+     "result": "PASS",
+     "reason": "severity matches the CVSS band"
+    },
+    {
+     "gate": "G6",
+     "name": "Single instance while the class has untested surfaces",
+     "result": "PASS",
+     "reason": "several instances, or no untested surface of this class"
+    },
+    {
+     "gate": "G7",
+     "name": "Validated without a control request",
+     "result": "PASS",
+     "reason": "control request used"
+    },
+    {
+     "gate": "G8",
+     "name": "Duplicate path of another finding",
+     "result": "PASS",
+     "reason": "no other finding on this path"
+    },
+    {
+     "gate": "G9",
+     "name": "Report fields or figures missing",
+     "result": "PASS",
+     "reason": "report fields present"
+    }
+   ],
+   "cvss_score": 3.7,
+   "cvss_version": "3.1",
+   "cvss_severity": "low",
+   "created_at": "2026-12-05T04:22:51.533Z",
+   "chain_from": [],
+   "chain_to": [
+    {
+     "finding_id": "F-2e46c85f1d",
+     "title": "Environment file (.env) served by the staging virtual host"
+    }
+   ],
+   "layer": "infrastructure",
+   "assets": [
+    "svc:10.77.0.10:80",
+    "svc:10.77.0.10:443",
+    "host:10.77.0.10"
+   ]
+  },
+  {
+   "finding_id": "F-4a1d177477",
+   "source": "model",
+   "source_kind": "model",
+   "review_status": "duplicate",
+   "adapter": "model",
+   "live_or_fixture": "live",
+   "title": "Origin server reachable directly, bypassing the lab-edge proxy (10.77.0.13 serves www.lab.test)",
+   "severity": "low",
+   "cwe": "668",
+   "owasp": "A05:2021",
+   "cvss_vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:N/A:N",
+   "tool_ref": "",
+   "row_id": null,
+   "url": "",
+   "param": "",
+   "evidence_ids": [
+    "EV-488c576b1d32",
+    "EV-a8968b2ee1fe",
+    "EV-367084915a46",
+    "EV-34c195e90c72"
+   ],
+   "validation_evidence": [],
+   "duplicate_of": "F-bddb76386f",
+   "likely_false_positive": null,
+   "triage_note": null,
+   "reviewer": null,
+   "reviewed_at": null,
+   "chained_from": [],
+   "severity_note": "",
+   "review_notes": [],
+   "related": [],
+   "superseded_by": null,
+   "severity_override": null,
+   "override_reason": null,
+   "observation": "www.lab.test answers through an nginx edge (Server nginx/1.18.0, Via: 1.1 lab-edge, X-Cache: MISS; EV-367084915a46) whose 404 page is generated by \"Apache/2.4.71 (Debian) Server at www.lab.test\" (EV-a8968b2ee1fe). 10.77.0.13 (Apache/2.4.71) answers Host www.lab.test directly with the same page (body sha256 cb38a6ae..., EV-488c576b1d32), so the edge can be bypassed. Which edge protections (cache, filtering, rate limits) exist was not established.",
+   "impact": "",
+   "scenario": [],
+   "remediation": [],
+   "references": [],
+   "screenshots": [],
+   "cvss_score_stored": null,
+   "severity_as_given": "low",
+   "confidence": "",
+   "description": "www.lab.test answers through an nginx edge (Server nginx/1.18.0, Via: 1.1 lab-edge, X-Cache: MISS; EV-367084915a46) whose 404 page is generated by \"Apache/2.4.71 (Debian) Server at www.lab.test\" (EV-a8968b2ee1fe). 10.77.0.13 (Apache/2.4.71) answers Host www.lab.test directly with the same page (body sha256 cb38a6ae..., EV-488c576b1d32), so the edge can be bypassed. Which edge protections (cache, filtering, rate limits) exist was not established.",
+   "reproduction": "",
+   "evidence": [
+    {
+     "id": "EV-488c576b1d32",
+     "path": "evidence/EV-488c576b1d32.json"
+    },
+    {
+     "id": "EV-a8968b2ee1fe",
+     "path": "evidence/EV-a8968b2ee1fe.json"
+    },
+    {
+     "id": "EV-367084915a46",
+     "path": "evidence/EV-367084915a46.json"
+    },
+    {
+     "id": "EV-34c195e90c72",
+     "path": "evidence/EV-34c195e90c72.json"
+    }
+   ],
+   "integrity_warnings": [],
+   "retest": null,
+   "retest_note": null,
+   "remediation_status": null,
+   "instances": [],
+   "alerts_by_url": {},
+   "reviewer_checks": [],
+   "cvss_score": 3.7,
+   "cvss_version": "3.1",
+   "cvss_severity": "low",
+   "created_at": "2026-12-05T04:27:25.595Z",
+   "chain_from": [],
+   "chain_to": [],
+   "layer": "infrastructure",
+   "assets": [
+    "svc:10.77.0.13:80",
+    "host:10.77.0.13",
+    "svc:10.77.0.10:80",
+    "svc:10.77.0.10:443",
+    "host:10.77.0.10"
+   ]
+  },
+  {
+   "finding_id": "F-011f93dfe3",
+   "source": "model",
+   "source_kind": "model",
+   "review_status": "validated",
+   "adapter": "model",
+   "live_or_fixture": "live",
+   "title": "Origin server reachable directly, bypassing the lab-edge proxy (10.77.0.13 serves www.lab.test)",
+   "severity": "low",
+   "cwe": "668",
+   "owasp": "A05:2021",
+   "cvss_vector": "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:N/A:N",
+   "tool_ref": "",
+   "row_id": null,
+   "url": "",
+   "param": "",
+   "evidence_ids": [
+    "EV-488c576b1d32",
+    "EV-a8968b2ee1fe",
+    "EV-367084915a46",
+    "EV-34c195e90c72"
+   ],
+   "validation_evidence": [
+    {
+     "id": "EV-35484fc79eda",
+     "path": "evidence/EV-35484fc79eda.json"
+    },
+    {
+     "id": "EV-2c965be3c82f",
+     "path": "evidence/EV-2c965be3c82f.json"
+    }
+   ],
+   "duplicate_of": null,
+   "likely_false_positive": null,
+   "triage_note": null,
+   "reviewer": null,
+   "reviewed_at": null,
+   "chained_from": [],
+   "severity_note": "",
+   "review_notes": [],
+   "related": [
+    "F-bddb76386f"
+   ],
+   "superseded_by": null,
+   "severity_override": null,
+   "override_reason": null,
+   "observation": "www.lab.test answers through an nginx edge (Server nginx/1.18.0, Via: 1.1 lab-edge, X-Cache: MISS; EV-367084915a46) whose 404 page is generated by \"Apache/2.4.71 (Debian) Server at www.lab.test\" (EV-a8968b2ee1fe). 10.77.0.13 (Apache/2.4.71) answers Host www.lab.test directly with the same page (body sha256 cb38a6ae..., EV-488c576b1d32), so the edge can be bypassed. Which edge protections (cache, filtering, rate limits) exist was not established.",
+   "impact": "Clients can reach the Apache origin directly and skip whatever the lab-edge proxy enforces (caching, filtering, rate limits). Which protections the edge applies was not established.",
+   "scenario": [
+    "Attacker sends requests to 10.77.0.13 with Host: www.lab.test",
+    "The origin answers directly and edge controls are not applied"
+   ],
+   "remediation": [
+    "Firewall the origin so only the edge can reach port 80",
+    "Or require a shared secret header or mTLS between edge and origin"
+   ],
+   "references": [
+    {
+     "title": "CWE-668: Exposure of Resource to Wrong Sphere",
+     "url": "https://cwe.mitre.org/data/definitions/668.html"
+    }
+   ],
+   "screenshots": [
+    {
+     "evidence_id": "EV-1b4d774b34ed",
+     "caption": "www.lab.test 404: nginx edge header, page generated by the Apache origin"
+    },
+    {
+     "evidence_id": "EV-669c8db55d91",
+     "caption": "probe_web re-check: origin 10.77.0.13 answers Host www.lab.test directly"
+    }
+   ],
+   "cvss_score_stored": null,
+   "severity_as_given": "low",
+   "confidence": "",
+   "description": "www.lab.test answers through an nginx edge (Server nginx/1.18.0, Via: 1.1 lab-edge, X-Cache: MISS; EV-367084915a46) whose 404 page is generated by \"Apache/2.4.71 (Debian) Server at www.lab.test\" (EV-a8968b2ee1fe). 10.77.0.13 (Apache/2.4.71) answers Host www.lab.test directly with the same page (body sha256 cb38a6ae..., EV-488c576b1d32), so the edge can be bypassed. Which edge protections (cache, filtering, rate limits) exist was not established.",
+   "reproduction": "",
+   "evidence": [
+    {
+     "id": "EV-488c576b1d32",
+     "path": "evidence/EV-488c576b1d32.json"
+    },
+    {
+     "id": "EV-a8968b2ee1fe",
+     "path": "evidence/EV-a8968b2ee1fe.json"
+    },
+    {
+     "id": "EV-367084915a46",
+     "path": "evidence/EV-367084915a46.json"
+    },
+    {
+     "id": "EV-34c195e90c72",
+     "path": "evidence/EV-34c195e90c72.json"
+    }
+   ],
+   "integrity_warnings": [],
+   "retest": "repeatable",
+   "retest_note": null,
+   "remediation_status": null,
+   "instances": [
+    {
+     "instance_id": "I-8eb53ece2a",
+     "method": "RECON",
+     "url": "host:www.lab.test",
+     "param": "",
+     "status": "proposed",
+     "evidence_ids": [
+      "EV-8cc49d9ba048"
+     ],
+     "endpoint": "host:www.lab.test",
+     "validated": false
+    },
+    {
+     "instance_id": "I-2b514d6a8d",
+     "method": "RECON",
+     "url": "host:10.77.0.13",
+     "param": "",
+     "status": "proposed",
+     "evidence_ids": [
+      "EV-488c576b1d32"
+     ],
+     "endpoint": "host:10.77.0.13",
+     "validated": false
+    }
+   ],
+   "alerts_by_url": {},
+   "reviewer_checks": [
+    {
+     "gate": "G1",
+     "name": "Hygiene-only issue rated above Low",
+     "result": "PASS",
+     "reason": "not a hygiene-only issue, or rated Low or below"
+    },
+    {
+     "gate": "G2",
+     "name": "Speculative claim without proving evidence",
+     "result": "PASS",
+     "reason": "no speculative wording, or the claim is proved by a replay"
+    },
+    {
+     "gate": "G3",
+     "name": "Dismissal notes without a browser attempt or WAF evidence",
+     "result": "PASS",
+     "reason": "no unsupported dismissals in this class"
+    },
+    {
+     "gate": "G4",
+     "name": "Class playbook skill not read in this run",
+     "result": "PASS",
+     "reason": "playbook read in this run"
+    },
+    {
+     "gate": "G5",
+     "name": "Severity above the CVSS band without a severity note",
+     "result": "PASS",
+     "reason": "severity matches the CVSS band"
+    },
+    {
+     "gate": "G6",
+     "name": "Single instance while the class has untested surfaces",
+     "result": "PASS",
+     "reason": "several instances, or no untested surface of this class"
+    },
+    {
+     "gate": "G7",
+     "name": "Validated without a control request",
+     "result": "PASS",
+     "reason": "control request used"
+    },
+    {
+     "gate": "G8",
+     "name": "Duplicate path of another finding",
+     "result": "PASS",
+     "reason": "no other finding on this path"
+    },
+    {
+     "gate": "G9",
+     "name": "Report fields or figures missing",
+     "result": "PASS",
+     "reason": "report fields present"
+    }
+   ],
+   "cvss_score": 3.7,
+   "cvss_version": "3.1",
+   "cvss_severity": "low",
+   "created_at": "2026-12-05T04:27:32.996Z",
+   "chain_from": [],
+   "chain_to": [],
+   "layer": "infrastructure",
+   "assets": [
+    "svc:10.77.0.13:80",
+    "host:10.77.0.13"
+   ]
+  },
+  {
+   "finding_id": "F-2e46c85f1d",
+   "source": "model",
+   "source_kind": "model",
+   "review_status": "validated",
+   "adapter": "model",
+   "live_or_fixture": "live",
+   "title": "Environment file (.env) served by the staging virtual host",
+   "severity": "high",
+   "cwe": "538",
+   "owasp": "A05:2021",
+   "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N",
+   "tool_ref": "",
+   "row_id": null,
+   "url": "http://staging.lab.test/.env",
+   "param": "",
+   "evidence_ids": [
+    "EV-2b703c5f59e6",
+    "EV-b9931dc492aa"
+   ],
+   "validation_evidence": [
+    {
+     "id": "EV-e30c68af11ac",
+     "path": "evidence/EV-e30c68af11ac.json"
+    },
+    {
+     "id": "EV-8906236245c2",
+     "path": "evidence/EV-8906236245c2.json"
+    }
+   ],
+   "duplicate_of": null,
+   "likely_false_positive": null,
+   "triage_note": null,
+   "reviewer": null,
+   "reviewed_at": null,
+   "chained_from": [
+    "F-b20cf1a38a"
+   ],
+   "severity_note": "",
+   "review_notes": [],
+   "related": [
+    "F-21f7882b49",
+    "F-e3d61ae06a",
+    "F-0885db86bb"
+   ],
+   "superseded_by": null,
+   "severity_override": null,
+   "override_reason": null,
+   "observation": "discover_content against the staging.lab.test virtual host on 10.77.0.10 found /.env answering 200 (110 bytes, body sha256 d2d56c00..., signature APP_ENV=) over both HTTP (EV-2b703c5f59e6) and HTTPS (EV-b9931dc492aa). The body was not displayed or copied into this finding.",
+   "impact": "An environment file normally holds application configuration such as database connection strings, API keys and signing secrets. Anyone who can reach the staging host can download it. The evidence proves the file is served; it does not establish which keys it holds or whether they also work in production.",
+   "scenario": [
+    "Attacker learns staging.lab.test from the zone transfer or the vhost on 10.77.0.10",
+    "Attacker requests /.env over HTTP or HTTPS and receives the environment file",
+    "Attacker reuses any credentials or keys in it against the databases or services they name"
+   ],
+   "remediation": [
+    "Remove .env from the web root of the staging site and keep it outside the document root",
+    "Deny dot-files (location ~ /\\. { deny all; }) on the edge and origin servers",
+    "Rotate every secret the file held, since it was publicly readable",
+    "Take the staging virtual host off the public interface or put it behind authentication"
+   ],
+   "references": [
+    {
+     "title": "CWE-538: Insertion of Sensitive Information into Externally-Accessible File or Directory",
+     "url": "https://cwe.mitre.org/data/definitions/538.html"
+    },
+    {
+     "title": "OWASP WSTG-CONF-04: Review Old Backup and Unreferenced Files for Sensitive Information",
+     "url": "https://owasp.org/www-project-web-security-testing-guide/latest/4-Web_Application_Security_Testing/02-Configuration_and_Deployment_Management_Testing/04-Review_Old_Backup_and_Unreferenced_Files_for_Sensitive_Information"
+    }
+   ],
+   "screenshots": [
+    {
+     "evidence_id": "EV-719d2220c248",
+     "caption": "discover_content on http://staging.lab.test/ (10.77.0.10): /.env answers 200 with APP_ENV="
+    },
+    {
+     "evidence_id": "EV-9a447b27d8fb",
+     "caption": "discover_content on https://staging.lab.test/ (10.77.0.10): /.env answers 200 with APP_ENV="
+    }
+   ],
+   "cvss_score_stored": null,
+   "severity_as_given": "high",
+   "confidence": "",
+   "description": "discover_content against the staging.lab.test virtual host on 10.77.0.10 found /.env answering 200 (110 bytes, body sha256 d2d56c00..., signature APP_ENV=) over both HTTP (EV-2b703c5f59e6) and HTTPS (EV-b9931dc492aa). The body was not displayed or copied into this finding.",
+   "reproduction": "GET http://staging.lab.test/.env and https://staging.lab.test/.env with Host staging.lab.test to 10.77.0.10; both return 200 with an APP_ENV= environment file.",
+   "evidence": [
+    {
+     "id": "EV-2b703c5f59e6",
+     "path": "evidence/EV-2b703c5f59e6.json"
+    },
+    {
+     "id": "EV-b9931dc492aa",
+     "path": "evidence/EV-b9931dc492aa.json"
+    }
+   ],
+   "integrity_warnings": [],
+   "retest": "repeatable",
+   "retest_note": "Re-run discover_content on http and https staging.lab.test with address 10.77.0.10; the fix holds when /.env no longer answers 200.",
+   "remediation_status": null,
+   "instances": [
+    {
+     "instance_id": "I-e6d91f57e5",
+     "method": "GET",
+     "url": "http://staging.lab.test/.env",
+     "param": "",
+     "status": "validated",
+     "evidence_ids": [
+      "EV-2b703c5f59e6",
+      "EV-b9931dc492aa"
+     ],
+     "endpoint": "http://staging.lab.test/.env",
+     "validated": true
+    }
+   ],
+   "alerts_by_url": {},
+   "reviewer_checks": [
+    {
+     "gate": "G1",
+     "name": "Hygiene-only issue rated above Low",
+     "result": "PASS",
+     "reason": "not a hygiene-only issue, or rated Low or below"
+    },
+    {
+     "gate": "G2",
+     "name": "Speculative claim without proving evidence",
+     "result": "PASS",
+     "reason": "no speculative wording, or the claim is proved by a replay"
+    },
+    {
+     "gate": "G3",
+     "name": "Dismissal notes without a browser attempt or WAF evidence",
+     "result": "PASS",
+     "reason": "no unsupported dismissals in this class"
+    },
+    {
+     "gate": "G4",
+     "name": "Class playbook skill not read in this run",
+     "result": "PASS",
+     "reason": "playbook read in this run"
+    },
+    {
+     "gate": "G5",
+     "name": "Severity above the CVSS band without a severity note",
+     "result": "PASS",
+     "reason": "severity matches the CVSS band"
+    },
+    {
+     "gate": "G6",
+     "name": "Single instance while the class has untested surfaces",
+     "result": "PASS",
+     "reason": "several instances, or no untested surface of this class"
+    },
+    {
+     "gate": "G7",
+     "name": "Validated without a control request",
+     "result": "PASS",
+     "reason": "control request used"
+    },
+    {
+     "gate": "G8",
+     "name": "Duplicate path of another finding",
+     "result": "PASS",
+     "reason": "no other finding on this path"
+    },
+    {
+     "gate": "G9",
+     "name": "Report fields or figures missing",
+     "result": "PASS",
+     "reason": "report fields present"
+    }
+   ],
+   "cvss_score": 7.5,
+   "cvss_version": "3.1",
+   "cvss_severity": "high",
+   "created_at": "2026-12-05T04:34:09.517Z",
+   "chain_from": [
+    {
+     "finding_id": "F-b20cf1a38a",
+     "title": "Forgotten staging site served as virtual host staging.lab.test on 10.77.0.10"
+    }
+   ],
+   "chain_to": [],
+   "layer": "infrastructure",
+   "assets": [
+    "svc:10.77.0.10:80",
+    "host:staging.lab.test"
+   ]
+  }
+ ],
+ "scanner_imports": [],
+ "integrity_warnings": [],
+ "autonomous_activity": {
+  "send_request_requests": 5,
+  "run_shell_commands": 0,
+  "shell_isolation": "no shell commands were run",
+  "blocked_connections": 8,
+  "model_findings": 25
+ },
+ "audit": {
+  "verify_log_ok": true,
+  "events": 591,
+  "head_hash": "7cceefec511a2e291f84c02f81d4968a5acaccd6cd84b5009cd156a83d2cc52d",
+  "detail": null
+ },
+ "limitations": [
+  "Rows without an AIRT verdict are not passed: see the coverage section.",
+  "Model-proposed findings and row verdicts are claims until the analyst confirms them (review_finding); only 'confirmed' and 'false_positive' are the analyst's decision.",
+  "Requests from send_request and run_shell go out without the account's session unless a session was named: by default they test unauthenticated surfaces only.",
+  "Infrastructure coverage is not complete: the attack surface section lists what was not scanned and every open cell with its reason.",
+  "1 asset(s) were found and never approved: they were not tested."
+ ],
+ "retests": null,
+ "report_mode": "draft"
+}

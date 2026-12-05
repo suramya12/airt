@@ -28,7 +28,7 @@
 <div class="bar"><button id="runPause">Pause run</button><button id="runResume">Resume run</button><button id="runStop">Stop run</button></div>
 <p class="note" id="runControlNote" role="status"></p>
 <h2 class="sub">Findings</h2><div id="findingsList" aria-live="polite"></div>
-<h2 class="sub">Discovered hosts</h2><div class="bar"><button id="findHosts" hidden>Find hosts</button></div><p class="note" id="discoverNote" role="status"></p><p class="note" id="hostCounts" role="status"></p>
+<h2 class="sub">Discovered hosts</h2><div class="bar"><button id="findHosts" hidden>Find hosts</button><button id="mapHosts" hidden>Map hosts</button></div><p class="note" id="discoverNote" role="status"></p><p class="note" id="hostCounts" role="status"></p>
 <div id="hostList" aria-live="polite"></div>
 <div id="scopeForm" hidden><label for="scopeRef">Reference you were given for these hosts</label><input id="scopeRef" maxlength="200" autocomplete="off">
 <div class="bar"><button id="scopeRequest" disabled>Request scope for selected hosts</button></div></div>
@@ -369,7 +369,7 @@ function resetConsole() {
   clearTimeout(activityTimer); clearTimeout(findingsTimer); clearTimeout(hostsTimer); activityAfter = 0;
   $("activityLog").replaceChildren(); $("findingsList").replaceChildren();
   scopePicks.clear(); selectableHosts = []; $("hostList").replaceChildren(); $("hostCounts").textContent = "";
-  $("findHosts").hidden = true; $("discoverNote").textContent = "";
+  $("findHosts").hidden = true; $("mapHosts").hidden = true; $("discoverNote").textContent = "";
   $("scopeForm").hidden = true; $("scopeNote").textContent = ""; $("scopeCommand").hidden = true; $("scopeCommand").textContent = "";
   $("activityBudget").textContent = ""; $("runControlNote").textContent = "";
   $("consoleBox").hidden = !consoleRun();
@@ -419,7 +419,7 @@ function hostRow(h) {
 }
 function showHosts(v) {
   const c = v.counts;
-  $("findHosts").hidden = !v.can_discover;
+  $("findHosts").hidden = !v.can_discover; $("mapHosts").hidden = !v.can_map;
   $("hostCounts").textContent = (c.in_scope || 0) + " in scope · " + (c.discovered_unapproved || 0) + " discovered, not approved · " + (c.out_of_scope || 0) + " out of scope";
   selectableHosts = v.hosts.filter(h => h.state === "discovered_unapproved" && h.host).map(h => h.host);
   $("hostList").replaceChildren(...(v.hosts.length ? v.hosts.map(hostRow) : [el("p", "No hosts discovered yet.", "muted")]));
@@ -445,6 +445,35 @@ on("findHosts", "click", async () => {
     const r = await api("/recon/discover", {run_id: run});
     message("discoverNote", "Asked the certificate logs about " + r.domains.join(", ") + ": " + r.names + " names.");
     if (run === consoleRun()) await hostsPoll();
+  } finally { button.disabled = false; }
+});
+const MAP_STOPS = {active_not_authorized: "the run is not approved yet", budget_exhausted: "the request budget is used up",
+  run_not_active: "the run is paused or stopped", out_of_window: "the engagement window is closed", cancelled: "you stopped it"};
+async function mapWatch(run) {
+  let after = 0;
+  for (;;) {
+    const v = await api("/recon/progress?run_id=" + encodeURIComponent(run) + "&after=" + after);
+    after = v.next;
+    if (run !== consoleRun()) return;
+    const last = v.events.filter(e => e.host).pop();
+    if (v.running) {
+      if (last) message("discoverNote", "Mapping " + last.host + ": " + last.step);
+      await new Promise(done => setTimeout(done, 2000));
+      continue;
+    }
+    const r = v.summary || {stopped: "unknown"};
+    message("discoverNote", r.stopped ? "Stopped: " + (MAP_STOPS[r.stopped] || r.stopped) + "." : "Mapped " + r.hosts + " hosts: " + r.steps_run + " steps, " + r.refused + " refused.");
+    await hostsPoll();
+    return;
+  }
+}
+on("mapHosts", "click", async () => {
+  const button = $("mapHosts"), run = consoleRun();
+  button.disabled = true;
+  try {
+    await api("/recon/map", {run_id: run});
+    message("discoverNote", "Mapping hosts.");
+    await mapWatch(run);
   } finally { button.disabled = false; }
 });
 on("scopeRequest", "click", async () => {

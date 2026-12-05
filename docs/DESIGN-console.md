@@ -58,8 +58,13 @@ Built so far:
   ticks hosts and files a scope request, and the page shows the `amend_scope` command to run. Third-party hosts
   start unticked.
 
-Not built: a recon stage after approval (resolve, port scan, service, TLS, web probe per in-scope host) that the
-console can start. The pilot runs no recon operation today.
+- Map hosts in the console: after approval, one press resolves each in-scope host, then scans, identifies
+  services, audits TLS and probes web servers on the addresses AIRT recorded (`airt/recon_stage.py`). It calls only
+  those five operations, skips finished steps, and Stop run cancels it. A live lab test runs it for real
+  (`tests/test_lab_map_hosts.py`).
+
+Not built: Go as one button. Today the analyst requests scope for the ticked hosts, approves the amendment, presses
+Map hosts, and starts the assessment from the chat or the pilot.
 
 Decided (2026-12-05):
 

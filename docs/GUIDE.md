@@ -142,6 +142,18 @@ popup when you run `authorize_active` in your own terminal. Once approved, Find 
 the certificate logs for names under the domain. Names it finds get no traffic until you request scope for them and
 approve that request.
 
+**Map hosts.** After you approved the run, Map hosts (next to Find hosts) maps every in-scope host, at most 50. It
+first runs `resolve_dns` for each host that has no address yet, then reads the inventory again, so hosts that DNS
+showed (a zone transfer, for example) are mapped in the same press. For each address it runs `scan_ports` and
+`identify_service`, then `audit_tls` for each TLS port and `probe_web`. It runs only the steps your manifest asks for
+and skips an address that is already scanned, a port that is already identified and a TLS port that is already
+audited, so a second press repeats no scan. Addresses of a third party and excluded addresses are left out. Each
+operation still checks the approval, its power, the scope and the budget itself. A missing approval, a used-up
+budget, a paused or stopped run or a closed window ends the stage; any other refusal is counted and the stage goes
+on. The page shows the host and step as it goes, then how many steps ran and how many were refused. Stop run cancels
+it before its next operation. Content discovery, template scans, default sign-ins and cloud checks are not part of
+it.
+
 `.\airt.ps1 chat` gives the same built-in chat in the terminal once a provider is saved.
 
 **Claude Code (subscription).** Open the repo folder itself in Claude Code (not a parent

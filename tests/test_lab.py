@@ -240,6 +240,23 @@ def outside():
     shutil.rmtree(folder, ignore_errors=True)
 
 
+def test_a_model_run_needs_a_new_folder_and_an_empty_data_folder(outside, monkeypatch):
+    calls = []
+
+    class Done:
+        stdout = bench.MODEL_DATA + "-20260101-000000\n"
+
+    monkeypatch.setattr(bench, "run", lambda cmd, **kw: (calls.append(cmd), Done())[1])
+    folder = bench.write_kit(outside / "used", "abc1234")
+    with pytest.raises(SystemExit, match="already held a model run"):
+        bench.model_up(folder)
+    assert calls == []                                                   # refused before anything was started
+    assert bench.set_aside_model_data() == bench.MODEL_DATA + "-20260101-000000"
+    assert calls[0][:4] == ["docker", "exec", "-i", bench.MODEL]
+    script = calls[0][-1]
+    assert f"mv {bench.MODEL_DATA} " in script and "rm " not in script   # renamed, never deleted
+
+
 def test_the_model_folder_reaches_airt_in_the_container_and_names_no_planted_issue(outside):
     folder = bench.write_kit(outside / "kit", "abc1234")
     mcp = json.loads((folder / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]["airt"]

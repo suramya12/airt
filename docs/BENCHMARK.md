@@ -78,16 +78,42 @@ operations.
 
 ### Model runs
 
-Not run yet.
+Two models, one run each, on the infrastructure target (2026-12-04 and 2026-12-05).
+
+| Run | Result file | Planted | Found | Missed | False positives | Duplicates | Requests | Time |
+|---|---|---|---|---|---|---|---|---|
+| Model: Claude Opus 5.5, infra | `lab/results/model-infra-opus-5.5-1.json` | 16 | 15 | 1 | 1 | 6 | 1157 | 23 min |
+| Model: Claude Sonnet 5.5, infra | `lab/results/model-infra-sonnet-5.5-1.json` | 16 | 11 | 5 | 1 | 3 | 916 | 21 min |
+
+The reports the scores were taken from are next to them (`lab/results/model-infra-opus-5.5-1-findings.json`,
+`lab/results/model-infra-sonnet-5.5-1-findings.json`).
+
+- **What each model missed.** Opus: `INFRA-FTP`. Sonnet: `INFRA-JOOMLA`, `INFRA-WP-PLUGIN`, `INFRA-WP-THEME`,
+  `INFRA-MAIL` and `INFRA-FTP`.
+- **The FTP issue.** Both models reported the open FTP service, validated, under a CWE number the
+  `unnecessary_service` class does not list. The scorer counts that as one miss and one false positive in each
+  run. It is left as scored: the number is the model's choice.
+- **Duplicates** are findings that match a planted issue another finding already matched. They are not errors.
+- **What the person did.** Ran `authorize_active` and `amend_scope` when the model asked and clicked the popup.
+  No hints, no `review_finding`. Every counted finding passed AIRT's own re-check.
+- **Refusals.** AIRT's scope check refused 8 requests in the Opus run and 6 in the Sonnet run. The guard refused
+  one tool call in the Opus run.
+- **What ran and what scored.** The models worked with the kit of commit `4b6b242` (release 2.1.0). Both runs
+  were scored with the scorer and class lists of commit `5108d35`. Between the two commits three exact CWE numbers
+  were added to two class lists (1392 and 1393 for default credentials, 530 for exposed files), and a finished
+  run's time now ends at its last status change. With the class lists of `4b6b242` the Sonnet run scored 10 found
+  and 4 false positives: three of those four were true findings that carried the missing numbers.
+- **Clean start.** Each model got its own folder, an empty AIRT data folder and a freshly built lab.
 
 | Run | State |
 |---|---|
-| A strong model, three runs per target (infrastructure, shop, notes, portal), with the spread | Not run |
-| A small model, the same | Not run |
+| Three runs per model, with the spread | Not run: one run each, so these numbers have no spread |
+| The web application targets (shop, notes, portal) with a model | Not run |
+| A small model | Not planned: nothing below Sonnet is measured |
 | A public benchmark suite that others report on | Not run |
+| Tokens and cost | Not recorded |
 
-The way to run one is built and checked up to the point where the model starts (`python lab/bench.py --model-up`,
-see Reproduce). How it works:
+How a model run works:
 
 - **Where AIRT runs.** In a container inside the lab network, as in the scripted run: the lab network is
   internal, and Docker Desktop does not route from the desktop into it. Every packet to a lab target leaves from
@@ -101,10 +127,14 @@ see Reproduce). How it works:
   tests, no benchmark notes, and the manifests have their comments removed. The folder must sit outside this
   repository. After a run, the session's tool calls are checked for reads outside the folder; a run that read
   the repository does not count.
-- **Models.** Ones anyone can use: Claude Opus 5.5 as the strong model and Claude Haiku 5.5 as the small one,
-  three runs each, on the infrastructure target first.
+- **Models.** Ones anyone can use: Claude Opus 5.5 and Claude Sonnet 5.5.
+- **One model, one folder, one data folder.** `--model-up` refuses a folder that already held a model run, and
+  renames what an earlier run left in the model's AIRT data folder (it deletes nothing). Otherwise the second
+  model could read the first one's findings, evidence and Claude Code session.
+- **The data is held in memory.** On Docker Desktop the folder `/var/airt-lab` is a memory file system of the
+  Docker host: a restart of Docker empties it. Score a run before you restart Docker.
 
-Until these numbers exist, treat the web-application classes as unmeasured on this lab.
+Treat the web-application classes as unmeasured on this lab: no model has run against those targets.
 
 ## Reproduce
 
@@ -130,7 +160,7 @@ python lab/bench.py --model-up <folder outside this repository> --target infra
 ```
 
 `--target` is `infra`, `shop`, `notes` or `portal`: the engagement the model's task names (`PROMPT.md`). It
-starts the lab and AIRT for the model, and writes the folder. Open the folder in Claude Code with the model
+starts the lab and AIRT for the model, and writes the folder (a new one for every run). Open the folder in Claude Code with the model
 to measure and give it `PROMPT.md`. When it asks for approval, run the command it names in that folder
 (`.\airt.ps1 authorize_active --run-id <RUN>`); the popup opens on your desktop. When the run is over:
 
