@@ -11,7 +11,7 @@ import html
 import io
 import re
 
-from . import report_components, report_paths, report_surface
+from . import report_components, report_markers, report_paths, report_scorecard, report_surface
 from .common import OpError
 
 BLUE, DARK, BORDER, INK = "1F4E79", "1F4E79", "2E75B6", "1A1A1A"
@@ -248,11 +248,11 @@ def build_html(d: dict, ctx: dict, pngs: dict) -> str:
     b.append("<h2>Findings summary</h2>")
     if ctx["details"]:
         b.append("<table class='plain'><tr><th>ID</th><th>Title</th><th>Severity</th><th>CVSS</th><th>Status</th>"
-                 "<th>Affected URLs</th></tr>" + "".join(
+                 "<th>Claim</th><th>Affected URLs</th></tr>" + "".join(
                      f"<tr><td>{_e(x['finding_id'])}</td><td><a href='#{_e(x['finding_id'])}'>{_e(x['title'])}</a></td>"
                      f"<td class='sevcell' style='background:#{SEV_COLOR.get(x['severity'], SEV_COLOR['unrated'])}'>"
                      f"{_e(SEV_NAME.get(x['severity'], x['severity']))}</td><td>{_e(x['cvss_text'])}</td>"
-                     f"<td>{_e(x['status'])}</td><td>{len(x['instances'])}</td></tr>" for x in ctx["details"])
+                     f"<td>{_e(x['status'])}</td><td>{_e(x['claim'])}</td><td>{len(x['instances'])}</td></tr>" for x in ctx["details"])
                  + "</table>")
     else:
         b.append("<p>No findings to report.</p>")
@@ -272,6 +272,10 @@ def build_html(d: dict, ctx: dict, pngs: dict) -> str:
         b.append(report_surface.render_html(d["attack_surface"], ctx["details"], d["findings"]))
     if report_paths.has_section(d.get("attack_paths"), d.get("controls")):
         b.append(report_paths.render_html(d["attack_paths"], d["controls"]))
+    if report_scorecard.has_section(d.get("detection_scorecard")):
+        b.append(report_scorecard.render_html(d["detection_scorecard"]))
+    if report_markers.has_section(d.get("proof_markers")):
+        b.append(report_markers.render_html(d["proof_markers"]))
     if d.get("components"):
         b.append(report_components.render_html(d["components"]))
     if d.get("secret_leads"):
@@ -586,9 +590,10 @@ def build_docx(d: dict, ctx: dict, pngs: dict, path) -> None:
                   align=WD_ALIGN_PARAGRAPH.CENTER)
         _shade(cell, SEV_COLOR[s])
     doc.add_heading("Findings summary", 1)
-    _docx_table(doc, ("ID", "Title", "Severity", "CVSS", "Status", "Affected URLs"),
+    _docx_table(doc, ("ID", "Title", "Severity", "CVSS", "Status", "Claim", "Affected URLs"),
                 [(x["finding_id"], x["title"], SEV_NAME.get(x["severity"], x["severity"]), x["cvss_text"], x["status"],
-                  str(len(x["instances"]))) for x in ctx["details"]] or [("-", "No findings to report", "", "", "", "")])
+                  x["claim"], str(len(x["instances"]))) for x in ctx["details"]]
+                or [("-", "No findings to report", "", "", "", "", "")])
     doc.add_heading("Scope and methodology", 1)
     a = d["autonomous_activity"]
     _docx_table(doc, ("Field", "Value"), [
@@ -604,6 +609,10 @@ def build_docx(d: dict, ctx: dict, pngs: dict, path) -> None:
         report_surface.render_docx(doc, _docx_table, d["attack_surface"], ctx["details"], d["findings"])
     if report_paths.has_section(d.get("attack_paths"), d.get("controls")):
         report_paths.render_docx(doc, _docx_table, d["attack_paths"], d["controls"])
+    if report_scorecard.has_section(d.get("detection_scorecard")):
+        report_scorecard.render_docx(doc, _docx_table, d["detection_scorecard"])
+    if report_markers.has_section(d.get("proof_markers")):
+        report_markers.render_docx(doc, _docx_table, d["proof_markers"])
     if d.get("components"):
         report_components.render_docx(doc, _docx_table, d["components"])
     if d.get("secret_leads"):

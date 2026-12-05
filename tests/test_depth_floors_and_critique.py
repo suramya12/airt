@@ -359,14 +359,19 @@ def test_each_critique_gate_fires_and_passes(workspace, site, rules_fixture):
     other = sql(ws, "SELECT surface_id FROM coverage WHERE run_id=? AND vuln_class='sqli' AND param='q'", run_id)
     assert other
     got, res = gates(run_id, fid)
-    # G4 (playbook not read) and G6 (one instance, an untested sqli cell is still open) fire on the first look
-    assert [g for g, v in got.items() if v == "FAIL"] == ["G4", "G6"] and set(got) == {f"G{i}" for i in range(1, 10)}
+    # G4 (playbook not read), G6 (one instance, an untested sqli cell is still open) and G11 (rated high while the
+    # claim is only discovered) fire on the first look
+    assert [g for g, v in got.items() if v == "FAIL"] == ["G4", "G6", "G11"] and set(got) == {f"G{i}" for i in (*range(1, 10), 11)}
     assert all(g["reason"] for g in res["gates"])
     st = ops.call("coverage_status", {"run_id": run_id})
     assert st["findings_failing_checks"][0]["finding_id"] == fid and "reviewer checks" in " ".join(st["incomplete_because"])
     ops.call("read_skill", {"name": "airt-pb-sqli", "run_id": run_id})                  # G4: read in this run
     sql(ws, "UPDATE coverage SET status='not_applicable', note='closed for the test' WHERE run_id=? AND status='open'",
         run_id)                                                                          # G6: nothing left untested
+    got, res = gates(run_id, fid)
+    assert [g for g, v in got.items() if v == "FAIL"] == ["G11"] and res["claim_level"] == "discovered"
+    sql(ws, "UPDATE findings SET severity_note=? WHERE id=?",                            # G11: say what the evidence shows
+        "the response holds another customer's order with a postal address", fid)
     got, _ = gates(run_id, fid)
     assert set(got.values()) == {"PASS"}
     assert ops.call("coverage_status", {"run_id": run_id})["findings_failing_checks"] == []
@@ -390,7 +395,8 @@ def test_each_critique_gate_fires_and_passes(workspace, site, rules_fixture):
     sql(ws, "UPDATE coverage SET note='not vulnerable: a WAF blocks every payload' WHERE param='id' AND run_id=?",
         run_id)
     assert fails() == set()
-    assert fails(cvss_vector="CVSS:3.1/AV:N/AC:H/PR:H/UI:R/S:U/C:L/I:N/A:N") == {"G5"}  # G5 high, band low
+    assert fails(cvss_vector="CVSS:3.1/AV:N/AC:H/PR:H/UI:R/S:U/C:L/I:N/A:N",
+                 severity_note="") == {"G5", "G11"}                                      # G5 high, band low; no note
     assert fails(severity_note="rated high because of the data it exposes") == set()
     assert fails(review_status="validated") >= {"G7", "G9"}                              # G7 no control, G9 no fields
     store = Store(ws.data)
@@ -455,7 +461,7 @@ def test_plan_escalation_and_chained_from_round_trip_in_the_report(workspace, si
     by = {f["finding_id"]: f for f in doc["findings"]}
     assert by[b["finding_id"]]["chained_from"] == [a]
     assert by[b["finding_id"]]["chain_from"][0]["finding_id"] == a and by[a]["chain_to"][0]["finding_id"] == b["finding_id"]
-    assert {g["gate"] for g in by[a]["reviewer_checks"]} == {f"G{i}" for i in range(1, 10)}
+    assert {g["gate"] for g in by[a]["reviewer_checks"]} == {f"G{i}" for i in (*range(1, 10), 11)}
     md = open(out["files"]["md"], encoding="utf-8").read()
     assert f"builds on {a}" in md and "Reviewer checks:" in md
     html = open(out["files"]["html"], encoding="utf-8").read()
@@ -563,4 +569,4 @@ def test_new_ops_are_registered_and_the_stop_gate_text_mentions_checks():
     for name in ("add_workflow", "access_matrix", "critique_findings", "plan_escalation"):
         assert name in ops.OPS and name in ops.model_callable_ops()
     assert "test_family" in ops.OPS["send_request"].optional and "chained_from" in ops.OPS["propose_finding"].optional
-    assert critique.GATES.keys() == {f"G{i}" for i in range(1, 10)}
+    assert critique.GATES.keys() == {f"G{i}" for i in (*range(1, 10), 11)}

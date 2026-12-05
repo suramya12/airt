@@ -38,6 +38,8 @@ from .store import Store
 BLOCKED_HEADERS = {"cookie", "authorization", "proxy-authorization", "host", "content-length",
                    "transfer-encoding", "connection", "upgrade", "te", "trailer", "keep-alive"}
 MAX_URL, MAX_BODY, MAX_READ, EXCERPT = 8192, 64 * 1024, 1024 * 1024, 4000
+MASKED_MATCH = ("no match, and this body holds a value AIRT withheld: the stored body has its masked form (for example "
+                "AKIA…[20]). If the pattern was meant for that value, match the text around it or the masked form.")
 TIMEOUT = 20
 REDIRECT_STATUSES = (301, 302, 303, 307, 308)
 MAX_HOPS = 5
@@ -482,7 +484,12 @@ def perform(store: Store, run_id, method, url, headers=None, body=None, row_id=N
     raw = raw[:MAX_READ]
     text = raw.decode("utf-8", "replace")
     captured = _capture(store, run_id, capture, text, msg, cur_url) if capture else None   # registers the value first
-    stored_text = redact.scrub(text)
+    from . import leaks                 # a secret the target leaked is masked before the body is stored
+    stored_text, withheld = redact.scrub(text), 0
+    try:
+        stored_text, withheld = leaks.withhold(stored_text, stored=True)
+    except Exception:                   # a broken catalog never fails a request
+        withheld = 0
     excerpt = stored_text[:EXCERPT]
     lengths = {"body_truncated": truncated or len(excerpt) < len(stored_text),
                "excerpt_chars": len(excerpt), "body_length_total": None if truncated else len(stored_text),
@@ -546,12 +553,17 @@ def perform(store: Store, run_id, method, url, headers=None, body=None, row_id=N
         out["burp_chain_note"] = "burp.ca_cert file not found; TLS verification follows the manifest tls.verify"
     if _truthy(save_body):
         out["saved_body"] = _save_body(store, run_id, rec["id"], stored_text, truncated)
+    if withheld:
+        out["secrets_masked"] = withheld
     if rx is not None:
         out["matches"], out["matches_truncated"] = _hits(rx, stored_text)
+        if withheld and not out["matches"]:
+            out["match_note"] = MASKED_MATCH
     if paged:
         out.update({"body_slice": stored_text[offset:offset + length], "body_slice_offset": offset,
                     "body_total_chars": len(stored_text)})
     detail = {"evidence_id": rec["id"], "status": status, "headers": response["headers"], "text": text,
+              "stored_text": stored_text,
               "body_sha256": response["body_sha256"], "redirect": redirect, "via_burp": via}
     return redact.scrub(out), detail
 
@@ -651,6 +663,14 @@ def send_request(run_id, method, url, headers=None, body=None, row_id=None, purp
                                    "after proof; the recorded undo is yours to send with a normal send_request."}
         from . import waf                       # a firewall block is labelled and kept out of the depth count
         blocked = waf.observe(store, run_id, str(method), str(url).strip(), detail, out, test_class, test_param, test_family)
+        try:                                    # a secret the target leaked reaches the model masked, never whole
+            from . import leaks
+            out["body_excerpt"], n_masked = leaks.withhold(out.get("body_excerpt") or "")
+            if n_masked:
+                out["secrets_masked"] = int(out.get("secrets_masked") or 0) + n_masked
+        except Exception:
+            out["body_excerpt"] = ""
+            out["body_excerpt_note"] = "withheld: the excerpt could not be checked for leaked secrets; use get_evidence"
         try:                                    # bookkeeping never turns a sent request into an error
             scope = load_manifest(store.get_engagement(store.get_run(run_id)["engagement_id"])["manifest_path"])
             out["coverage"] = coverage.note_request(store, scope, run_id, str(method).upper().strip(), str(url).strip(),
@@ -660,10 +680,6 @@ def send_request(run_id, method, url, headers=None, body=None, row_id=None, purp
             coverage.reopen_unavailable(store, run_id)
             if detail.get("secrets_seen"):
                 out["secrets_seen"] = detail["secrets_seen"]
-            from . import leaks                # a secret the target leaked reaches the model masked, never whole
-            out["body_excerpt"], n_masked = leaks.withhold(out.get("body_excerpt") or "")
-            if n_masked:
-                out["secrets_masked"] = n_masked
             from . import hints
             hints.attach(out, hints.observe_http(store, run_id, str(method), str(url).strip(), body, headers, detail))
         except Exception as e:

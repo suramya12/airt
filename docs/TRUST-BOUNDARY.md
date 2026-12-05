@@ -102,6 +102,16 @@ Two capabilities (manifest `autonomy.import_sessions`, `autonomy.share_traces`) 
 the run approval popup and changes the manifest digest, so a run approved without it stays without it until the
 analyst approves again; before approval both ops answer as disabled.
 
+- Leaked credentials: a key or token the target leaked is masked before the response body is stored, so the
+  value is in no evidence file, result, event or report. The identity check (manifest `secret_checks`, off by
+  default) is the one use AIRT makes of a found value: after one `decide` approval for that credential, AIRT reads
+  the page again in memory, sends one HTTPS request to a fixed provider endpoint with redirects refused, and drops
+  the value. The approval is used up before the request leaves, so a failure cannot be retried.
+- Proof markers (manifest `markers`, off by default): a marker goes only to a URL under a destination prefix the
+  manifest lists, compared by path segment, and its undo is held to the same destination. The write passes the
+  state-change approval. The marker event keeps a hash of the marker text.
+- Statements of other people: a defender's verdict, a client's word on a credential and a client's agreement to
+  leave a marker enter the log through analyst-only operations. The model's session cannot call them.
 - Captured sessions: cookie values from a HAR or Burp capture are written only to the host-side session store
   (`<data>/sessions/<run>/`), host-side like every jar. They are registered with the redaction registry before the
   capture's evidence is stored, so they appear in no evidence file, op result, event, transcript or report. Only

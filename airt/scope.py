@@ -134,6 +134,8 @@ class Scope:
         full = self.autonomy["mode"] == "full"
         self.model_requests: dict[str, Any] = {"enabled": bool(mr.get("enabled", full)),
                                "max_requests": int(mr.get("max_requests", 200)), "methods": methods}
+        self.markers = self._markers(data.get("markers"))
+        self.secret_checks = self._secret_checks(data.get("secret_checks"))
         self.budgets = data.get("budgets") or {}
         w = data.get("window") or {}
         try:
@@ -159,6 +161,67 @@ class Scope:
                 raise OpError(f"manifest {key} entry '{v}' is not an http(s) origin", "bad_manifest")
             out.append(o)
         return out
+
+    def _markers(self, raw) -> dict[str, Any]:
+        """The optional `markers` section: proof markers AIRT may write, only to the destinations the client approved
+        (airt/markers.py). Off unless enabled is true."""
+        mk: Any = raw or {}
+        if not isinstance(mk, dict):
+            raise OpError("manifest markers must be a mapping (enabled, owner, ttl_hours, destinations)", "bad_manifest")
+        enabled = _flag(mk.get("enabled", False))
+        owner = " ".join(str(mk.get("owner") or "").split())
+        if enabled and not 2 <= len(owner) <= 100:
+            raise OpError("manifest markers.owner (who owns the markers, 2 to 100 characters) is required when markers "
+                          "are enabled", "bad_manifest")
+        try:
+            ttl = int(mk.get("ttl_hours", 72))
+        except (TypeError, ValueError):
+            raise OpError("manifest markers.ttl_hours must be a whole number from 1 to 720", "bad_manifest")
+        if isinstance(mk.get("ttl_hours"), bool) or not 1 <= ttl <= 720:
+            raise OpError("manifest markers.ttl_hours must be a whole number from 1 to 720", "bad_manifest")
+        dests = mk.get("destinations") or []
+        if not isinstance(dests, list) or len(dests) > 10:
+            raise OpError("manifest markers.destinations must be a list of at most 10 entries", "bad_manifest")
+        out, names = [], set()
+        for d in dests:
+            if not isinstance(d, dict):
+                raise OpError("manifest markers.destinations entries must be mappings (name, url_prefix, approved_by)",
+                              "bad_manifest")
+            name = " ".join(str(d.get("name") or "").split())
+            prefix = str(d.get("url_prefix") or "").strip()
+            by = " ".join(str(d.get("approved_by") or "").split())
+            if not 1 <= len(name) <= 40 or name in names:
+                raise OpError("manifest markers.destinations name must be 1 to 40 characters and unique", "bad_manifest")
+            if not 2 <= len(by) <= 100:
+                raise OpError(f"manifest markers destination '{name}' needs approved_by (who at the client approved it, "
+                              "2 to 100 characters)", "bad_manifest")
+            ok, why = self.check_url(prefix) if prefix else (False, "empty")
+            if not ok:
+                raise OpError(f"manifest markers destination '{name}' url_prefix is not in scope: {why}", "bad_manifest")
+            names.add(name)
+            out.append({"name": name, "url_prefix": prefix, "approved_by": by})
+        return {"enabled": enabled, "owner": owner, "ttl_hours": ttl, "destinations": out}
+
+    @staticmethod
+    def _secret_checks(raw) -> dict[str, Any]:
+        """The optional `secret_checks` section: identity-only checks of leaked credentials with the provider that
+        issued them (airt/secretcheck.py). Off unless enabled is true; each check still needs its own approval."""
+        sc: Any = raw or {}
+        if not isinstance(sc, dict):
+            raise OpError("manifest secret_checks must be a mapping (enabled, providers, approved_by)", "bad_manifest")
+        enabled = _flag(sc.get("enabled", False))
+        by = " ".join(str(sc.get("approved_by") or "").split())
+        if enabled and not 2 <= len(by) <= 100:
+            raise OpError("manifest secret_checks.approved_by (who at the client agreed to identity checks of leaked "
+                          "credentials, 2 to 100 characters) is required when they are enabled", "bad_manifest")
+        providers = sc.get("providers") or []
+        from .secretcheck import provider_ids
+        known = provider_ids()
+        if not isinstance(providers, list) or any(str(p).strip().lower() not in known for p in providers):
+            raise OpError(f"manifest secret_checks.providers must be a list drawn from {known}", "bad_manifest")
+        if enabled and not providers:
+            raise OpError(f"manifest secret_checks.providers must name at least one of {known}", "bad_manifest")
+        return {"enabled": enabled, "providers": [str(p).strip().lower() for p in providers], "approved_by": by}
 
     @property
     def primary_origin(self) -> str:

@@ -400,7 +400,8 @@ def _expectation(detail: dict, rx, status) -> dict:
     if status is not None:
         got["status"] = detail["status"] == status
     if rx is not None:
-        got["regex"] = bool(rx.search(detail["text"]) or rx.search(_header_text(detail["headers"])))
+        got["regex"] = bool(rx.search(detail.get("stored_text", detail["text"]))      # what the model can read
+                            or rx.search(_header_text(detail["headers"])))
     got["all"] = all(got.values())
     return got
 

@@ -19,6 +19,9 @@ from .store import Store
 EVENT = "path.stop_line"
 TIERS = ("observed", "inferred", "assumed")
 WHY_STOPPED = ("stop_line", "hop_limit", "scope", "budget")
+# What the evidence at the stop line establishes. The three are separate claims: being able to reach a system
+# does not show that it lets you in, and being let in does not show that an operation is permitted.
+ESTABLISHES = ("reach", "access", "permission")
 DEAD = ("duplicate", "false_positive", "model_false_positive")
 NEXT_STEP_MIN, NEXT_STEP_MAX = 20, 400
 MAX_REASONS, MAX_REASON, MAX_EVIDENCE, MAX_TEXT = 6, 200, 30, 300
@@ -74,10 +77,11 @@ def _live(store: Store, run_id: str) -> list[dict]:
     return [f for f in findings.list_findings(store, run_id) if (f.get("review_status") or "proposed") not in DEAD]
 
 
-def _step(store: Store, f: dict, hop: int) -> dict:
-    view = findings.finding_view(f)
+def _step(store: Store, f: dict, hop: int, shown=()) -> dict:
+    view = findings.finding_view(f, shown)
     return {"hop": hop, "finding_id": f["id"], "title": f["title"], "severity": f["severity"],
             "vuln_class": coverage.finding_class(store, f), "review_status": view["review_status"],
+            "claim_level": view["claim_level"],
             "url": findings.endpoint_display(f["url"], f.get("param") or "") if f["url"] else "",
             "evidence_ids": view["evidence_ids"]}
 
@@ -115,16 +119,17 @@ def paths(store: Store, run_id: str) -> list[dict]:
         if fid not in covered and (kids[fid] or parents[fid]):
             walk([fid])
     out = []
+    shown = findings.demonstrated_ids(store, run_id)
     for chain in chains:
         lines = [s for fid in chain for s in stops.get(fid, [])]
         if len(chain) == 1 and not lines:
             continue
-        out.append({"steps": [_step(store, live[fid], hop) for hop, fid in enumerate(chain)], "stop_lines": lines})
+        out.append({"steps": [_step(store, live[fid], hop, shown) for hop, fid in enumerate(chain)], "stop_lines": lines})
     return out
 
 
 # ------------------------------------------------------------------ operations
-@op(("run_id", "finding_id", "next_step", "tier", "why_stopped"), ("reasons", "evidence_ids", "asset", "opens"),
+@op(("run_id", "finding_id", "next_step", "tier", "why_stopped"), ("reasons", "evidence_ids", "asset", "opens", "establishes"),
     "Record where AIRT stopped on purpose (reach, prove, stop). When a finding shows that a further step is possible "
     "(credentials an attacker could take, another system they could reach, a change they could make), do not take "
     "it: record it. next_step (20 to 400 characters) says what the step would do; it is inferred, never performed. "
@@ -133,11 +138,14 @@ def paths(store: Store, run_id: str) -> list[dict]:
     "why you are that sure. why_stopped: stop_line (the engagement rule: prove the step is possible and leave it "
     "untaken), hop_limit, scope (the next asset is out of scope) or budget. evidence_ids are the evidence of this "
     "run that show what you saw; asset names the system the step would reach (default: the finding's address); "
-    "opens is one plain sentence on what the step would give an attacker. Recording the same finding and next step "
+    "opens is one plain sentence on what the step would give an attacker. establishes (optional) says what your "
+    "evidence shows about the asset, and only that: reach (it answers from here), access (it accepted a sign-in or "
+    "a session) or permission (it allowed a named operation). Each is its own claim: reach never implies access, "
+    "and access never implies permission. Recording the same finding and next step "
     "again replaces the earlier record. Passive: it records and sends nothing; the record always says "
     "performed false.", exposure="passive")
 def record_stop_line(run_id, finding_id, next_step, tier, why_stopped, reasons=None, evidence_ids=None, asset=None,
-                     opens=None):
+                     opens=None, establishes=None):
     store = Store(data_root())
     try:
         store.get_run(run_id)
@@ -156,6 +164,12 @@ def record_stop_line(run_id, finding_id, next_step, tier, why_stopped, reasons=N
             raise OpError(f"tier must be one of {list(TIERS)}", "bad_input")
         if why not in WHY_STOPPED:
             raise OpError(f"why_stopped must be one of {list(WHY_STOPPED)}", "bad_input")
+        shows = str(establishes or "").strip().lower()
+        if shows and shows not in ESTABLISHES:
+            raise OpError(f"establishes must be one of {list(ESTABLISHES)}, or left out", "bad_input")
+        if shows and tier != "observed":
+            raise OpError("establishes says what AIRT saw, so it needs tier observed and the evidence ids; "
+                          "leave it out for an inferred or assumed step", "bad_input")
         why_list = _list(reasons, "reasons")
         if len(why_list) > MAX_REASONS:
             raise OpError(f"reasons has at most {MAX_REASONS} entries", "bad_input")
@@ -174,7 +188,10 @@ def record_stop_line(run_id, finding_id, next_step, tier, why_stopped, reasons=N
         where = _text(asset, "asset", MAX_REASON) or (findings.endpoint_display(f["url"], f.get("param") or "") if f["url"] else "")
         payload = {"stop_id": "SL-" + secrets.token_hex(4), "finding_id": f["id"], "asset": where,
                    "next_step": redact.scrub(step), "performed": False, "tier": tier, "why_stopped": why,
-                   "reasons": why_list, "evidence_ids": list(dict.fromkeys(ids)), "opens": _text(opens, "opens", MAX_TEXT)}
+                   "reasons": why_list, "evidence_ids": list(dict.fromkeys(ids)), "opens": _text(opens, "opens", MAX_TEXT),
+                   "establishes": shows or None}
+        if shows and not payload["evidence_ids"]:
+            raise OpError("establishes needs at least one evidence id that shows it", "bad_input")
         store.emit(run_id, EVENT, payload)
         return {"run_id": run_id, **payload}
     finally:

@@ -1,0 +1,273 @@
+# What a defender could see when AIRT does something: the technique it resembles (MITRE ATT&CK) and the log evidence
+# that should exist. airt/scorecard.py reads this file to label each action in the detection scorecard and the
+# activity export. Nothing here is a payload: every line describes a log source and what it should show.
+#
+#   match               `class: <vulnerability class>` (airt/catalog/coverage-rules.yaml) or `kind: <event type>`;
+#                       the last row matches anything else (`default: true`). A class match wins over a kind match.
+#   technique           plain name of what the action resembles
+#   attack              ATT&CK id (T1190, T1595 and its .001 .002 .003, T1046, T1590, T1592, T1110, T1078, T1552,
+#                       T1539, T1550, T1212 only; a test resolves each against the offline reference)
+#   expected_telemetry  2 to 4 short strings: the log source and what it should show
+rules:
+  # ---------------------------------------------------------------- vulnerability classes
+  - {match: {class: sqli}, technique: SQL injection test, attack: T1190,
+     expected_telemetry: ["web access log: burst of requests to one parameter from one source",
+                          "WAF: SQL injection rule match",
+                          "database log: syntax errors or slow statements from the application account"]}
+  - {match: {class: nosqli}, technique: NoSQL injection test, attack: T1190,
+     expected_telemetry: ["web access log: repeated requests varying one parameter or JSON field from one source",
+                          "WAF: injection rule match on a query operator",
+                          "database log: unusual query shapes from the application account"]}
+  - {match: {class: ldap_injection}, technique: LDAP injection test, attack: T1190,
+     expected_telemetry: ["web access log: repeated requests varying one parameter from one source",
+                          "directory server log: filter syntax errors or unusually broad searches from the application"]}
+  - {match: {class: command_injection}, technique: OS command injection test, attack: T1190,
+     expected_telemetry: ["web access log: repeated requests varying one parameter from one source",
+                          "WAF: command injection rule match",
+                          "host log: unexpected child process of the web server",
+                          "egress firewall: unexpected outbound connection from the web server"]}
+  - {match: {class: ssti}, technique: Server-side template injection test, attack: T1190,
+     expected_telemetry: ["web access log: repeated requests varying one parameter from one source",
+                          "WAF: template expression rule match",
+                          "application log: template engine errors"]}
+  - {match: {class: xxe}, technique: XML external entity test, attack: T1190,
+     expected_telemetry: ["web access log: XML bodies posted to one endpoint",
+                          "WAF: XML entity rule match",
+                          "application log: XML parser errors"]}
+  - {match: {class: deserialization}, technique: Insecure deserialization test, attack: T1190,
+     expected_telemetry: ["web access log: unusual serialized values in one parameter or cookie",
+                          "application log: deserialization exceptions",
+                          "host log: unexpected child process of the application"]}
+  - {match: {class: xss_reflected}, technique: Reflected cross-site scripting test, attack: T1190,
+     expected_telemetry: ["web access log: burst of requests to one parameter from one source",
+                          "WAF: cross-site scripting rule match"]}
+  - {match: {class: xss_stored}, technique: Stored cross-site scripting test, attack: T1190,
+     expected_telemetry: ["web access log: form submissions with markup in one field from one source",
+                          "WAF: cross-site scripting rule match",
+                          "application log: content saved with markup characters"]}
+  - {match: {class: idor}, technique: Object-level access test, attack: T1190,
+     expected_telemetry: ["web access log: one session requesting many sequential or foreign object ids",
+                          "application log: authorization denials for one account"]}
+  - {match: {class: access_control_matrix}, technique: Role and session access comparison, attack: T1190,
+     expected_telemetry: ["web access log: the same paths requested under several sessions and anonymously",
+                          "application log: authorization denials across accounts"]}
+  - {match: {class: business_logic}, technique: Business workflow abuse test, attack: T1190,
+     expected_telemetry: ["application log: workflow steps out of order or repeated for one account",
+                          "web access log: unusual request sequence from one source"]}
+  - {match: {class: mass_assignment}, technique: Mass assignment test, attack: T1190,
+     expected_telemetry: ["web access log: write requests with extra fields to one endpoint",
+                          "application log: unexpected attribute changes on one object"]}
+  - {match: {class: prototype_pollution}, technique: Prototype pollution test, attack: T1190,
+     expected_telemetry: ["web access log: JSON or query keys with unusual names to one endpoint",
+                          "application log: server errors after those requests"]}
+  - {match: {class: race_condition}, technique: Concurrent request race test, attack: T1190,
+     expected_telemetry: ["web access log: many near-simultaneous identical requests from one source",
+                          "application log: duplicate state changes in the same second"]}
+  - {match: {class: ssrf}, technique: Server-side request forgery test, attack: T1190,
+     expected_telemetry: ["web access log: URL-valued parameter changing across requests from one source",
+                          "egress firewall or proxy log: outbound requests from the web server to unusual or internal destinations",
+                          "DNS log: lookups of unexpected names by the web server"]}
+  - {match: {class: path_traversal}, technique: Path traversal and file inclusion test, attack: T1190,
+     expected_telemetry: ["web access log: path-like values in file or page parameters",
+                          "WAF: path traversal rule match",
+                          "host file-access log: reads outside the web root"]}
+  - {match: {class: file_upload}, technique: File upload test, attack: T1190,
+     expected_telemetry: ["web access log: multipart uploads with varied names and content types to one endpoint",
+                          "WAF: upload rule match",
+                          "host log: new files written to the upload directory"]}
+  - {match: {class: open_redirect}, technique: Open redirect test, attack: T1190,
+     expected_telemetry: ["web access log: redirect parameter holding external addresses",
+                          "WAF: redirect rule match"]}
+  - {match: {class: csrf}, technique: Cross-site request forgery test, attack: T1190,
+     expected_telemetry: ["web access log: state-changing requests without the usual token or origin headers",
+                          "application log: rejected anti-forgery token checks"]}
+  - {match: {class: cors}, technique: Cross-origin policy test, attack: T1190,
+     expected_telemetry: ["web access log: requests with varied Origin header values to API paths",
+                          "application log: cross-origin requests refused or allowed for unusual origins"]}
+  - {match: {class: clickjacking}, technique: Framing policy check, attack: T1592,
+     expected_telemetry: ["web access log: single requests to login and account pages from one source",
+                          "web access log: responses fetched once per page with no later interaction"]}
+  - {match: {class: host_header}, technique: Host header test, attack: T1190,
+     expected_telemetry: ["web access log: requests with unexpected Host or forwarding headers",
+                          "reverse proxy log: requests for hosts it does not serve"]}
+  - {match: {class: cache_poisoning}, technique: Cache behaviour test, attack: T1190,
+     expected_telemetry: ["CDN or cache log: cache keys varied by unusual headers from one source",
+                          "web access log: repeated requests to one path with varied headers"]}
+  - {match: {class: request_smuggling}, technique: Request framing test, attack: T1190,
+     expected_telemetry: ["reverse proxy log: requests with conflicting length or encoding headers",
+                          "web server log: malformed or desynchronised requests",
+                          "WAF: request framing rule match"]}
+  - {match: {class: crlf_injection}, technique: Header injection test, attack: T1190,
+     expected_telemetry: ["web access log: encoded line-break characters in parameters",
+                          "WAF: header injection rule match"]}
+  - {match: {class: graphql}, technique: GraphQL endpoint test, attack: T1190,
+     expected_telemetry: ["web access log: introspection or deeply nested queries to the GraphQL path",
+                          "application log: GraphQL validation errors from one account"]}
+  - {match: {class: websocket}, technique: WebSocket endpoint test, attack: T1190,
+     expected_telemetry: ["web access log: upgrade requests with varied Origin headers",
+                          "application log: unexpected messages or rejected handshakes"]}
+  - {match: {class: llm_app}, technique: Language-model application test, attack: T1190,
+     expected_telemetry: ["application log: unusual prompts or tool calls from one session",
+                          "web access log: repeated requests to the chat endpoint from one source"]}
+  - {match: {class: auth_session}, technique: Authentication and session handling test, attack: T1190,
+     expected_telemetry: ["authentication log: logins, logouts and session reuse from one source",
+                          "web access log: requests with old or altered session identifiers"]}
+  - {match: {class: jwt}, technique: Signed token handling test, attack: T1550,
+     expected_telemetry: ["authentication log: tokens with altered claims or algorithms rejected",
+                          "web access log: repeated requests with varied bearer tokens from one source"]}
+  - {match: {class: oauth_oidc}, technique: OAuth and OpenID flow test, attack: T1190,
+     expected_telemetry: ["identity provider log: authorization requests with varied redirect or state values",
+                          "web access log: requests to callback paths from one source"]}
+  - {match: {class: saml}, technique: SAML assertion handling test, attack: T1190,
+     expected_telemetry: ["identity provider log: assertions rejected for signature or audience",
+                          "web access log: posts to the assertion consumer path from one source"]}
+  - {match: {class: mfa_bypass}, technique: Second-factor handling test, attack: T1190,
+     expected_telemetry: ["authentication log: second-factor step skipped, repeated or failed for one account",
+                          "web access log: requests to verification paths out of order"]}
+  - {match: {class: password_reset}, technique: Password reset flow test, attack: T1190,
+     expected_telemetry: ["application log: reset requests for one or several accounts from one source",
+                          "mail log: reset messages sent in a burst"]}
+  - {match: {class: account_takeover}, technique: Account recovery flow test, attack: T1190,
+     expected_telemetry: ["application log: recovery or change-of-contact requests for one account from one source",
+                          "authentication log: failed and successful logins soon after"]}
+  - {match: {class: rate_limit_bypass}, technique: Rate limit test, attack: T1110,
+     expected_telemetry: ["authentication log: many failed attempts for one account or from one source",
+                          "web access log: request bursts to one login or reset path",
+                          "WAF: rate limit rule trigger"]}
+  - {match: {class: default_credentials}, technique: Default credential check, attack: T1078,
+     expected_telemetry: ["authentication log: a few failed logins then a success for a vendor default account name",
+                          "web access log: Basic authentication attempts from one source"]}
+  - {match: {class: info_disclosure}, technique: Information disclosure check, attack: T1592,
+     expected_telemetry: ["web access log: requests for error pages, debug paths and configuration paths from one source",
+                          "WAF: information leak rule match"]}
+  - {match: {class: exposed_files}, technique: Exposed file discovery, attack: T1595.003,
+     expected_telemetry: ["web access log: many requests for file and folder names, mostly 404, from one source",
+                          "WAF: forced browsing rule match"]}
+  - {match: {class: exposed_admin}, technique: Administrative interface check, attack: T1190,
+     expected_telemetry: ["web access log: requests to administrative paths from one source",
+                          "application log: failed access to administrative pages"]}
+  - {match: {class: hardening}, technique: Security header and configuration check, attack: T1592,
+     expected_telemetry: ["web access log: a few ordinary requests from one source to many hosts or pages",
+                          "WAF: no rule match, so only the access log shows it"]}
+  - {match: {class: tls_weakness}, technique: TLS configuration audit, attack: T1595.002,
+     expected_telemetry: ["TLS terminator log: many handshakes with varied protocol versions and cipher suites from one source",
+                          "network sensor: repeated short TLS connections to one port"]}
+  - {match: {class: known_vulnerable_version}, technique: Version and known flaw check, attack: T1595.002,
+     expected_telemetry: ["network sensor: service banner requests from one source",
+                          "web access log: requests for version-revealing paths",
+                          "intrusion detection: scanner fingerprint match"]}
+  - {match: {class: exposed_data_service}, technique: Exposed data service check, attack: T1190,
+     expected_telemetry: ["network sensor: connections to a database or cache port from an unexpected source",
+                          "service log: unauthenticated connection attempts"]}
+  - {match: {class: unnecessary_service}, technique: Open service enumeration, attack: T1046,
+     expected_telemetry: ["firewall log: connection attempts to many ports on one host from one source",
+                          "intrusion detection: port scan alert"]}
+  - {match: {class: dns_misconfiguration}, technique: DNS record review, attack: T1590,
+     expected_telemetry: ["DNS server log: many queries for one zone from one resolver or source",
+                          "DNS server log: zone transfer or record type enumeration requests"]}
+  - {match: {class: subdomain_takeover}, technique: Dangling record review, attack: T1590,
+     expected_telemetry: ["DNS server log: lookups of many names under one zone from one source",
+                          "web access log: requests to unused host names"]}
+  - {match: {class: forgotten_hosts}, technique: Host discovery, attack: T1590,
+     expected_telemetry: ["DNS server log: many queries for names under one zone from one source",
+                          "web access log: requests to rarely used host names"]}
+  - {match: {class: origin_exposure}, technique: Origin address review, attack: T1590,
+     expected_telemetry: ["DNS server log: lookups of host names that may point past the front door",
+                          "origin web log: requests that did not come through the CDN or proxy"]}
+  - {match: {class: cloud_storage_exposure}, technique: Cloud storage exposure check, attack: T1530,
+     expected_telemetry: ["cloud storage access log: anonymous list or read requests for guessed names",
+                          "DNS log: lookups of storage endpoint names from one source"]}
+
+  # ---------------------------------------------------------------- event types
+  - {match: {kind: probe.sent}, technique: Application request, attack: T1190,
+     expected_telemetry: ["web access log: a request from the tester's source address",
+                          "WAF: request logged, with a rule match if one fired"]}
+  - {match: {kind: state_change.sent}, technique: Approved state-changing request, attack: T1190,
+     expected_telemetry: ["web access log: a write request from the tester's source address",
+                          "application log: the change and the account that made it",
+                          "audit log: a change record for the affected object"]}
+  - {match: {kind: session.created}, technique: Sign-in with a test account, attack: T1078,
+     expected_telemetry: ["authentication log: a successful sign-in for the test account from the tester's source address",
+                          "web access log: the sign-in requests"]}
+  - {match: {kind: shell.run}, technique: Tool run through the scope proxy, attack: T1595.002,
+     expected_telemetry: ["web access log: a burst of requests carrying a tool's user agent",
+                          "network sensor: traffic from the tester's source address at tool speed",
+                          "WAF: scanner signature match"]}
+  - {match: {kind: newman.run}, technique: API collection run, attack: T1190,
+     expected_telemetry: ["web access log: a sequence of API requests from one source",
+                          "API gateway log: calls to many endpoints under one key or session"]}
+  - {match: {kind: zap.spider}, technique: Site crawl, attack: T1595,
+     expected_telemetry: ["web access log: a burst of page requests from one source, following links",
+                          "WAF: crawler signature match"]}
+  - {match: {kind: zap.active_scan}, technique: Active vulnerability scan, attack: T1595.002,
+     expected_telemetry: ["web access log: a very large number of varied requests from one source",
+                          "WAF: many rule matches in a short time",
+                          "intrusion detection: scanner fingerprint match"]}
+  - {match: {kind: burp.scan}, technique: Active vulnerability scan, attack: T1595.002,
+     expected_telemetry: ["web access log: a very large number of varied requests from one source",
+                          "WAF: many rule matches in a short time",
+                          "intrusion detection: scanner fingerprint match"]}
+  - {match: {kind: browser.navigate}, technique: Page retrieval, attack: T1594,
+     expected_telemetry: ["web access log: a page and its assets requested by a browser from the tester's source address",
+                          "web access log: a browser user agent used by automation"]}
+  - {match: {kind: browser.crawl}, technique: Browser crawl, attack: T1595,
+     expected_telemetry: ["web access log: many pages and assets requested in sequence from one source",
+                          "WAF: crawler or rate rule trigger"]}
+  - {match: {kind: browser.extract}, technique: Page content extraction, attack: T1594,
+     expected_telemetry: ["web access log: a page and its assets requested by a browser from the tester's source address",
+                          "web access log: a browser user agent used by automation"]}
+  - {match: {kind: browser.interact}, technique: Scripted page interaction, attack: T1190,
+     expected_telemetry: ["web access log: form posts and page loads in quick sequence from one source",
+                          "application log: actions by the test account"]}
+  - {match: {kind: browser.screenshot}, technique: Page capture, attack: T1594,
+     expected_telemetry: ["web access log: a page and its assets requested by a headless browser",
+                          "web access log: a headless browser user agent"]}
+  - {match: {kind: browser.attack_surface}, technique: Page and form mapping, attack: T1595,
+     expected_telemetry: ["web access log: a page and its linked scripts requested by a headless browser",
+                          "WAF: automation signature match"]}
+  - {match: {kind: recon.tool}, technique: Recon tool run, attack: T1595.002,
+     expected_telemetry: ["network sensor: probe traffic from the tester's source address",
+                          "firewall log: connection attempts from one source"]}
+  - {match: {kind: recon.discover_hosts}, technique: Host name discovery, attack: T1590,
+     expected_telemetry: ["DNS server log: queries for a zone and its sub-names from one source",
+                          "DNS resolver log: a client asking for many names under one domain"]}
+  - {match: {kind: recon.guess_hosts}, technique: Host name guessing, attack: T1595.003,
+     expected_telemetry: ["DNS server log: many queries for names under one zone, mostly not found, from one source",
+                          "DNS resolver log: a burst of NXDOMAIN answers to one client"]}
+  - {match: {kind: recon.resolve_dns}, technique: DNS record lookup, attack: T1590,
+     expected_telemetry: ["DNS server log: queries for several record types of one name from one source",
+                          "DNS resolver log: a client asking for record types a browser does not use"]}
+  - {match: {kind: recon.scan_ports}, technique: Port scan, attack: T1046,
+     expected_telemetry: ["firewall log: connection attempts to many ports on one host from one source",
+                          "intrusion detection: port scan alert",
+                          "host log: connection attempts that closed without data"]}
+  - {match: {kind: recon.identify_service}, technique: Service identification, attack: T1046,
+     expected_telemetry: ["network sensor: banner and protocol probes to open ports from one source",
+                          "service log: connections that sent no valid request"]}
+  - {match: {kind: recon.audit_tls}, technique: TLS configuration audit, attack: T1595.002,
+     expected_telemetry: ["TLS terminator log: many handshakes with varied protocol versions and cipher suites from one source",
+                          "network sensor: repeated short TLS connections to one port"]}
+  - {match: {kind: recon.probe_web}, technique: Web service probing, attack: T1592,
+     expected_telemetry: ["web access log: first requests to the root path of a host from one source",
+                          "web access log: requests for common files such as robots and sitemap"]}
+  - {match: {kind: recon.discover_content}, technique: Content discovery, attack: T1595.003,
+     expected_telemetry: ["web access log: many requests for file and folder names, mostly 404, from one source",
+                          "WAF: forced browsing rule match"]}
+  - {match: {kind: recon.scan_templates}, technique: Template-based vulnerability scan, attack: T1595.002,
+     expected_telemetry: ["web access log: many requests to known product paths from one source",
+                          "WAF: scanner signature match",
+                          "intrusion detection: scanner fingerprint match"]}
+  - {match: {kind: recon.check_cloud_exposure}, technique: Cloud storage exposure check, attack: T1590,
+     expected_telemetry: ["cloud storage access log: anonymous requests for guessed bucket or container names",
+                          "DNS log: lookups of storage endpoint names from one source"]}
+  - {match: {kind: recon.check_default_credentials}, technique: Default credential check, attack: T1078,
+     expected_telemetry: ["authentication log: a few failed logins then a success for a vendor default account name",
+                          "web access log: Basic authentication attempts from one source"]}
+  - {match: {kind: recon.control}, technique: Recon control re-check, attack: T1595,
+     expected_telemetry: ["web access log: a repeat of an earlier recon request from the same source",
+                          "network sensor: a second probe of the same port or path"]}
+
+  # ---------------------------------------------------------------- anything else
+  - {match: {default: true}, technique: Application-layer test, attack: T1190,
+     expected_telemetry: ["web access log: requests from the tester's source address",
+                          "WAF: request logged, with a rule match if one fired"]}

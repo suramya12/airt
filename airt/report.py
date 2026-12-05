@@ -15,7 +15,7 @@ import re
 import uuid
 from pathlib import Path
 
-from . import __version__, auditlog, components, coverage as coverage_engine, critique, findings, paths, report_components, report_paths, report_surface
+from . import __version__, auditlog, components, coverage as coverage_engine, critique, findings, paths, markers, report_components, report_markers, report_paths, report_scorecard, report_surface, scorecard
 from .common import OpError, data_root, now_iso
 from .evidence import checked_bytes
 from .ops import _truthy, op
@@ -63,12 +63,26 @@ SCHEMA_DOC = {
                     "records a further step AIRT found possible and did not take.",
     "controls": "waf: the firewall blocks AIRT met {blocks, by_waf, by_class, first_block}, or null when there were none. "
                 "Blocked requests are never counted as tests.",
+    "detection_scorecard": "The actions AIRT sent to the target (each with a correlation id A-nnnnnn) and the verdicts the "
+                           "defenders gave: actions, reviewed, by_verdict {not_reviewed, detected, detected_late, not_detected, "
+                           "telemetry_unavailable}, by_technique[] and by_class[] {actions, blocked_by_control, verdicts, first_ts, "
+                           "last_ts}, response_observations {blocked_by_control, by_control} and window. Verdicts come only from the "
+                           "defenders; not_reviewed means nobody looked.",
     "secret_leads": "Secrets the target's responses showed, masked only: kind, rule, masked, fingerprint, opens, seen[], "
-                    "evidence_ids[]. The value is never kept.",
+                    "evidence_ids[], validation (untested|suspected|client_confirmed|invalid), validation_by, validation_at "
+                    "and identity_check (null, or {outcome accepted|rejected|error, provider, at, identity, proves, "
+                    "does_not_prove} from one approved request to the issuing provider). The value is never kept.",
+    "proof_markers": "Synthetic records AIRT wrote into a destination the client approved: marker_id, finding_id, "
+                     "destination, status (planned|declined|approved|placed|removed|left_by_agreement|cleanup_failed|"
+                     "expired_not_removed), placed_at, expires_at, owner and cleanup. A marker shows a write was possible "
+                     "and nothing more.",
     "findings[].severity": "critical|high|medium|low|info as given by the source; unrated when empty.",
     "findings[].source_kind": "tool (scanner import), model (propose_finding) or analyst.",
     "findings[].review_status": "proposed|validated|model_false_positive|confirmed|false_positive|duplicate. "
                                 "Only confirmed and false_positive are the analyst's decision.",
+    "findings[].claim_level": "discovered (AIRT or a tool saw a sign of it), verified (AIRT replayed the proof with a "
+                              "control request, or the analyst confirmed it) or demonstrated (its effect was shown "
+                              "with a change the analyst approved).",
     "findings[].evidence": "[{id, path}] evidence cited by the finding; path is relative to this report folder "
                            "(evidence/<id>.<ext>).",
     "findings[].validation_evidence": "[{id, path}] replays made by validate_finding.",
@@ -213,7 +227,7 @@ def _count(store: Store, run_id: str, type_: str) -> int:
 
 
 def _finding_entry(store: Store, f: dict, out_dir: Path, warnings: set, checks: dict | None = None) -> dict:
-    v = findings.finding_view(f)
+    v = findings.finding_view(f, findings.demonstrated_ids(store, f["run_id"]))
     score, version = None, None
     if v["cvss_vector"] and str(v["cvss_vector"]).startswith("CVSS:4.0/"):
         score, version = f.get("cvss_score"), "4.0"
@@ -323,6 +337,8 @@ def collect(store: Store, run_id: str, out_dir: Path | None = None) -> dict:
         "attack_surface": surface,
         "components": components.report_data(store, run_id),
         **paths.report_data(store, run_id),
+        "detection_scorecard": scorecard.report_data(store, run_id),
+        "proof_markers": markers.report_data(store, run_id),
         "model_verdicts": [{"row_id": r["row_id"], "title": r["title"], "airt_verdict": r["verdict"],
                             **notes[r["row_id"]]} for r in rows if r["row_id"] in notes],
         "findings": entries, "scanner_imports": scanner, "integrity_warnings": sorted(warnings),
@@ -397,7 +413,7 @@ def prepare(store: Store, d: dict, final: bool, retest_of=None) -> tuple[dict, d
                 e["references"] = refs
         details.append({
             "finding_id": e["finding_id"], "title": e["title"], "severity": e["severity"], "status": e["review_status"],
-            "override_text": override_text(e),
+            "claim": e.get("claim_level") or "discovered", "override_text": override_text(e),
             "cwe_text": f"CWE-{e['cwe']}" if e["cwe"] else "Not provided", "owasp_text": e["owasp"] or "Not provided",
             "cvss_text": f"{e['cvss_score']} (CVSS {e['cvss_version']})" if e["cvss_score"] is not None else "Not provided",
             "vector_text": vec or "Not provided", "observation": e["observation"], "impact": e["impact"],
@@ -449,7 +465,7 @@ def _md_retests(section: dict) -> list[str]:
 # ------------------------------------------------------------------ Markdown
 def _md_finding(e: dict, dups: dict) -> list[str]:
     out = [f"#### {_md(e['title'])} ({e['finding_id']})", ""]
-    meta = [f"status: **{e['review_status']}**", f"source: {e['source_kind']}"]
+    meta = [f"status: **{e['review_status']}**", f"claim: {e.get('claim_level') or 'discovered'}", f"source: {e['source_kind']}"]
     for label, key in (("CWE", "cwe"), ("OWASP", "owasp"), ("param", "param")):
         if e[key]:
             meta.append(f"{label}: {_md(e[key])}")
@@ -535,6 +551,10 @@ def render_md(d: dict, ctx: dict) -> str:
         out += [""] + report_surface.render_md(d["attack_surface"], ctx["details"], d["findings"])[:-1]
     if report_paths.has_section(d.get("attack_paths"), d.get("controls")):
         out += [""] + report_paths.render_md(d["attack_paths"], d["controls"])[:-1]
+    if report_scorecard.has_section(d.get("detection_scorecard")):
+        out += [""] + report_scorecard.render_md(d["detection_scorecard"])[:-1]
+    if report_markers.has_section(d.get("proof_markers")):
+        out += [""] + report_markers.render_md(d["proof_markers"])[:-1]
     if d.get("components"):
         out += [""] + report_components.render_md(d["components"])[:-1]
     if d.get("secret_leads"):

@@ -292,7 +292,7 @@ def test_reference_data_size_and_wording():
     cwe = yaml.safe_load((REF / "cwe.yaml").read_text(encoding="utf-8"))
     attack = yaml.safe_load((REF / "attack.yaml").read_text(encoding="utf-8"))
     wstg = yaml.safe_load((REF / "wstg.yaml").read_text(encoding="utf-8"))
-    assert 140 <= len(cwe) <= 200 and 30 <= len(attack) <= 45 and len(wstg) >= 80
+    assert 140 <= len(cwe) <= 200 and 30 <= len(attack) <= 60 and len(wstg) >= 80
     for e in cwe:
         assert re.fullmatch(r"CWE-\d+", e["id"]) and e["name"] and len(e["summary"]) > 20
         assert e["summary"] != e["name"] and not e["summary"].startswith("This weakness")

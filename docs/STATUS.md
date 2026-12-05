@@ -1,6 +1,6 @@
 # AIRT build status
 
-Updated 2026-12-05. v2.5.0 (firewall-block detection, component inventory with known-vulnerable leads, masked leaked-secret leads, stop-line records and attack paths in the report, impact-first order, five more stack packs, console Go and host mapping, the lab's inner segment; on top of 2.1.0: network scope, recon operations, gated container firewall, infrastructure classes, attack-surface report, guard hook, lab and scorer). No model has driven 2.5.0 against the lab yet: the benchmark numbers are from 2.1.0. Resume work from "Next" below; the package table is in [ROADMAP.md](ROADMAP.md).
+Updated 2026-12-05. v2.6.0 (claim levels and gate G11, reach/access/permission on stop lines, the credential validation queue, leaked keys masked in stored evidence, the opt-in identity check, opt-in proof markers, the detection scorecard with its activity export, and the console's Command view; on top of 2.5.0: firewall-block detection, component inventory with known-vulnerable leads, masked leaked-secret leads, stop-line records and attack paths in the report, impact-first order, five more stack packs, console Go and host mapping, the lab's inner segment; on top of 2.1.0: network scope, recon operations, gated container firewall, infrastructure classes, attack-surface report, guard hook, lab and scorer). No model has driven 2.5.0 or 2.6.0 against the lab yet: the benchmark numbers are from 2.1.0. Resume work from "Next" below; the package table is in [ROADMAP.md](ROADMAP.md).
 
 Tested on: Windows 11 Home (build 26300), Python 3.12.10, Playwright 1.49.1 (Chromium 1148),
 Codex CLI 0.172.0. Linux: lint, type check, release checks, 703 unit tests and 109 live tests pass in a Debian 12
@@ -131,7 +131,10 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 
 ## Next (in order)
 
-The first items are the open proofs of 2.5.0 (details per package in [ROADMAP.md](ROADMAP.md)):
+The first items are the open proofs of 2.5.0 and 2.6.0 (details per package in [ROADMAP.md](ROADMAP.md)):
+
+- Drive 2.6.0 with a model: the identity check, a proof marker with its undo, and a scorecard filled from a defence
+  team's file have unit tests and no model run. The identity check has never called a real provider.
 
 - Drive 2.5.0 with a model against the lab and against a web application behind a firewall, and fix what the runs
   show: firewall labelling, component leads, secret leads and stop-line records have unit tests and no model run.

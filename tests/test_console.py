@@ -22,7 +22,8 @@ from .test_builtin_chat import http, running
 from .test_intake_ui import StubEngine, pilot_env, progress, wait_for  # noqa: F401  (pilot_env is a fixture)
 
 BASE = {"authorization_ref": "Case 314", "environment": "test"}
-NEW_ROUTES = (("GET", "/findings?run_id=RUN-x"), ("GET", "/events?run_id=RUN-x"),
+NEW_ROUTES = (("GET", "/findings?run_id=RUN-x"), ("GET", "/events?run_id=RUN-x"), ("GET", "/command?run_id=RUN-x"),
+              ("POST", "/export/activity"), ("POST", "/export/secrets"),
               ("POST", "/run/pause"), ("POST", "/run/resume"), ("POST", "/run/stop"), ("POST", "/report/ticket"),
               ("GET", "/inventory?run_id=RUN-x"), ("POST", "/scope/request"), ("POST", "/recon/discover"),
               ("POST", "/recon/map"), ("GET", "/recon/progress?run_id=RUN-x"))
@@ -88,7 +89,8 @@ def test_run_controls_reach_only_three_operations(workspace, monkeypatch):
             assert call(server, path, {"run_id": run["run_id"]})[0] == 404
         assert seen == ["pause", "resume", "stop"]
     page = (Path(ui.__file__).with_name("index.html")).read_text(encoding="utf-8")
-    for name in ("authorize_active", "amend_scope", "review_finding", "decide_retest", "decide"):
+    for name in ("authorize_active", "amend_scope", "review_finding", "decide_retest", "decide", "record_detection",
+                 "record_secret_status", "record_marker_cleanup", "check_secret", "plan_marker"):
         assert name not in page
     assert set(re.findall(r'api\("/run/" \+ name', page)) and "/run/" not in page.replace('"/run/" + name', "")
 
@@ -140,7 +142,8 @@ def test_findings_route_returns_reduced_fields_only(workspace):
         status, out = call(server, "/findings?run_id=" + run_id)
         assert status == 200 and len(out["findings"]) == 1
         item = out["findings"][0]
-        assert item == {"id": f["id"], "title": "Reflected XSS", "severity": "high", "status": "proposed", "urls": 2}
+        assert item == {"id": f["id"], "title": "Reflected XSS", "severity": "high", "status": "proposed", "urls": 2,
+                        "claim": "discovered"}
         assert "planted-tool-ref" not in json.dumps(out) and "/search" not in json.dumps(out)
         assert call(server, "/findings?run_id=RUN-nope")[0] == 400
         assert call(server, "/findings")[0] == 400
@@ -582,7 +585,8 @@ def test_scope_request_records_one_waiting_amendment_and_changes_no_scope(worksp
 
 
 def test_ui_source_never_passes_an_approving_operation_to_the_bridge():
-    forbidden = {"amend_scope", "authorize_active", "decide", "review_finding", "decide_retest"}
+    forbidden = {"amend_scope", "authorize_active", "decide", "review_finding", "decide_retest", "record_detection",
+                 "record_secret_status", "record_marker_cleanup", "check_secret", "plan_marker"}
     tree = ast.parse(Path(ui.__file__).read_text(encoding="utf-8"))
     invoked, routes = set(), set()
     for node in ast.walk(tree):
@@ -597,6 +601,10 @@ def test_ui_source_never_passes_an_approving_operation_to_the_bridge():
     assert not any(word in route for route in routes for word in forbidden)
     assert not (invoked | set(ui.RUN_CONTROLS.values())) & forbidden
     assert {"inventory", "request_scope_amendment", "discover_hosts"} <= invoked
+    assert "/command" in routes and set(ui.EXPORTS) == {"/export/activity", "/export/secrets"}
+    assert {op for op, _ in ui.EXPORTS.values()} == {"export_activity", "export_secret_queue"}
+    assert {"detection_scorecard", "list_paths", "list_secrets", "list_markers"} <= {
+        n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
     allowed_recon = {"discover_hosts", "resolve_dns", "scan_ports", "identify_service", "audit_tls", "probe_web"}
     never = {"discover_content", "scan_templates", "check_default_credentials", "check_cloud_exposure", "guess_hosts"}
     stage = ast.parse(Path(recon_stage.__file__).read_text(encoding="utf-8"))
@@ -1138,5 +1146,173 @@ def test_browser_discovered_hosts_default_ticks_and_button(workspace, monkeypatc
             page.get_by_role("button", name="Request scope for selected hosts").click()
             expect(page.locator("#scopeNote")).to_contain_text("recorded. To approve it, run this in your terminal:")
             expect(page.locator("#scopeCommand")).to_contain_text("amend_scope")
+        finally:
+            browser.close()
+
+
+# ---------------------------------------------------------------- command view
+COMMAND_KEYS = {"run_id", "scorecard", "paths", "secrets", "markers", "errors"}
+PLANTED = {
+    "detection_scorecard": {"run_id": "R", "actions": 3, "reviewed": 1, "note": "planted-note",
+                            "by_verdict": {"not_reviewed": 2, "detected": 1, "detected_late": 0, "not_detected": 0,
+                                           "telemetry_unavailable": 0},
+                            "by_technique": [{"attack_id": "T1190", "technique": "Exploit Public-Facing Application",
+                                              "actions": 3, "blocked_by_control": 1, "first_ts": "planted-ts",
+                                              "verdicts": {"not_reviewed": 2, "detected": 1, "detected_late": 0,
+                                                           "not_detected": 0, "telemetry_unavailable": 0}}],
+                            "by_class": [{"test_class": "planted-class"}]},
+    "list_paths": {"run_id": "R", "count": 1, "note": "planted-note", "controls": {"waf": None},
+                   "paths": [{"steps": [{"hop": 0, "finding_id": "F-1", "title": "SQL injection", "severity": "high",
+                                         "claim_level": "demonstrated", "evidence_ids": ["EV-planted"], "url": "planted-url"}],
+                              "stop_lines": [{"stop_id": "SL-1", "finding_id": "F-1", "asset": "db.example.test",
+                                              "next_step": "Read the user table", "tier": "observed",
+                                              "why_stopped": "stop_line", "establishes": "access", "opens": "planted-opens",
+                                              "evidence_ids": ["EV-planted"], "performed": False}]}]},
+    "list_secrets": {"run_id": "R", "count": 1, "note": "planted-note",
+                     "by_validation": {"untested": 1, "suspected": 0, "client_confirmed": 0, "invalid": 0},
+                     "leads": [{"kind": "aws_key", "rule": "planted-rule", "masked": "AKIA...20", "fingerprint": "planted-fp",
+                                "opens": "planted-opens", "seen": ["https://a.test/x", "https://a.test/y"],
+                                "evidence_ids": ["EV-planted"], "validation": "untested",
+                                "identity_check": {"outcome": "valid", "provider": "aws", "identity": {"arn": "planted-arn"},
+                                                   "proves": "planted-proves", "at": "planted-at"}}]},
+    "list_markers": {"run_id": "R", "count": 1, "open": 1, "open_ids": ["M-1"], "note": "planted-note",
+                     "markers": [{"marker_id": "M-1", "finding_id": "F-1", "destination": "sandbox", "status": "placed",
+                                  "placed_at": "2026-12-05T10:00:00Z", "expires_at": "2026-12-06T10:00:00Z",
+                                  "owner": "planted-owner", "url": "planted-url", "decision_id": "planted-decision"}]},
+}
+
+
+def plant(monkeypatch, **override):
+    invoke = bridge.invoke
+
+    def fake(name, args):
+        if name in override:
+            return override[name]
+        if name in PLANTED:
+            return True, PLANTED[name]
+        return invoke(name, args)
+
+    monkeypatch.setattr(bridge, "invoke", fake)
+
+
+def test_command_route_needs_the_token_and_returns_the_exact_shape_for_an_empty_run(workspace):
+    ws = workspace()
+    with running(ui.LocalServer()) as server:
+        run_id = make_run(server, ws)["run_id"]
+        assert http(server, "/command?run_id=" + run_id, auth=False)[0] == 401
+        status, out = call(server, "/command?run_id=" + run_id)
+        assert status == 200 and set(out) == COMMAND_KEYS and out["errors"] == {} and out["run_id"] == run_id
+        assert out["scorecard"] == {"actions": 0, "reviewed": 0, "techniques": [], "by_verdict": dict.fromkeys(ui.COMMAND_VERDICTS, 0)}
+        assert out["paths"] == []
+        assert out["secrets"] == {"count": 0, "by_validation": {"untested": 0, "suspected": 0, "client_confirmed": 0,
+                                                                 "invalid": 0}, "leads": []}
+        assert out["markers"] == {"count": 0, "open": 0, "markers": []}
+        assert call(server, "/command")[0] == 400 and call(server, "/command?run_id=../x")[0] == 400
+        status, unknown = call(server, "/command?run_id=RUN-nope")           # each operation refuses: null plus its code
+        assert status == 200 and [unknown[k] for k in ("scorecard", "paths", "secrets", "markers")] == [None] * 4
+        assert set(unknown["errors"]) == {"scorecard", "paths", "secrets", "markers"} and all(unknown["errors"].values())
+
+
+def test_command_route_maps_the_fields_and_drops_everything_else(workspace, monkeypatch):
+    ws = workspace()
+    with running(ui.LocalServer()) as server:
+        run_id = make_run(server, ws)["run_id"]
+        plant(monkeypatch)
+        status, out = call(server, "/command?run_id=" + run_id)
+    assert status == 200 and set(out) == COMMAND_KEYS and out["errors"] == {}
+    assert out["scorecard"] == {"actions": 3, "reviewed": 1, "by_verdict": PLANTED["detection_scorecard"]["by_verdict"],
+                                "techniques": [{"technique": "Exploit Public-Facing Application", "attack": "T1190",
+                                                "actions": 3, "blocked_by_control": 1,
+                                                "verdicts": PLANTED["detection_scorecard"]["by_technique"][0]["verdicts"]}]}
+    assert out["paths"] == [{"title": "SQL injection", "steps": [{"finding_id": "F-1", "title": "SQL injection",
+                                                                "severity": "high", "claim_level": "demonstrated"}],
+                             "stop_lines": [{"asset": "db.example.test", "next_step": "Read the user table",
+                                             "tier": "observed", "establishes": "access", "why_stopped": "stop_line"}]}]
+    assert out["secrets"]["leads"] == [{"kind": "aws_key", "masked": "AKIA...20", "seen": 2, "validation": "untested",
+                                        "identity_check": {"outcome": "valid", "provider": "aws"}}]
+    assert out["markers"]["markers"] == [{"marker_id": "M-1", "finding_id": "F-1", "destination": "sandbox",
+                                          "status": "placed", "placed_at": "2026-12-05T10:00:00Z",
+                                          "expires_at": "2026-12-06T10:00:00Z"}]
+    text = json.dumps(out)
+    assert "planted" not in text
+    for lead in out["secrets"]["leads"]:
+        assert not {"fingerprint", "evidence_ids", "opens"} & lead.keys()
+
+
+def test_command_route_reports_a_failed_operation_as_null_with_its_code(workspace, monkeypatch):
+    ws = workspace()
+    with running(ui.LocalServer()) as server:
+        run_id = make_run(server, ws)["run_id"]
+        plant(monkeypatch, list_secrets=(False, {"error": "No.", "code": "boom"}))
+        status, out = call(server, "/command?run_id=" + run_id)
+    assert status == 200 and out["secrets"] is None and out["errors"] == {"secrets": "boom"}
+    assert out["scorecard"] and out["markers"] == {"count": 1, "open": 1, "markers": out["markers"]["markers"]}
+
+
+def test_command_route_caps_its_lists(workspace, monkeypatch):
+    ws = workspace()
+    many = {**PLANTED["list_secrets"], "leads": [{**PLANTED["list_secrets"]["leads"][0], "fingerprint": str(i)} for i in range(80)]}
+    with running(ui.LocalServer()) as server:
+        run_id = make_run(server, ws)["run_id"]
+        plant(monkeypatch, list_secrets=(True, many), list_paths=(True, {"paths": PLANTED["list_paths"]["paths"] * 40}))
+        out = call(server, "/command?run_id=" + run_id)[1]
+    assert len(out["secrets"]["leads"]) == 50 and len(out["paths"]) == 30
+
+
+def test_export_routes_take_the_operation_from_the_table(workspace, monkeypatch):
+    ws = workspace()
+    seen = []
+    invoke = bridge.invoke
+
+    def spy(name, args):
+        seen.append((name, args.get("format")))
+        return invoke(name, args)
+
+    with running(ui.LocalServer()) as server:
+        run_id = make_run(server, ws)["run_id"]
+        monkeypatch.setattr(bridge, "invoke", spy)
+        for path in ("/export/activity", "/export/secrets"):
+            assert http(server, path, {"run_id": run_id}, auth=False)[0] == 401
+        assert seen == []
+        hostile = {"run_id": run_id, "op": "authorize_active", "operation": "decide", "format": "csv", "path": "/etc/x"}
+        status, activity = call(server, "/export/activity", hostile)
+        assert status == 200 and set(activity) == {"run_id", "path", "count"} and activity["count"] >= 0
+        assert Path(activity["path"]).name == "activity.jsonl" and Path(activity["path"]).is_file()
+        status, queue = call(server, "/export/secrets", hostile)
+        assert status == 200 and set(queue) == {"run_id", "path", "count"} and queue["count"] == 0
+        assert Path(queue["path"]).name == "secret-queue.csv" and Path(queue["path"]).is_file()
+        assert seen == [("export_activity", "jsonl"), ("export_secret_queue", "csv")]
+        assert call(server, "/export/other", {"run_id": run_id})[0] == 404
+        for body in ({}, {"run_id": 7}, {"run_id": "RUN-does-not-exist"}):
+            assert call(server, "/export/activity", body)[0] == 400
+        assert [name for name, _ in seen] == ["export_activity", "export_secret_queue"]
+
+
+def test_browser_command_view_shows_the_four_records_and_the_export_paths(workspace, monkeypatch):
+    ws = workspace()
+    with running(ui.LocalServer()) as server, sync_playwright() as pw:
+        run_id = make_run(server, ws)["run_id"]
+        plant(monkeypatch)
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page(viewport={"width": 1400, "height": 900})
+            page.goto(f"http://{server.host}/#{server.token}")
+            page.get_by_role("button", name="Close", exact=True).click()
+            expect(page.locator("#commandBox")).to_be_hidden()
+            page.locator("#run").select_option(run_id)
+            expect(page.get_by_role("heading", name="Command view")).to_be_visible()
+            expect(page.locator("#commandTiles")).to_contain_text("Actions sent")
+            expect(page.locator("#commandTiles")).to_contain_text("No telemetry")
+            assert page.locator("#commandTiles .tile b").first.evaluate("e => parseFloat(getComputedStyle(e).fontSize)") >= 28
+            expect(page.locator("#commandTechniques")).to_contain_text("T1190")
+            expect(page.locator("#commandPaths")).to_contain_text("Stopped before: Read the user table on db.example.test")
+            expect(page.locator("#commandPaths")).to_contain_text("shows access")
+            expect(page.locator("#commandSecrets")).to_contain_text("AKIA...20")
+            expect(page.locator("#commandMarkerCount")).to_contain_text("1 open of 1")
+            expect(page.locator("#commandMarkers")).to_contain_text("sandbox")
+            page.get_by_role("button", name="Export activity for the alert queue").click()
+            expect(page.locator("#exportNote")).to_contain_text("activity.jsonl")
+            page.get_by_role("button", name="Export credential queue").click()
+            expect(page.locator("#exportNote")).to_contain_text("secret-queue.csv")
         finally:
             browser.close()

@@ -1301,7 +1301,8 @@ def auto_annotate_rows(store: Store, run_id: str) -> list[str]:
 # ------------------------------------------------------------------ complete_run (P4b)
 @op(("run_id",), ("note",),
     "End an autonomous run when the work is done: refused with coverage_incomplete unless coverage_status "
-    "says complete or reports a hard stop. The run otherwise stays active after the worker ends. "
+    "says complete or reports a hard stop, and with markers_open while a placed proof marker has no removed or "
+    "left_by_agreement record. The run otherwise stays active after the worker ends. "
     "Then call build_report.")
 def complete_run(run_id, note=""):
     store = Store(data_root())
@@ -1309,6 +1310,11 @@ def complete_run(run_id, note=""):
         run = store.get_run(run_id)
         if run["status"] in ("finished", "stopped"):
             return {"run_id": run_id, "status": run["status"], "note": "the run has already ended"}
+        from . import markers
+        left = markers.open_ids(store, run_id)
+        if left:
+            raise OpError("proof markers are still in the target: " + ", ".join(left) + "; remove each (send its undo "
+                          "request) and record it with record_marker_cleanup", "markers_open")
         st = status_data(store, run_id, 10)
         if not st["complete"] and not st["hard_stop"] and st["lenses_open_total"]:
             raise OpError(f"{st['lenses_open_total']} reflection lens answers are missing: answer each lens in "

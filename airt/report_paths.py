@@ -7,6 +7,9 @@ from __future__ import annotations
 
 import html as _html
 
+SHOWS = {"reach": "the asset answers from where AIRT stood; nothing here shows it would let an attacker in",
+         "access": "the asset accepted a sign-in or a session; nothing here shows which operations it permits",
+         "permission": "the asset allowed the named operation"}
 WHY = {"stop_line": "the engagement rule is to prove the step is possible and leave it untaken",
        "hop_limit": "the approved hop limit",
        "scope": "the next asset is outside the approved scope",
@@ -16,7 +19,9 @@ NOTE = ("Each path is a chain of findings, in the order AIRT reached them. A pat
         "the next step is inferred from the evidence and was not performed.")
 SECRETS_NOTE = ("Secrets the target's responses showed. Only a masked form is kept: the first characters and the "
                 "length. AIRT does not keep, test or use the value.")
-SECRET_HEAD = ("Kind", "Masked form", "Where seen", "What it opens")
+SECRET_HEAD = ("Kind", "Masked form", "Where seen", "What it opens", "Validation", "Identity check")
+VALIDATION = {"untested": "untested", "suspected": "suspected live", "client_confirmed": "confirmed by the client",
+              "invalid": "not valid"}
 MAX_PATHS = 100
 MAX_SECRETS = 200
 
@@ -45,6 +50,8 @@ def stop_lines_for(p: dict) -> list[tuple[dict, list[tuple[str, str]]]]:
                          ("What it saw", ", ".join(sl.get("evidence_ids") or []) or "no evidence ids recorded"),
                          ("Next step (inferred, not performed)", next_step),
                          ("Confidence", sl["tier"] + (f": {reasons}" if reasons else "")),
+                         *([("What the evidence establishes", f"{sl['establishes']}: {SHOWS[sl['establishes']]}")]
+                           if sl.get("establishes") in SHOWS else []),
                          ("Why AIRT stopped", WHY.get(sl["why_stopped"], sl["why_stopped"]))]))
     return out
 
@@ -90,7 +97,28 @@ def render_secrets_md(items: list[dict]) -> list[str]:
 
 def secret_rows(items: list[dict]) -> list[tuple]:
     return [(s.get("kind") or "", s.get("masked") or "", ", ".join(s.get("seen") or []) or "not recorded",
-             s.get("opens") or "") for s in items[:MAX_SECRETS]]
+             s.get("opens") or "", _validation(s), identity_text(s.get("identity_check")))
+            for s in items[:MAX_SECRETS]]
+
+
+def _validation(s: dict) -> str:
+    said = VALIDATION.get(str(s.get("validation") or "untested"), "untested")
+    return f"{said} ({s['validation_by']})" if s.get("validation_by") else said
+
+
+def identity_text(check: dict | None) -> str:
+    """One cell: the provider's answer and what it leaves open. Not run is the normal case."""
+    if not check:
+        return "not run"
+    who = "; ".join(f"{k}: {v}" for k, v in sorted((check.get("identity") or {}).items()) if v not in (None, ""))
+    said = {"accepted": "the provider recognised it", "rejected": "the provider did not recognise it",
+            "error": "the check did not finish"}.get(str(check.get("outcome")), str(check.get("outcome")))
+    parts = [f"{said} ({check.get('provider')}, {check.get('at')})"]
+    if who and check.get("outcome") == "accepted":
+        parts.append(who)
+    if check.get("does_not_prove") and check.get("outcome") == "accepted":
+        parts.append(f"not shown: {check['does_not_prove']}")
+    return ". ".join(parts)
 
 
 # ----------------------------------------------------------------------------- HTML

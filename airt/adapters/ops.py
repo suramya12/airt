@@ -214,7 +214,8 @@ def list_findings(run_id, status=None, severity=None, source_kind=None):
     store = Store(data_root())
     try:
         store.get_run(run_id)
-        views = [findings.finding_view(f) for f in findings.list_findings(store, run_id)]
+        shown = findings.demonstrated_ids(store, run_id)
+        views = [findings.finding_view(f, shown) for f in findings.list_findings(store, run_id)]
         from ..retest import remediation_status
         for v in views:
             v["remediation_status"] = remediation_status(store, v["finding_id"])

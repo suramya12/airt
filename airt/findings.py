@@ -293,10 +293,40 @@ def list_instances(store: Store, finding_id: str) -> list[dict]:
     return out
 
 
-def finding_view(f: dict) -> dict:
+CLAIM_LEVELS = ("discovered", "verified", "demonstrated")
+VERIFIED_STATUSES = ("validated", "confirmed")
+
+
+def demonstrated_ids(store, run_id: str) -> set[str]:
+    """Findings whose effect was shown with a change the analyst approved one by one (a `state_change.sent` event
+    whose response was not an error; a proof marker is one of these). A refused or failed change shows nothing."""
+    out = set()
+    for r in store.conn.execute("SELECT payload_json FROM events WHERE run_id=? AND type='state_change.sent'", (run_id,)):
+        try:
+            p = json.loads(r["payload_json"])
+            if 200 <= int(p.get("status") or 0) < 400:
+                out.add(str(p.get("finding_id") or ""))
+        except (ValueError, TypeError):
+            continue
+    out.discard("")
+    return out
+
+
+def claim_level(f: dict, demonstrated=()) -> str:
+    """How far a finding's claim goes. discovered: AIRT or a tool saw a sign of it. verified: AIRT replayed the proof
+    with a control request, or the analyst confirmed it. demonstrated: its effect was shown with an approved change.
+    A dead finding (duplicate, false positive) stays discovered."""
+    status = f.get("review_status") or "proposed"
+    if status not in VERIFIED_STATUSES:
+        return "discovered"
+    return "demonstrated" if f["id"] in demonstrated else "verified"
+
+
+def finding_view(f: dict, demonstrated=()) -> dict:
     ids = json.loads(f.get("evidence_ids") or "[]") or ([f["evidence_id"]] if f.get("evidence_id") else [])
     return {"finding_id": f["id"], "source": f["source"], "source_kind": f.get("source_kind") or "tool",
-            "review_status": f.get("review_status") or "proposed", "adapter": f["adapter"],
+            "review_status": f.get("review_status") or "proposed", "claim_level": claim_level(f, demonstrated),
+            "adapter": f["adapter"],
             "live_or_fixture": f["live_or_fixture"], "title": f["title"], "severity": f["severity"],
             "cwe": f["cwe"], "owasp": f.get("owasp") or owasp_for_cwe(f["cwe"]) or None, "cvss_vector": f.get("cvss_vector"),
             "tool_ref": f["tool_ref"], "row_id": f["row_id"], "url": f["url"], "param": f.get("param") or "",

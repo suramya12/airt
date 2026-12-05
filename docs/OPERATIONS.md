@@ -57,24 +57,38 @@ Every operation AIRT registers, generated from the code by `scripts/gen_docs.py`
 | `ack_hint` | Answer a hint AIRT raised (hint_id from a result's `hints` or coverage_status hints_open; a list or comma-separated ids answers several the same way). | passive | None | Unit tests |
 | `authorize_active` | HUMAN ONLY. Approve (or decline) active testing for a run in one popup; covers all active ops. | human_only | None | Unit tests |
 | `authz_status` | Whether active testing is authorized for a run, and what is needed if not. | passive | None | Unit tests |
+| `check_secret` | Run the ONE identity-only check the analyst approved for a leaked credential (request_secret_check first). | passive | None | Unit tests |
+| `confirm_secret_status` | Analyst only: record what the client said about one secret AIRT noticed (a fingerprint from list_secrets). | human_only | None | Unit tests |
 | `create_manifest` | Write an approved engagement manifest from intake fields. | passive | None | Unit tests |
 | `decide` | HUMAN ONLY. Approve or decline a pending decision in a popup window. | human_only | None | Unit tests |
 | `describe_scope` | Show an engagement manifest (no secrets): scope, accounts, policies, window. | passive | None | Unit tests |
+| `detection_scorecard` | The detection scorecard: how many of AIRT's actions (the things it sent to the target) the defenders have given a verdict for, by state (not_reviewed, detected, detected_late, not_detected, telemetry_unavailable), by technique (MITRE ATT&CK) and by vulnerability class, with the requests a control such as a firewall blocked and the first and last action time. | passive | None | Unit tests |
 | `doctor` | Environment checks: python, browser, catalog, data root, projects, chat clients, scanner ports. | passive | None | Unit tests |
 | `dry_run` | Preview the plan: proposed checks, prerequisites, data destinations. | passive | None | Unit tests |
+| `export_activity` | Write the run's activity ledger for a defence team: every action AIRT sent to the target (a correlation id A-nnnnnn, time, kind, target with the query string blanked, the class it tested, the technique and ATT&CK id, the log evidence a defender should find, the verdict recorded for it), the requests a control blocked, the findings and the stop lines. | passive | None | Unit tests |
 | `export_csv` | Write the checklist CSV: source columns unchanged plus AIRT columns. | passive | None | Unit tests |
+| `export_secret_queue` | Write the client's validation queue for the secrets AIRT noticed: one row per secret with fingerprint, kind, rule, masked form, where it was seen (addresses without the query string), first_seen, validation, by and note. | passive | None | Unit tests |
 | `get_row` | One row with mapping, state, verdict, evidence ids, attempts. | passive | None | Unit tests |
+| `import_detections` | Analyst only: read the verdicts the defenders filled in a JSON list or a CSV (columns action_id, verdict, by, alert_ref, detected_at, note; the action ids come from export_activity) and record each valid row like record_detection. | human_only | None | Unit tests |
 | `import_sbom` | Read a CycloneDX or SPDX JSON dependency list the analyst names (a file outside AIRT's data folder) and add its components to the run's inventory (how client_sbom). | passive | None | Unit tests |
+| `import_secret_queue` | Analyst only: read the client's filled validation queue (a csv or json file from export_secret_queue, kept outside AIRT's data directory) and record each valid row: columns fingerprint, validation, by, note. | human_only | None | Unit tests |
+| `leave_marker` | Analyst only: record that the client agreed to leave a placed marker where it is. | human_only | None | Unit tests |
 | `list_components` | The component inventory of a run: each library or product AIRT could name from the traffic it already has (script and stylesheet addresses, version banners, generator tags, response headers, exposed dependency manifests) and from a dependency list the client handed over (import_sbom), with its versions, how each was seen (url, body, header, manifest:<file>, client_sbom), the address and the evidence id. | passive | None | Unit tests |
 | `list_findings` | List findings recorded for a run, with provenance, review status and row links. | passive | None | Unit tests |
+| `list_markers` | List the run's proof markers: for each the marker id, finding, destination, address (query blanked), owner, expiry, status, the after-evidence id and the cleanup record. | passive | None | Unit tests |
 | `list_paths` | The run's attack paths: each chain of live findings (chained_from) from its first finding to its last, with the stop lines recorded for it (record_stop_line), the firewall blocks AIRT met (controls.waf) and how many leaked secrets and vulnerable components were noticed as leads. | passive | None | Unit tests |
 | `list_scopes` | List the approved engagement manifests available to start from. | passive | None | Unit tests |
 | `list_secrets` | The secrets AIRT noticed in the responses it received (keys, tokens, passwords, private key blocks, web addresses and database addresses with a password): one lead per value, with its kind, the rule, a masked form (first four characters and the length; for a key block the header line only), a fingerprint, what holding it could open (a possibility, not something performed), the addresses it was seen at and the evidence ids. | passive | None | Unit tests |
 | `next_task` | The next focused task: one open cell with its parameter role and reflection context, the payload families tried and missing, the open hints for it, the matching family bullet of the class playbook, a baseline request and what a proof needs; when no cell is open, the next reflection lens. | passive | None | Unit tests |
 | `pause` | Pause between rows; waiting rows keep waiting. | passive | None | Unit tests |
+| `plan_marker` | Plan ONE proof marker for a finding and ask the analyst to approve it. | passive | None | Unit tests |
 | `read_skill` | Read an installed AIRT skill (workflow, playbook, report) by name, e.g. airt-run-checklist. | passive | None | Unit tests |
+| `record_detection` | Analyst only: record the verdict the defenders gave for AIRT's actions. | human_only | None | Unit tests |
 | `record_lens` | Answer one reflection lens for one surface group before complete_run (coverage_status lists lenses_open with the question; groups are auth, api, site and directory prefixes like /account/). | passive | None | Unit tests |
+| `record_marker_cleanup` | Record what became of a placed marker. | passive | None | Unit tests |
+| `record_secret_status` | Record your own reading of one secret AIRT noticed (a fingerprint from list_secrets). | passive | None | Unit tests |
 | `record_stop_line` | Record where AIRT stopped on purpose (reach, prove, stop). | passive | None | Unit tests |
+| `request_secret_check` | Ask the analyst to approve ONE identity-only check of a leaked credential (a fingerprint from list_secrets). | passive | None | Unit tests |
 | `resume` | Resume a paused, stopped, or interrupted run; interrupted rows become new attempts. | passive | None | Unit tests |
 | `review_finding` | HUMAN ONLY. The analyst's final word on a finding: confirmed, false_positive or reopen. | human_only | None | Unit tests |
 | `run_worker` | Start or attach to the single worker for a run. | passive | None | Unit tests |
