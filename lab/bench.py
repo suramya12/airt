@@ -188,6 +188,10 @@ row = c.execute("SELECT run_id, status, created_at, requests_used FROM runs " +
 if not row:
     sys.exit("no such run")
 last = c.execute("SELECT max(ts_utc) FROM events WHERE run_id=?", (row[0],)).fetchone()[0]
+# A finished run ends at its last status change: the analyst's review and report builds after it are not run time.
+done = c.execute("SELECT max(ts_utc) FROM events WHERE run_id=? AND type='run.status'", (row[0],)).fetchone()[0]
+if row[1] == "finished" and done:
+    last = done
 kinds = dict(c.execute("SELECT type, count(*) FROM events WHERE run_id=? GROUP BY type", (row[0],)))
 print(json.dumps({"run_id": row[0], "status": row[1], "started": row[2], "ended": last, "requests": row[3],
                   "events": kinds}))

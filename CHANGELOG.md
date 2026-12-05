@@ -14,6 +14,8 @@ release keeps the same limits: scope from the manifest, a run-level approval for
 - **Three CWE numbers were missing from the class lists.** CWE-1392 and CWE-1393 (default credentials) and
   CWE-530 (a backup file left in reach) now map to `default_credentials` and `exposed_files`. A finding filed
   under one of them did not count toward its coverage cell, and the lab scorer counted it as a false positive.
+- **Model run time in the lab scorer.** A finished run now ends at its last status change. The analyst's review and
+  report builds after it were counted as run time.
 
 ## 2.1.0 (2026-12-04)
 

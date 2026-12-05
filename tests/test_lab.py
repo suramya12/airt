@@ -365,3 +365,32 @@ def test_the_exact_cwe_numbers_for_default_sign_ins_and_backup_files_are_known()
     before these were listed."""
     assert {"1392", "1393"} <= {c for c, names in BY_CWE.items() if "default_credentials" in names}
     assert "exposed_files" in BY_CWE["530"]
+
+
+def test_a_finished_run_ends_at_its_last_status_change_not_at_a_later_review(tmp_path):
+    """The run time of a model run stops when the run finishes. The analyst's review clicks and report builds that
+    follow are in the same event log and must not count."""
+    import sqlite3
+    import subprocess
+    bench = load("bench")
+    conn = sqlite3.connect(tmp_path / "airt.db")
+    conn.executescript("CREATE TABLE runs(run_id, status, created_at, requests_used);"
+                       "CREATE TABLE events(id INTEGER PRIMARY KEY, run_id, ts_utc, type);")
+    conn.executemany("INSERT INTO runs VALUES (?,?,?,?)", [("RUN-done", "finished", "2026-01-01T10:00:00.000Z", 7),
+                                                           ("RUN-open", "running", "2026-01-01T11:00:00.000Z", 3)])
+    conn.executemany("INSERT INTO events(run_id, ts_utc, type) VALUES (?,?,?)", [
+        ("RUN-done", "2026-01-01T10:05:00.000Z", "probe.sent"), ("RUN-done", "2026-01-01T10:20:00.000Z", "run.status"),
+        ("RUN-done", "2026-01-01T10:45:00.000Z", "finding.reviewed"), ("RUN-done", "2026-01-01T10:46:00.000Z", "report.built"),
+        ("RUN-open", "2026-01-01T11:02:00.000Z", "run.status"), ("RUN-open", "2026-01-01T11:09:00.000Z", "probe.sent")])
+    conn.commit()
+    conn.close()
+    query = bench.QUERY.replace(bench.MODEL_DATA, tmp_path.as_posix())
+
+    def info(run_id):
+        return json.loads(subprocess.run([sys.executable, "-c", query, run_id], capture_output=True, text=True,
+                                         check=True).stdout)
+
+    done, still_open = info("RUN-done"), info("RUN-open")
+    assert done["ended"] == "2026-01-01T10:20:00.000Z" and bench._seconds(done["started"], done["ended"]) == 1200
+    assert done["events"]["report.built"] == 1                 # later events are still counted, only not as run time
+    assert still_open["ended"] == "2026-01-01T11:09:00.000Z"   # a run that has not finished ends at its last event
