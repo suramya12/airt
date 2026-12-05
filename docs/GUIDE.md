@@ -113,7 +113,13 @@ ends with a draft report and the list of what it left open; it does not answer t
 run complete. Settings >
 Chat mode switches between Pilot and Agent (today's chat).
 
-**Console panels.** With a run selected, the side panel adds three things. None of them approves anything.
+**Console panels.** With a run selected, the side panel adds three things and a Command view opens across the top
+of the page. None of them approves anything.
+
+- **Command view** shows six counts from the detection scorecard (actions sent and the five verdict states), the
+  techniques AIRT used, each attack path with its stop lines, the leaked credentials (masked) with their validation
+  state, and the proof markers with how many are still in place. It refreshes every 10 seconds. Two buttons write
+  files for other teams: the activity ledger for the alert queue and the credential queue for the client.
 
 - **New engagement** takes an optional assessor name (shown in the report header) and an effort: Minimal, Medium
   (the default), Maximum or Custom. The first three use the light, standard and deep budget presets and show their
@@ -236,6 +242,9 @@ allowed to test. Point the example at yours.
 | Opt-in extras of autonomous mode (`autonomy: {import_sessions: true}`, `{share_traces: true}`) | importing the cookies of a HAR or Burp capture into a session jar; parallel chat workers reading each other's redacted traces and notes | Off by default. Switching one on changes the manifest, so the popup (which names each one) needs a fresh approval; until then they are inert. |
 | Consequential rows | logout and similar one-off actions | One `decide` popup per row. |
 | Final finding verdict | confirm or reject a finding | `review_finding` (analyst only; the model can't call it). |
+| Identity check of a leaked credential (`secret_checks` in the manifest) | one request to the provider that issued the credential | One `decide` popup per credential. |
+| Proof marker (`markers` in the manifest) | one synthetic record in a destination the client approved | One `decide` popup per marker. |
+| What other people said | a defender's verdict, a client's word on a credential, a marker left by agreement | You record it (`record_detection`, `import_detections`, `confirm_secret_status`, `import_secret_queue`, `leave_marker`). The model can't call these. |
 
 Hard stops hold in every mode: out-of-scope hosts and paths, redirects that leave scope, the
 engagement window, request and command budgets, pause and stop, and a "yes" in chat never
@@ -326,13 +335,66 @@ the classes.
   version it read from responses and marks versions with a known vulnerability as leads, each with a harmless step
   that confirms it. A client's dependency list or SBOM goes in with `import_sbom`.
 - **Leaked keys and tokens.** `list_secrets` lists what the target leaked in pages, scripts and logs. You see the
-  kind, the place and a masked form such as `AKIA…[20]`. AIRT keeps the value out of results and never uses it.
+  kind, the place and a masked form such as `AKIA…[20]`. AIRT keeps the value out of results and out of stored
+  evidence. It uses a value for one thing only, the identity check you opt into (next section).
 - **Attack paths.** For each proved finding the model plans an escalation. A step it must not take (credentials,
   another system, a change) goes into a stop-line record: what the step would do, how sure AIRT is, and why it
   stopped. The report's Attack paths section shows each chain and its stop line.
 - **A short test window.** Autonomous manifests written by `create_manifest` carry `autonomy: {order: impact}`:
   access control, sign-in and injection cells come first on every page. Set the window or `budgets.max_minutes`;
   `coverage_status.pace` tells the model what fits, and the report lists what stayed untested.
+
+## Claim levels, leaked credentials, proof markers and the scorecard
+
+- **Claim levels.** Every finding in `list_findings` and the report carries one of three levels. `discovered`: AIRT
+  or a scanner saw a sign of the issue. `verified`: AIRT replayed the proof with a control request, or you confirmed
+  the finding. `demonstrated`: a change you approved went through. `critique_findings` fails a High or Critical
+  finding that is only discovered (gate G11) until the model proves it or writes a severity note.
+- **Reach, access, permission.** A stop line can state what its evidence establishes: the asset answers (`reach`),
+  it let AIRT in (`access`), or it let AIRT act (`permission`). The report prints these as three separate claims.
+- **The credential queue.** `export_secret_queue` writes one row per leaked secret (masked form, fingerprint and
+  place) as CSV or JSON. The client marks each row `client_confirmed` or `invalid`, and you load the file:
+
+  ```powershell
+  .\airt.ps1 export_secret_queue --run-id <RUN>
+  .\airt.ps1 import_secret_queue --run-id <RUN> --path C:\work\queue-filled.csv
+  ```
+
+  The model can mark a secret `suspected` and must give its reason. You alone record what the client said.
+- **Identity check (opt-in).** A leaked key raises one question: is it live, and whose is it? Turn the check on in
+  the manifest, with the name of the person at the client who agreed:
+
+  ```yaml
+  secret_checks: {enabled: true, providers: [aws, github, slack], approved_by: "Dana Reyes, client security"}
+  ```
+
+  The model asks with `request_secret_check`. You approve one credential with `decide`. AIRT reads the page again
+  and sends one request to the provider's identity endpoint (AWS `GetCallerIdentity`, GitHub `/user`, Slack
+  `auth.test`). The answer says whether the provider recognises the credential and names its owner. AIRT keeps no
+  value and makes no second call, and the answer unlocks nothing else. A token format that a self-hosted server
+  issues (GitLab) has no check: sending it to the public service would hand it to a third party.
+- **Proof markers (opt-in).** To show that a write was possible, AIRT can place one synthetic record where the
+  client allows it:
+
+  ```yaml
+  markers:
+    enabled: true
+    owner: "Red team, engagement lead"
+    ttl_hours: 72
+    destinations:
+      - {name: notes, url_prefix: "https://app.example.test/api/notes/", approved_by: "Dana Reyes, client security"}
+  ```
+
+  `plan_marker` builds the record (engagement, finding, marker id, placed and expiry times, owner) and its undo, both
+  inside the destination. You approve it with `decide`. The model sends it once, sends the undo and records the
+  cleanup with the undo's evidence. `complete_run` refuses while a marker is still in place. If the client wants a
+  marker left, you record that: `.\airt.ps1 leave_marker --run-id <RUN> --marker-id <MK> --by "Dana Reyes"`.
+- **Detection scorecard.** `export_activity` writes every action AIRT sent as JSONL or CSV: a correlation id
+  (`A-000123`), the time, the target, the technique with its ATT&CK id, and the log entries a defender should find.
+  Hand the file to the defence team. They give a verdict per action id, and you load their file with
+  `import_detections` (or record one verdict with `record_detection`). The four verdicts are `detected`,
+  `detected_late`, `not_detected` (they looked and found nothing) and `telemetry_unavailable` (no log source could
+  show it). An action without a verdict stays `not_reviewed`. The report gains a Detection scorecard section.
 
 ## The report
 

@@ -653,7 +653,8 @@ def test_new_skills_exist_are_wired_and_mirrored():
             if tok.split("_")[0] in ("zap", "burp", "browser", "session", "send", "validate", "propose", "annotate",
                                       "request", "submit", "list", "recheck", "triage", "build", "export", "authz",
                                       "run", "get", "newman", "review"):
-                assert tok in ops.OPS or tok in classes or tok in ("authorize_active", "burp_chain_note", "run_not_active"), (name, tok)
+                assert tok in ops.OPS or tok in classes or tok in ("authorize_active", "burp_chain_note", "run_not_active",
+                                                                         "send_this"), (name, tok)   # send_this: plan_marker result field
     for name in ("airt-intake", "airt-run-checklist"):
         body = (src / name / "SKILL.md").read_text(encoding="utf-8")
         assert frontmatter(src / name / "SKILL.md")[0]["name"] == name

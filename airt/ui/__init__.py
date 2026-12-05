@@ -52,6 +52,12 @@ REPORT_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sand
 SCOPE_REASON = "Hosts selected by the analyst in the console."
 SCOPE_HOSTS_MAX = 50
 RUN_CONTROLS = {"/run/pause": "pause", "/run/resume": "resume", "/run/stop": "stop"}
+# The two exports the Command view offers. A path picks its operation from this table, never from the body.
+EXPORTS = {"/export/activity": ("export_activity", {"format": "jsonl"}),
+           "/export/secrets": ("export_secret_queue", {"format": "csv"})}
+COMMAND_VERDICTS = ("not_reviewed", "detected", "detected_late", "not_detected", "telemetry_unavailable")
+COMMAND_LIMITS = {"techniques": 30, "paths": 30, "leads": 50, "markers": 50}
+COMMAND_TEXT = 300
 EVENTS_DEFAULT, EVENTS_MAX = 100, 500
 # Payload keys the activity viewer may show, and the event types whose payload it summarises. Anything else shows
 # the type only; payload_json, hashes and every other key stay on the server.
@@ -424,7 +430,75 @@ def run_findings(run_id):
         raise OpError(result["error"], result["code"])
     return {"run_id": run_id, "findings": [
         {"id": f["finding_id"], "title": f["title"], "severity": f["severity"], "status": f["review_status"],
-         "urls": len(f["instances"])} for f in result["findings"]]}
+         "urls": len(f["instances"]), "claim": f.get("claim_level")} for f in result["findings"]]}
+
+
+def _clip(value):
+    return None if value is None else " ".join(str(value).split())[:COMMAND_TEXT]
+
+
+def _counts(source, names):
+    source = source if isinstance(source, dict) else {}
+    return {name: int(source.get(name) or 0) for name in names}
+
+
+def _command_scorecard(r):
+    return {"actions": int(r.get("actions") or 0), "reviewed": int(r.get("reviewed") or 0),
+            "by_verdict": _counts(r.get("by_verdict"), COMMAND_VERDICTS),
+            "techniques": [{"technique": _clip(t.get("technique")), "attack": _clip(t.get("attack_id")),
+                            "actions": int(t.get("actions") or 0),
+                            "blocked_by_control": int(t.get("blocked_by_control") or 0),
+                            "verdicts": _counts(t.get("verdicts"), COMMAND_VERDICTS)}
+                           for t in (r.get("by_technique") or [])[:COMMAND_LIMITS["techniques"]]]}
+
+
+def _command_paths(r):
+    out = []
+    for p in (r.get("paths") or [])[:COMMAND_LIMITS["paths"]]:
+        steps = [{"finding_id": _clip(s.get("finding_id")), "title": _clip(s.get("title")),
+                  "severity": _clip(s.get("severity")), "claim_level": _clip(s.get("claim_level"))}
+                 for s in p.get("steps") or []]
+        stops = [{"asset": _clip(s.get("asset")), "next_step": _clip(s.get("next_step")), "tier": _clip(s.get("tier")),
+                  "establishes": _clip(s.get("establishes")), "why_stopped": _clip(s.get("why_stopped"))}
+                 for s in p.get("stop_lines") or []]
+        out.append({"title": steps[0]["title"] if steps else None, "steps": steps, "stop_lines": stops})
+    return out
+
+
+def _command_secrets(r):
+    leads = []
+    for x in (r.get("leads") or [])[:COMMAND_LIMITS["leads"]]:
+        check = x.get("identity_check")
+        leads.append({"kind": _clip(x.get("kind")), "masked": _clip(x.get("masked")), "seen": len(x.get("seen") or []),
+                      "validation": _clip(x.get("validation")),
+                      "identity_check": {"outcome": _clip(check.get("outcome")), "provider": _clip(check.get("provider"))}
+                      if isinstance(check, dict) else None})
+    by = r.get("by_validation") if isinstance(r.get("by_validation"), dict) else {}
+    return {"count": int(r.get("count") or 0), "by_validation": {str(k): int(v or 0) for k, v in by.items()},
+            "leads": leads}
+
+
+def _command_markers(r):
+    return {"count": int(r.get("count") or 0), "open": int(r.get("open") or 0),
+            "markers": [{"marker_id": _clip(m.get("marker_id")), "finding_id": _clip(m.get("finding_id")),
+                         "destination": _clip(m.get("destination")), "status": _clip(m.get("status")),
+                         "placed_at": _clip(m.get("placed_at")), "expires_at": _clip(m.get("expires_at"))}
+                        for m in (r.get("markers") or [])[:COMMAND_LIMITS["markers"]]]}
+
+
+def run_command_view(run_id):
+    """The Command view of a run: four read-only operations reduced to the fields the page shows. An operation that
+    fails gives null for its key and its error code under errors. Fingerprints, evidence ids and what a secret opens
+    stay on the server."""
+    reads = (("scorecard", "detection_scorecard", _command_scorecard), ("paths", "list_paths", _command_paths),
+             ("secrets", "list_secrets", _command_secrets), ("markers", "list_markers", _command_markers))
+    out, errors = {"run_id": run_id}, {}
+    for key, op_name, reduce in reads:
+        ok, result = bridge.invoke(op_name, {"run_id": run_id})
+        out[key] = reduce(result) if ok else None
+        if not ok:
+            errors[key] = result["code"]
+    return {**out, "errors": errors}
 
 
 class LocalServer(ThreadingHTTPServer):
@@ -523,6 +597,9 @@ class Handler(BaseHTTPRequestHandler):
                 if route.path == "/findings":
                     self.respond(200, run_findings(_query_run(parse_qs(route.query))))
                     return
+                if route.path == "/command":
+                    self.respond(200, run_command_view(_query_run(parse_qs(route.query))))
+                    return
                 if route.path == "/inventory":
                     self.respond(200, run_inventory(_query_run(parse_qs(route.query))))
                     return
@@ -612,6 +689,14 @@ class Handler(BaseHTTPRequestHandler):
                 if job is not None and job.running:
                     job.cancel.set()                 # and so does a host mapping
             return result
+        if self.path in EXPORTS:
+            run_id = _pilot_run_id(body)
+            op_name, args = EXPORTS[self.path]
+            ok, result = bridge.invoke(op_name, {"run_id": run_id, **args})
+            if not ok:
+                raise OpError(result["error"], result["code"])
+            count = result.get("records", result.get("rows"))
+            return {"run_id": run_id, "path": result["path"], "count": count if type(count) is int else 0}
         if self.path == "/scope/request":
             return self.scope_request(body)
         if self.path == "/recon/map":

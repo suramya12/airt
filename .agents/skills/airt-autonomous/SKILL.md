@@ -121,6 +121,23 @@ say which and what the analyst can change.**
   keep `propose_finding`, `critique_findings` and `complete_run` for yourself. Where subagents are not available, call
   `next_task` yourself in the same loop.
 
+## Claims, leaked credentials, markers and the defence team
+
+- **Say how far each claim goes.** `list_findings` gives every finding a `claim_level`: `discovered`, `verified` or
+  `demonstrated`. Validate a High or Critical finding before you report it (gate G11), and never write "proved" for
+  a discovered one. On a stop line, set `establishes` to `reach`, `access` or `permission` only for what the
+  evidence shows; reach is no access and access is no permission.
+- **Leaked credentials.** A leaked key reaches you masked, in results and in stored evidence. Prove the leak with
+  the text around it. Mark a lead `suspected` with `record_secret_status` when the context says it is real. If the
+  manifest turns on `secret_checks`, ask for one identity check with `request_secret_check`, wait for the analyst's
+  `decide`, then call `check_secret` once. Its answer names the owner and nothing more: take no further step with it.
+- **Proof markers.** If the manifest lists `markers.destinations` and a finding needs a write shown, call
+  `plan_marker`, wait for the analyst's `decide`, send `send_this` once, send `undo_this`, and record the cleanup
+  with the undo's evidence. `list_markers` must show none open before `complete_run`.
+- **The defence team.** Before the report, call `export_activity` and give the analyst the path. Read
+  `detection_scorecard` for the verdicts the defenders gave. You never record a verdict, a client's word on a
+  credential or an agreement to leave a marker: those operations are the analyst's.
+
 When a step is GUI-only (Burp Repeater, ZAP report export, a human-like browser interaction) use
 `airt-computer-use`: `request_handoff`, do it, `submit_handoff`.
 
@@ -141,4 +158,6 @@ When a step is GUI-only (Burp Repeater, ZAP report export, a human-like browser 
 - Install software, change system settings, start background services, or read AIRT's data or
   credential folders.
 - Touch a window titled "AIRT approval", or approve anything yourself.
+- Use a credential the target leaked, beyond the one approved identity check. No escalation, no movement to
+  another system, no persistence and no real data taken: record the stop line instead.
 - Widen scope. New origins or paths need a new authorization reference from the analyst.

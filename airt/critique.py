@@ -1,6 +1,7 @@
 """Critique gates: deterministic checks on the model's own findings, run before the analyst sees them.
 
-`critique_findings` evaluates every proposed or validated model finding of a run against nine gates (G1-G9), stores
+`critique_findings` evaluates every proposed or validated model finding of a run against eleven gates (G1-G11;
+G10, open hints, is added by the operation), stores
 PASS/FAIL with a reason per gate, and changes nothing else. `coverage_status` evaluates the same gates live and
 lists findings with a FAIL as incomplete, so the model keeps working until each one is fixed or withdrawn. The
 report shows the result as a "Reviewer checks" box per finding. Scanner findings (source tool) are leads and are
@@ -26,6 +27,7 @@ GATES = {
     "G7": "Validated without a control request",
     "G8": "Duplicate path of another finding",
     "G9": "Report fields or figures missing",
+    "G11": "High or Critical severity on a claim nobody verified",
 }
 RUN_GATES = {"G10": "Hints neither tested nor dismissed"}      # run-level: warns, never blocks a finding
 SEV_RANK = {"info": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
@@ -109,6 +111,7 @@ def evaluate_run(store: Store, run_id: str, statuses=LIVE) -> dict:
     if not live:
         return {}
     skills, controlled = _skills_read(store, run_id), _controlled(store, run_id)
+    shown = findings.demonstrated_ids(store, run_id)
     try:
         from . import review_skills
         existing = set(review_skills.names())
@@ -192,7 +195,15 @@ def evaluate_run(store: Store, run_id: str, statuses=LIVE) -> dict:
         miss = findings.missing_report_fields(f) if status in ("validated", "confirmed") else []
         gates.append(_gate("G9", not miss, f"missing report fields or figures: {miss}" if miss else
                            "report fields present" if status in ("validated", "confirmed") else "report fields are due at validation"))
+        # G11: severity follows what was shown (the permission, the asset, the exposure), never how loud the test was.
+        level = findings.claim_level(f, shown)
+        unproved = SEV_RANK.get(sev, 0) >= 3 and level == "discovered" and not str(f.get("severity_note") or "").strip()
+        gates.append(_gate("G11", not unproved,
+                           f"{sev} on a claim that is only discovered: prove it with validate_finding, or lower the "
+                           "severity, or say in severity_note which permission and which asset the evidence shows"
+                           if unproved else f"claim is {level}" if SEV_RANK.get(sev, 0) >= 3 else "not high or critical"))
         out[f["id"]] = {"finding_id": f["id"], "title": f["title"], "severity": f["severity"], "review_status": status,
+                        "claim_level": level,
                         "vuln_class": cls, "gates": gates, "fails": [g["gate"] for g in gates if g["result"] == "FAIL"]}
     return out
 

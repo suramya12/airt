@@ -118,3 +118,27 @@
 - id: T1606.002
   name: SAML Tokens
   summary: A forged SAML token may be accepted by a relying service.
+- id: T1595
+  name: Active Scanning
+  summary: An adversary probes a target's systems over the network to learn what is there.
+- id: T1595.001
+  name: Scanning IP Blocks
+  summary: An adversary scans address ranges to find hosts that answer.
+- id: T1595.002
+  name: Vulnerability Scanning
+  summary: An adversary scans hosts and applications for known weaknesses.
+- id: T1595.003
+  name: Wordlist Scanning
+  summary: An adversary requests names from a list to find content and hosts that are not linked.
+- id: T1046
+  name: Network Service Discovery
+  summary: An adversary lists the services that listen on a host or a network.
+- id: T1590
+  name: Gather Victim Network Information
+  summary: An adversary collects facts about a target's networks, such as names, addresses and records.
+- id: T1592
+  name: Gather Victim Host Information
+  summary: An adversary collects facts about a target's hosts, such as software and configuration.
+- id: T1594
+  name: Search Victim-Owned Websites
+  summary: An adversary reads a target's own websites for facts that help plan an intrusion.

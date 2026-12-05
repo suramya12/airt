@@ -3,6 +3,37 @@
 What changed for the analyst in each release, newest first. AIRT only tests targets you are authorized to test; every
 release keeps the same limits: scope from the manifest, a run-level approval for active work, secrets never in results or logs.
 
+## 2.6.0 (2026-12-05)
+
+- **Claim levels.** Every finding carries `claim_level`: `discovered` (a sign of the issue), `verified` (the proof
+  replayed with a control, or you confirmed it) or `demonstrated` (a change you approved went through).
+  `list_findings` and the report show it, and `critique_findings` gains gate G11: a High or Critical severity on a
+  claim nobody verified fails until the model proves it or writes a severity note.
+- **Reach, access and permission are separate claims.** `record_stop_line` takes `establishes` (`reach`, `access`
+  or `permission`) with observed evidence, and the report prints which one a stop line shows.
+- **A validation queue for leaked credentials.** `export_secret_queue` writes the secrets AIRT noticed (masked
+  form, fingerprint, place) as CSV or JSON for the client. You load their answers with `import_secret_queue` or
+  `confirm_secret_status`. The model may mark a secret `suspected`; it cannot record what the client said.
+- **Leaked keys are masked in stored evidence.** A provider-format key or token is masked before AIRT stores the
+  response body, so `get_evidence`, `match`, `body_slice` and saved bodies show `AKIA…[20]` and no file in the data
+  folder holds the value. Values an application hands its own users (form tokens, session tokens) stay readable.
+- **Identity check of a leaked credential (opt-in).** With `secret_checks` in the manifest and one `decide` popup
+  per credential, `check_secret` sends one request to the issuing provider's identity endpoint (AWS, GitHub, Slack)
+  and reports whether the credential is live and whose it is. AIRT keeps no value, makes no second call and treats
+  the answer as report evidence only.
+- **Proof markers (opt-in).** With `markers.destinations` in the manifest, `plan_marker` places one synthetic
+  record in a destination the client approved, through the state-change popup. `record_marker_cleanup` accepts
+  only the evidence of the planned undo, and `complete_run` refuses while a marker is in place. You record a marker
+  the client wants left with `leave_marker`.
+- **Detection scorecard.** Every action AIRT sends has a correlation id. `export_activity` writes the ledger for a
+  defence team (JSONL or CSV, with the technique, its ATT&CK id and the log entries to look for). You load their
+  verdicts with `import_detections`. `detection_scorecard` and the report count detected, detected late, not
+  detected, no telemetry and not reviewed as five different things.
+- **Console command view.** With a run selected, the console shows the scorecard counts, techniques, attack paths,
+  the credential queue and the markers, and writes the two export files. It reads only.
+- **A refused change demonstrates nothing.** A state-changing request the target answered with an error no longer
+  raises a finding to `demonstrated`.
+
 ## 2.5.0 (2026-12-05)
 
 - **Firewall blocks are no longer counted as tests.** `send_request` checks each response against a signature

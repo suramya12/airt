@@ -117,8 +117,8 @@ infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to t
   alert counts, and common ZAP passive rules map to the WSTG checklist rows.
 - **Severity you can defend.** `update_finding` takes `severity_override` with a required reason; the report shows
   both next to the CVSS band.
-- **A reviewer pass.** `critique_findings` checks findings against ten gates (proof, control request, playbook
-  read, depth, limits, sweep, duplicates, severity, report fields, open hints). In the built-in chat a reviewer conversation
+- **A reviewer pass.** `critique_findings` checks findings against eleven gates (proof, control request, playbook
+  read, depth, limits, sweep, duplicates, severity, report fields, open hints, a high severity on an unverified claim). In the built-in chat a reviewer conversation
   with a restricted tool set runs after the workers. The set includes finding proposals and report-field edits. It
   never validates or confirms a finding.
 - **Escalation.** `plan_escalation` takes a proved finding and returns a brief for what it opens up. New proof is
@@ -158,6 +158,21 @@ Framework packs: `airt-fw-springboot`, `airt-fw-nextjs`, `airt-fw-django`, `airt
 `airt-fw-node-express`, `airt-fw-wordpress`, `airt-fw-firebase-supabase`, and five for what sits around an
 application: `airt-fw-cognito`, `airt-fw-gitlab`, `airt-fw-build-pipeline`, `airt-fw-k8s-ingress`, `airt-fw-aws-edge`.
 `plan_escalation` names the packs that match the target, so an escalation pass reads what a flaw opens on that stack.
+
+Since 2.6.0:
+
+- **Claim levels.** Each finding says how far its claim goes: discovered, verified or demonstrated. Gate G11 holds
+  a High or Critical severity to a verified claim.
+- **Reach, access, permission.** A stop line states which of the three its evidence establishes.
+- **Credential queue.** `export_secret_queue` and `import_secret_queue`: the client marks each leaked secret as
+  real or not. AIRT masks leaked keys in stored evidence as well as in results.
+- **Identity check (opt-in).** `request_secret_check` and `check_secret`: one approved request asks the issuing
+  provider whose credential it is.
+- **Proof markers (opt-in).** `plan_marker`, `list_markers`, `record_marker_cleanup`: a synthetic record in an
+  approved destination, removed before the run can close.
+- **Detection scorecard.** `export_activity`, `import_detections`, `detection_scorecard`: every action has a
+  correlation id, and the defenders' verdicts land in the report.
+- **Command view.** The console shows the scorecard, the attack paths, the credential queue and the markers live.
 
 Since 2.5.0:
 

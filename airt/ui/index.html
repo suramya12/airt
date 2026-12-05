@@ -8,9 +8,18 @@
 @media(max-width:740px){main{grid-template-columns:1fr;padding-top:1.4rem}aside{border-left:0;border-top:1px solid var(--line);padding:1.2rem 0 0}#thread{min-height:8rem;max-height:45vh}header{gap:.7rem}header span{overflow-wrap:anywhere}}
 #pilotLog,#activityLog,#findingsList{max-height:14rem;overflow:auto;margin-top:.5rem}#pilotLog p,#activityLog p,#findingsList p{font:.8rem/1.45 "IBM Plex Mono",Consolas,monospace;overflow-wrap:anywhere;border-bottom:1px solid var(--line);padding:.2rem 0}#pilotCounters{font-variant-numeric:tabular-nums}
 .budget-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(7rem,1fr));gap:.5rem}input[type=checkbox]{width:auto}.sub{margin-top:1.2rem}#hostList{max-height:16rem;overflow:auto;margin-top:.5rem}.hostrow{border-bottom:1px solid var(--line);padding:.2rem 0;font-size:.85rem;overflow-wrap:anywhere}.hostrow label{margin:.1rem 0;font-weight:500;font-size:.85rem}#scopeCommand{display:block;margin-top:.4rem;overflow-wrap:anywhere}.bar label{display:flex;gap:.3rem;align-items:center;margin:0;font-weight:500}#activityBudget{font-variant-numeric:tabular-nums}.tool-summary{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(6.5rem,1fr));gap:.5rem;margin-top:.5rem}.tile{border:1px solid var(--line);border-radius:5px;background:white;padding:.5rem .6rem}.tile b{display:block;font-size:2rem;line-height:1.15;font-variant-numeric:tabular-nums;color:var(--teal)}.tile span{font-size:1rem}.tile.warn b{color:#9a301f}.tablewrap{overflow-x:auto;margin-top:.4rem}.cmd table{border-collapse:collapse;width:100%;font-size:1rem}.cmd th,.cmd td{text-align:left;border-bottom:1px solid var(--line);padding:.3rem .6rem .3rem 0;vertical-align:top;overflow-wrap:break-word}.cmd th{white-space:nowrap}.cmd h3{font-size:1.05rem}.wide{grid-column:1/-1;border-bottom:1px solid var(--line);padding-bottom:1.5rem}.wide .tiles{grid-template-columns:repeat(6,minmax(0,1fr))}.wide .tile{padding:.8rem 1rem}.wide .tile b{font-size:2.6rem}.cmdgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(1rem,3vw,3rem)}@media(max-width:740px){.cmdgrid{grid-template-columns:1fr}.wide .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}.cmd .path{border-bottom:1px solid var(--line);padding:.5rem 0}.cmd .step,.cmd .stop{margin:.2rem 0}.cmd .stop{padding-left:.7rem;border-left:3px solid #9a301f}
 </style>
 <header><strong>AIRT</strong><span id="providerTag">Local chat</span><button id="settings">Settings</button></header>
 <main>
+<section class="cmd wide" id="commandBox" aria-labelledby="commandHeading" hidden><h2 id="commandHeading">Command view</h2><p class="note" id="commandNote" role="status"></p>
+<div class="tiles" id="commandTiles" aria-live="polite"></div>
+<div class="cmdgrid"><div><h3 class="sub">Techniques</h3><div class="tablewrap" id="commandTechniques"></div>
+<h3 class="sub">Attack paths</h3><div id="commandPaths"></div></div>
+<div><h3 class="sub">Leaked credentials</h3><div class="tablewrap" id="commandSecrets"></div>
+<h3 class="sub">Proof markers</h3><p id="commandMarkerCount"></p><div class="tablewrap" id="commandMarkers"></div>
+<div class="bar"><button id="exportActivity">Export activity for the alert queue</button><button id="exportSecrets">Export credential queue</button></div>
+<p class="note" id="exportNote" role="status"></p></div></div></section>
 <section aria-labelledby="heading"><h1 id="heading">AIRT chat</h1>
 <div id="thread" role="log" aria-live="polite"><p class="empty">Ask about a finding, checklist row, or evidence ID.</p></div>
 <div id="workers" aria-live="polite" hidden></div>
@@ -84,7 +93,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const token = sessionStorage.getItem("airt-token");
-let state, chatId = "", chatRun = "", modelList = [], live = null, busy = false, pilotTimer = null, pilotNext = 0, activityTimer = null, activityAfter = 0, findingsTimer = null, hostsTimer = null, stopTimer = null, goRunning = false, goAsked = "";
+let state, chatId = "", chatRun = "", modelList = [], live = null, busy = false, pilotTimer = null, pilotNext = 0, activityTimer = null, activityAfter = 0, findingsTimer = null, commandTimer = null, hostsTimer = null, stopTimer = null, goRunning = false, goAsked = "";
 const scopePicks = new Map();
 let selectableHosts = [];
 function el(tag, text, cls) {
@@ -242,7 +251,7 @@ async function selectChat(id) {
   if (!$("thread").children.length) $("thread").append(el("p","Ask about a finding, checklist row, or evidence ID.","empty"));
   budget(records); await runSpend(); await summary(); lock(busy);
   resetPilot(); await pilotPoll();
-  resetConsole(); await Promise.all([activityPoll(), findingsPoll(), hostsPoll()]);
+  resetConsole(); await Promise.all([activityPoll(), findingsPoll(), commandPoll(), hostsPoll()]);
 }
 async function createChat() {
   const c = await api("/sessions",{run_id:$("run").value}); await refresh(); await selectChat(c.id);
@@ -371,13 +380,13 @@ function later(fn, ms) {
 }
 function consoleRun() { return chatId ? chatRun : $("run").value; }
 function resetConsole() {
-  clearTimeout(activityTimer); clearTimeout(findingsTimer); clearTimeout(hostsTimer); activityAfter = 0;
-  $("activityLog").replaceChildren(); $("findingsList").replaceChildren();
+  clearTimeout(activityTimer); clearTimeout(findingsTimer); clearTimeout(commandTimer); clearTimeout(hostsTimer); activityAfter = 0;
+  $("activityLog").replaceChildren(); $("findingsList").replaceChildren(); clearCommand();
   scopePicks.clear(); selectableHosts = []; $("hostList").replaceChildren(); $("hostCounts").textContent = "";
   $("findHosts").hidden = true; $("mapHosts").hidden = true; $("goAll").hidden = true; $("discoverNote").textContent = "";
   $("scopeForm").hidden = true; $("scopeNote").textContent = ""; $("scopeCommand").hidden = true; $("scopeCommand").textContent = "";
   $("activityBudget").textContent = ""; $("runControlNote").textContent = "";
-  $("consoleBox").hidden = !consoleRun();
+  $("consoleBox").hidden = !consoleRun(); $("commandBox").hidden = !consoleRun();
 }
 async function activityPoll() {
   clearTimeout(activityTimer);
@@ -403,9 +412,74 @@ async function findingsPoll() {
   const run = consoleRun(), f = await api("/findings?run_id=" + encodeURIComponent(run));
   if (run !== consoleRun()) return;
   $("findingsList").replaceChildren(...(f.findings.length ? f.findings.map(x => el("p",
-    x.severity + " · " + x.title + " · " + x.status + " · " + x.urls + (x.urls === 1 ? " URL" : " URLs"))) : [el("p", "No findings yet.", "muted")]));
+    x.severity + " · " + x.title + " · " + x.status + " · " + x.urls + (x.urls === 1 ? " URL" : " URLs") + " · claim " + (x.claim || "none"))) : [el("p", "No findings yet.", "muted")]));
   clearTimeout(findingsTimer); findingsTimer = later(findingsPoll, 10000);
 }
+const VERDICT_LABELS = {not_reviewed: "Not reviewed", detected: "Detected", detected_late: "Detected late", not_detected: "Not detected", telemetry_unavailable: "No telemetry"};
+const SHOWS = {reach: "shows reach", access: "shows access", permission: "shows permission"};
+function clearCommand() {
+  for (const id of ["commandTiles", "commandTechniques", "commandPaths", "commandSecrets", "commandMarkers"]) $(id).replaceChildren();
+  for (const id of ["commandNote", "commandMarkerCount", "exportNote"]) $(id).textContent = "";
+}
+function dataTable(headers, rows) {
+  const t = el("table"), head = el("tr");
+  for (const h of headers) head.append(el("th", h));
+  t.append(head);
+  for (const r of rows) { const tr = el("tr"); for (const c of r) tr.append(el("td", c == null || c === "" ? "-" : String(c))); t.append(tr); }
+  return t;
+}
+function verdictText(v) {
+  return Object.entries(VERDICT_LABELS).filter(([k]) => v[k]).map(([k, label]) => label + " " + v[k]).join(" · ") || "none";
+}
+function tile(label, value, warn) {
+  const t = el("div", null, warn ? "tile warn" : "tile");
+  t.append(el("b", value == null ? "-" : String(value)), el("span", label));
+  return t;
+}
+function missing(v, key, empty, list, build) {
+  if (v[key] === null) return [el("p", "This record is unavailable (" + (v.errors[key] || "error") + ").", "error")];
+  return list.length ? build() : [el("p", empty, "muted")];
+}
+function pathView(p, i) {
+  const d = el("div", null, "path");
+  d.append(el("h3", "Path " + (i + 1) + " · " + p.steps.length + (p.steps.length === 1 ? " step" : " steps")));
+  p.steps.forEach((s, n) => d.append(el("p", (n + 1) + ". " + s.finding_id + " · " + s.title + " · " + s.severity + " · claim " + (s.claim_level || "none"), "step")));
+  for (const s of p.stop_lines) d.append(el("p", "Stopped before: " + s.next_step + " on " + s.asset + " · " + (s.tier || "no") + " tier" + (SHOWS[s.establishes] ? " · " + SHOWS[s.establishes] : ""), "stop"));
+  return d;
+}
+function showCommand(v) {
+  const s = v.scorecard, by = s ? s.by_verdict : {};
+  $("commandNote").textContent = s && !s.actions ? "No actions sent yet." : s ? s.reviewed + " of " + s.actions + " actions reviewed by the defenders." : "";
+  $("commandTiles").replaceChildren(tile("Actions sent", s && s.actions), ...Object.entries(VERDICT_LABELS).map(([k, label]) => tile(label, s && by[k], k === "not_detected" && s && by[k] > 0)));
+  $("commandTechniques").replaceChildren(...missing(v, "scorecard", "No actions sent yet.", s ? s.techniques : [], () => [dataTable(
+    ["Technique", "ATT&CK", "Actions", "Blocked by a control", "Verdicts"], s.techniques.map(t => [t.technique, t.attack, t.actions, t.blocked_by_control, verdictText(t.verdicts)]))]));
+  $("commandPaths").replaceChildren(...missing(v, "paths", "No attack paths recorded yet.", v.paths || [], () => v.paths.map(pathView)));
+  const k = v.secrets;
+  $("commandSecrets").replaceChildren(...missing(v, "secrets", "No leaked credentials seen yet.", k ? k.leads : [], () => [dataTable(
+    ["Kind", "Masked", "Places seen", "Validation", "Identity check"], k.leads.map(x => [x.kind, x.masked, x.seen, x.validation, x.identity_check ? x.identity_check.outcome + (x.identity_check.provider ? " (" + x.identity_check.provider + ")" : "") : "not checked"]))]));
+  const m = v.markers;
+  $("commandMarkerCount").textContent = m ? m.open + " open of " + m.count + " proof markers." : "";
+  $("commandMarkers").replaceChildren(...missing(v, "markers", "No proof markers planned yet.", m ? m.markers : [], () => [dataTable(
+    ["Marker", "Finding", "Destination", "Status", "Placed", "Expires"], m.markers.map(x => [x.marker_id, x.finding_id, x.destination, x.status, x.placed_at, x.expires_at]))]));
+}
+async function commandPoll() {
+  clearTimeout(commandTimer);
+  if (!consoleRun() || document.hidden) return;
+  const run = consoleRun(), v = await api("/command?run_id=" + encodeURIComponent(run));
+  if (run !== consoleRun()) return;
+  showCommand(v);
+  clearTimeout(commandTimer); commandTimer = later(commandPoll, 10000);
+}
+async function exportRecord(button, path) {
+  const run = consoleRun();
+  button.disabled = true;
+  try {
+    const r = await api(path, {run_id: run});
+    if (run === consoleRun()) message("exportNote", "Saved " + r.count + " records to " + r.path);
+  } finally { button.disabled = false; }
+}
+on("exportActivity", "click", () => exportRecord($("exportActivity"), "/export/activity"));
+on("exportSecrets", "click", () => exportRecord($("exportSecrets"), "/export/secrets"));
 function pickedHosts() { return selectableHosts.filter(h => scopePicks.get(h)); }
 function updateScopeButton() { $("scopeRequest").disabled = goRunning || !pickedHosts().length; }
 function hostRow(h) {
@@ -444,8 +518,8 @@ async function hostsPoll() {
   clearTimeout(hostsTimer); hostsTimer = later(hostsPoll, 15000);
 }
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) { clearTimeout(activityTimer); clearTimeout(findingsTimer); clearTimeout(hostsTimer); }
-  else { activityPoll().catch(reportError); findingsPoll().catch(reportError); hostsPoll().catch(reportError); }
+  if (document.hidden) { clearTimeout(activityTimer); clearTimeout(findingsTimer); clearTimeout(commandTimer); clearTimeout(hostsTimer); }
+  else { activityPoll().catch(reportError); findingsPoll().catch(reportError); commandPoll().catch(reportError); hostsPoll().catch(reportError); }
 });
 on("findHosts", "click", async () => {
   const button = $("findHosts"), run = consoleRun();
@@ -550,7 +624,7 @@ async function runControl(name) {
 function disarmStop() { clearTimeout(stopTimer); stopTimer = null; $("runStop").textContent = "Stop run"; }
 on("run", "change", async () => {
   lock(busy);
-  if (!chatId) { resetConsole(); await Promise.all([activityPoll(), findingsPoll(), hostsPoll()]); }
+  if (!chatId) { resetConsole(); await Promise.all([activityPoll(), findingsPoll(), commandPoll(), hostsPoll()]); }
 });
 on("viewReport", "click", async () => {
   const run = consoleRun(), t = await api("/report/ticket", {run_id: run});

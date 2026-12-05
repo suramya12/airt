@@ -942,7 +942,8 @@ for _mod in ("airt.adapters.ops", "airt.browser.ops", "airt.intake", "airt.probe
              "airt.report", "airt.sessions", "airt.handoff", "airt.coverage", "airt.evidence_shot",
              "airt.toolbelt", "airt.retest", "airt.compare", "airt.login", "airt.traffic", "airt.worker_share", "airt.runner",
              "airt.workflow", "airt.critique", "airt.escalate", "airt.artifact", "airt.openapi", "airt.scope_amend", "airt.state_change", "airt.batch", "airt.hints", "airt.lenses", "airt.packets",
-             "airt.payloads", "airt.assets", "airt.recon", "airt.infra_validate", "airt.components", "airt.leaks", "airt.paths"):
+             "airt.payloads", "airt.assets", "airt.recon", "airt.infra_validate", "airt.components", "airt.leaks", "airt.paths", "airt.scorecard",
+             "airt.markers", "airt.secretcheck"):
     try:
         __import__(_mod)
     except ImportError:

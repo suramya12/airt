@@ -47,8 +47,9 @@ CONFIG_FILES = (*LAUNCHERS, ".mcp.json")
 PROTECTED_DIRS = ("airt", "runner", ".claude", ".codex", ".agents", "projects")
 PROTECTED_FILES = (*LAUNCHERS, "config.yaml", ".mcp.json", "AGENTS.md", "CLAUDE.md")
 # Operations only the analyst runs, in their own terminal (the approval popup, a visible browser, a file attach).
-HUMAN_ONLY = ("amend_scope", "attach_artifact", "authorize_active", "browser_login", "decide", "decide_retest",
-              "review_finding", "trust_status")
+HUMAN_ONLY = ("amend_scope", "attach_artifact", "authorize_active", "browser_login", "confirm_secret_status",
+              "decide", "decide_retest", "import_detections", "import_secret_queue", "leave_marker",
+              "record_detection", "review_finding", "trust_status")
 ROUTE = ("During an AIRT run the only route to the target is an AIRT operation. Use the airt tools "
          "(mcp__airt__<operation>) or this kit's launcher with one operation; run commands and pentest tools with "
          "the run_shell operation, which sends their traffic through the scope proxy.")

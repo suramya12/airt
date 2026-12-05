@@ -3,7 +3,8 @@
 Status: design agreed with the maintainer on 2026-12-05.
 Part 1 is built except opening the console when AIRT starts; part 2 is partly built (see there); the lab
 extension is built; of part 3 the stop-line record and its report section are built (2.5.0) and the reach
-mapping is not; part 4 is not built.
+mapping is not; of part 4 the detection scorecard, the activity export, the credential queue, proof markers and the
+console's Command view are built (2.6.0).
 This file states what each part does, its bounds, and how it is accepted. It holds no test content.
 
 ## Goal

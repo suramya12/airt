@@ -237,7 +237,8 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   `record_lens` (evidence ids, or a reason of 20+ characters), testing anything it turns up first. `complete_run`
   refuses while lenses are open; `critique_findings` reports open hints as gate G10.
 - **Critique and escalation.** Before finishing, call `critique_findings` and fix what fails (proof, control,
-  playbook read, depth, limits, sweep, duplicates, severity, report fields). For each proved finding call
+  playbook read, depth, limits, sweep, duplicates, severity, report fields, a High or Critical severity on a claim
+  nobody verified). For each proved finding call
   `plan_escalation`, test its chain ideas in scope, and link new proof with `propose_finding(chained_from=[id])`.
   In the built-in chat a reviewer conversation runs after the workers. It reads, runs the critique, edits report
   fields and may record an escalation lead; it never validates or confirms. When a finding shows a further step is
@@ -256,6 +257,29 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
 - **Components and leaked secrets.** `list_components` lists what the target runs and each known-vulnerable version
   as a lead with a harmless confirmation step. `secrets_seen` on a result and `list_secrets` list keys and tokens the
   target leaked, masked. Both are leads: confirm, report (the masked form only), and never use a found value.
+  AIRT masks a leaked key in the stored body too: `match`, `body_slice` and `get_evidence` show `AKIA…[20]`, so prove
+  the leak with the text around it or with the masked form. `record_secret_status` records your own reading
+  (`suspected`, with a reason). What the client says about a secret is the analyst's to record
+  (`confirm_secret_status`, `import_secret_queue`); `export_secret_queue` writes the queue the client fills in.
+- **Identity check of a leaked credential (opt-in).** Only when the manifest sets `secret_checks`: call
+  `request_secret_check(run_id, fingerprint)`, give the analyst the `decide` command it returns, and after they
+  approve call `check_secret` once. AIRT asks the issuing provider who the credential belongs to, with one request,
+  and you never see the value. An accepted answer shows the credential is live and names its owner. It shows no
+  permission and opens nothing further: record the next step with `record_stop_line`.
+- **Proof markers (opt-in).** Only when the manifest lists `markers.destinations`: `plan_marker` plans one synthetic
+  record for a finding, inside an approved destination, with its undo. The analyst approves it like any state
+  change. Send `send_this` once, then send `undo_this` and call `record_marker_cleanup` with that evidence. Never
+  write a marker into a business record, and never leave one behind: `complete_run` refuses while a marker is open.
+  If the undo fails, record `cleanup_failed` and tell the analyst (`leave_marker` is theirs).
+- **Claim levels.** Each finding carries `claim_level`: `discovered` (a sign of it), `verified` (the proof replayed
+  with a control, or the analyst confirmed it) and `demonstrated` (an approved change went through). Say which level
+  a finding has, and never describe a discovered finding as proved. A stop line may say what its evidence
+  establishes with `establishes`: `reach` (the asset answers), `access` (it let AIRT in) or `permission` (it let AIRT
+  act). One never implies the next.
+- **Detection scorecard.** Every request, scan and command gets a correlation id (`A-000123`). `export_activity`
+  writes the ledger for the defence team, and `detection_scorecard` shows the verdicts they gave. A verdict is the
+  defenders' statement: you never record one (`record_detection` and `import_detections` are the analyst's), and an
+  action nobody reviewed stays `not_reviewed`, never "not detected".
 - **Little time.** With `autonomy.order: impact` in the manifest, `coverage_status.next` and `next_task` offer the
   first-tier cells of every surface first, and `coverage_status.pace` says how many open cells fit in the time
   left. Cells still open at the end stay open: the report lists them as untested.

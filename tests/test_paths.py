@@ -12,7 +12,7 @@ from .test_depth_floors_and_critique import code, rules_fixture, send, site, sql
 
 STEP = "read the exported configuration of the second system with the credentials this response shows"
 KEYS = {"stop_id", "finding_id", "asset", "next_step", "performed", "tier", "why_stopped", "reasons", "evidence_ids",
-        "opens"}
+        "opens", "establishes"}
 
 
 def finding(run_id, base, title, path, ev, parents=None, cwe="CWE-89"):
@@ -129,7 +129,7 @@ def test_paths_for_chains_lone_findings_two_parents_and_cycles(run):
     assert len(chain) == 1 and [s["finding_id"] for s in chain[0]["steps"]] == [a, b, c]
     assert [s["hop"] for s in chain[0]["steps"]] == [0, 1, 2]
     assert set(chain[0]["steps"][0]) == {"hop", "finding_id", "title", "severity", "vuln_class", "review_status", "url",
-                                         "evidence_ids"} and chain[0]["steps"][0]["evidence_ids"] == [ev]
+                                         "evidence_ids", "claim_level"} and chain[0]["steps"][0]["evidence_ids"] == [ev]
     assert chain[0]["steps"][1]["url"] == base + "/b" and [x["stop_id"] for x in chain[0]["stop_lines"]] == [s_c]
     (single,) = [p for p in found if p["steps"][0]["finding_id"] == lone]
     assert len(single["steps"]) == 1 and [x["stop_id"] for x in single["stop_lines"]] == [s_lone]
@@ -322,3 +322,55 @@ def test_the_escalation_brief_asks_for_stop_lines_and_carries_the_recorded_ones(
     assert "credentials, another system, a change of state" in brief["prompt"]
     assert [x["stop_id"] for x in brief["stop_lines"]] == [mine["stop_id"]]
     assert escalate.paths is paths
+
+
+# ---------------------------------------------------------------- what the evidence establishes, and claim levels
+def test_establishes_is_one_of_three_separate_claims_and_needs_observed_evidence(run):
+    ws, run_id, ev, base = run
+    a = finding(run_id, base, "Internal address in a response", "/a", ev)
+    assert paths.ESTABLISHES == ("reach", "access", "permission")
+    assert stop(run_id, a)["establishes"] is None                                        # optional
+    plain = dict(report_paths.stop_lines_for(ops.call("list_paths", {"run_id": run_id})["paths"][0])[0][1])
+    assert "What the evidence establishes" not in plain
+    out = stop(run_id, a, evidence_ids=[ev], establishes="Reach")                        # replaces the record above
+    assert out["establishes"] == "reach"
+    assert code(lambda: stop(run_id, a, evidence_ids=[ev], establishes="owned")) == "bad_input"
+    assert code(lambda: stop(run_id, a, establishes="access")) == "bad_input"            # no evidence that shows it
+    assert code(lambda: stop(run_id, a, tier="inferred", reasons=["it looks open"], evidence_ids=[ev],
+                             establishes="access")) == "bad_input"                       # inferred is not seen
+    (p,) = ops.call("list_paths", {"run_id": run_id})["paths"]
+    ((line, rows),) = report_paths.stop_lines_for(p)
+    assert line["establishes"] == "reach" and dict(rows)["What the evidence establishes"].startswith("reach: ")
+    assert "let an attacker in" in dict(rows)["What the evidence establishes"]
+
+
+def test_claim_level_is_discovered_then_verified_then_demonstrated(run):
+    from airt import findings
+    ws, run_id, ev, base = run
+    a = finding(run_id, base, "Order of another customer", "/a", ev)
+    level = lambda: next(f for f in ops.call("list_findings", {"run_id": run_id})["findings"]     # noqa: E731
+                         if f["finding_id"] == a)["claim_level"]
+    assert findings.CLAIM_LEVELS == ("discovered", "verified", "demonstrated") and level() == "discovered"
+    store = Store(ws.data)
+    try:
+        store.emit(run_id, "state_change.sent", {"finding_id": a, "decision_id": "D-0", "evidence_id": ev, "status": 403})
+    finally:
+        store.close()
+    sql(ws, "UPDATE findings SET review_status='validated' WHERE id=?", a)
+    assert level() == "verified"                       # a change the target refused shows nothing
+    sql(ws, "UPDATE findings SET review_status='proposed' WHERE id=?", a)
+    store = Store(ws.data)
+    try:
+        store.emit(run_id, "state_change.sent", {"finding_id": a, "decision_id": "D-1", "evidence_id": ev, "status": 201})
+    finally:
+        store.close()
+    assert level() == "discovered"                     # an approved change on an unproved finding proves nothing yet
+    sql(ws, "UPDATE findings SET review_status='validated' WHERE id=?", a)
+    assert level() == "demonstrated"
+    b = finding(run_id, base, "Second issue", "/b", ev, parents=[a])
+    sql(ws, "UPDATE findings SET review_status='confirmed' WHERE id=?", b)
+    (p,) = ops.call("list_paths", {"run_id": run_id})["paths"]
+    assert [s["claim_level"] for s in p["steps"]] == ["demonstrated", "verified"]
+    sql(ws, "UPDATE findings SET review_status='false_positive' WHERE id=?", b)
+    row = dict(sql(ws, "SELECT * FROM findings WHERE id=?", b)[0])
+    assert findings.claim_level(row, {b}) == "discovered"
