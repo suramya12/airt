@@ -35,7 +35,7 @@ MAX_CELLS = 200
 ATTEMPT_EVIDENCE_MAX = 20           # evidence ids taken from a cell's own attempts when record_coverage names none
 REFUSALS = ("out_of_scope", "budget", "method_blocked", "header_blocked", "run_not_active", "out_of_window",
             "active_not_authorized", "secret_in_request", "blocked", "refused", "model_requests_disabled",
-            "target_unavailable", "recon_not_requested", "waf_blocked", "credential_change")
+            "target_unavailable", "recon_not_requested", "waf_blocked", "credential_change", "needs_session")
 GATE_MAX_BLOCKS = 3
 ACTIVE_WITHIN = timedelta(hours=12)
 SKIP_HINTS = ("submit", "button", "image", "reset")
@@ -1181,7 +1181,9 @@ def _check_matrix(store: Store, run_id: str, s, raw, status: str, bad) -> tuple[
     "the surface (run_shell evidence is accepted when the note names the tool and the URL; tested_clean without "
     "evidence_ids takes the requests AIRT counted for that cell, such as a sweep's); vulnerable also "
     "needs finding_id (the affected URL is added to that finding); not_applicable needs a note of at least "
-    "15 characters saying why; blocked needs a note naming the refusal (out_of_scope, budget_exhausted, ...). "
+    "15 characters saying why; blocked needs a note naming the refusal (out_of_scope, budget_exhausted, ...; "
+    "needs_session when the surface only answers a signed-in session the run does not have: such a cell was not "
+    "tested, so never record it tested_clean). "
     "tested_clean is refused with depth_not_met until requests to that surface, parameter and class (send_request "
     "with test_family; imported toolbelt runs count as the families their catalog entry declares) cover at least "
     "the class's min_families distinct families; the error lists the missing ones. vulnerable needs only one "
@@ -1288,7 +1290,7 @@ def record_coverage(run_id, cells):
                 hay = (note + " " + " ".join(json.dumps(findings.evidence_request(store, e) or {}) for e in ids)).lower()
                 if not note or not any(t in hay for t in REFUSALS):
                     raise bad("blocked needs a note naming the refusal (out_of_scope, budget_exhausted, "
-                              "run_not_active, ...)")
+                              "run_not_active, needs_session, credential_change, ...)")
             plan.append((s, param, cls, status, ids, fid, redact.scrub(note)[:1000], matched, depth, matrix))
         with store.tx():
             for s, param, cls, status, ids, fid, note, matched, depth, matrix in plan:

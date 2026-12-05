@@ -35,6 +35,13 @@ release keeps the same limits: scope from the manifest, a run-level approval for
   with a test family). You no longer copy ids out of sweep results.
 - **Sweeps run on sign-in forms.** `sweep_surface` and `sweep_param` answered `needs_session` on a form that takes
   a password or a one-time code, since a made-up one is refused with 401. Such a surface is now swept as it is.
+- **The crawl and the page readers work signed in.** `browser_crawl`, `browser_attack_surface`,
+  `browser_extract` and `browser_navigate` take `session`, as `browser_screenshot` did: the jar's cookies are
+  loaded and the page opens signed in. In a test run against an application that is all behind its sign-in the
+  crawl found the login page and nothing else, and the model added more than twenty pages by hand. The first
+  crawl with a session visits again every page an earlier crawl saw without it. A link that signs out or
+  deletes is never followed. A token session (`token:<name>`) carries a header and cannot be loaded into the
+  browser.
 - **A sweep no longer changes the password of the account it is signed in as.** In a test run `sweep_surface`,
   signed in as the run's own account, worked through a change-password form and a second form of the same kind.
   The form accepted one of the requests, the account's password changed, and every later sign-in of the run
@@ -42,6 +49,10 @@ release keeps the same limits: scope from the manifest, a run-level approval for
   fields, or one named as the new or the repeated one) with `credential_change` and send nothing. Test such a
   form with single requests you built so they cannot change the password, or record its cells `blocked` with a
   note naming `credential_change`; the report then lists them as not tested. A sign-in form is still swept.
+- **A cell behind a sign-in the run does not have is recorded `blocked`, not clean.** `record_coverage` takes
+  `blocked` with a note naming `needs_session`. Before, the only choices for a surface that answered 401 to
+  every request were `not_applicable` and `tested_clean`, and a clean mark there read as tested when the handler
+  was never reached. The report counts such cells as not tested.
 - **`coverage_status` with `classes` narrows `next` and the packet.** It narrowed only the hints, and the packet
   could say "no open cell for these classes" while cells of those classes were open.
 - **`send_requests` items take `body_offset` and `body_length`,** as `send_request` does.

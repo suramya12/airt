@@ -47,7 +47,9 @@ evidence shows.
 
 - `authz_status` shows `autonomy: full` when the analyst turned it on. After the run's one popup
   approval, work like a pentester without asking again: look at the UI (`browser_screenshot`,
-  then open the PNG), map the attack surface (`browser_attack_surface`, `browser_crawl`), pick
+  then open the PNG), map the attack surface (`browser_attack_surface`, `browser_crawl`; signed out first,
+  then again with `session` set to each jar from `session_from_account`, so the pages behind the sign-in are
+  mapped too), pick
   the points of attack, send your own payloads (`send_request`), and run shell commands or
   pentest tools (`run_shell`, PowerShell on Windows). Report what you found, with evidence IDs.
 - `run_shell` traffic goes through AIRT's scope proxy (HTTP_PROXY/HTTPS_PROXY are set for you).
@@ -209,7 +211,8 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   heavy operations answer in a brief view; pass `view: "full"` when you need the detail the result says it cut
   (with the launcher, `--view brief` gives the same brief view).
 - Work every cell: `send_request` with `test_class` and `test_param`, then `record_coverage` (`tested_clean`,
-  `vulnerable`, `not_applicable` with a reason, `blocked` with the refusal code). `tested_clean` and `vulnerable`
+  `vulnerable`, `not_applicable` with a reason, `blocked` with the refusal code; a surface that only answers a
+  session the run does not have is `blocked` with `needs_session`, never `tested_clean`). `tested_clean` and `vulnerable`
   need evidence from a request to that surface.
 - **Sweep rule**: a hit on one surface is not the end of the class. Test the same class on every other surface in the
   matrix, and list every affected URL on the finding.

@@ -169,6 +169,8 @@ def test_record_coverage_rules(workspace):
     assert code(lambda: rec(cell(status="vulnerable", evidence_ids=[ev]))) == "bad_coverage"        # no finding
     assert code(lambda: rec(cell(status="not_applicable", note="no"))) == "bad_coverage"             # short note
     assert code(lambda: rec(cell(status="blocked", note="it just failed somehow"))) == "bad_coverage"
+    # a surface the run has no session for was not tested: blocked says so, with the sweep's own word
+    assert rec(cell(status="blocked", note="needs_session: only answers 401 without a bearer token"))["recorded"] == 1
     if len(fams) > 1:                                          # one family is not enough (P10 depth floor)
         assert code(lambda: rec(cell(status="tested_clean", evidence_ids=[ev]))) == "depth_not_met"
     for fam in fams[1:]:
