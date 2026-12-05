@@ -5,6 +5,9 @@ release keeps the same limits: scope from the manifest, a run-level approval for
 
 ## Unreleased (after 2.1.0)
 
+- **Attack path start mode.** New engagement can start from one domain and an effort level: AIRT writes a manifest
+  that asks for recon powers (you still approve each in the popup), and the console's Find hosts button runs the
+  passive certificate-log discovery. `create_manifest` takes `recon_domain` and `recon_preset` for the same block.
 - **Payload library.** The new passive operation `lookup_payloads` returns a page of known payloads for a
   vulnerability class (and optionally a family and a context) from a bundled library of about 700 entries, so the
   model can adapt them instead of writing every payload from scratch. It needs model-written requests enabled for

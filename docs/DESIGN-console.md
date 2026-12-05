@@ -47,19 +47,32 @@ comes back to a report that shows how far an attacker could get and why each ste
   limit. One approval, then the run goes on alone until the report.
 - The run pauses and asks on anything unexpected: an unlisted host, shared infrastructure, a rise in errors.
 
-Built so far: the console lists the hosts recon found (state, source, addresses, evidence, third-party provider),
-the analyst ticks hosts and files a scope request, and the page shows the `amend_scope` command to run. Third-party
-hosts start unticked. Not built: the mode switch on the start form and starting recon from the console.
+Built so far:
 
-Open decisions (facts from the code, 2026-12-05):
+- The mode switch on the start form. Attack-path mode takes one domain and an effort level and writes a manifest
+  whose `network` block names that one host and asks for recon powers (`create_manifest` with `recon_domain` and
+  `recon_preset`).
+- Find hosts in the console: passive certificate-log discovery for the manifest's own domain, the only recon
+  operation the console can start.
+- The console lists the hosts recon found (state, source, addresses, evidence, third-party provider), the analyst
+  ticks hosts and files a scope request, and the page shows the `amend_scope` command to run. Third-party hosts
+  start unticked.
 
-- Recon powers are fixed by the manifest and ticked in the first approval; they cannot be added to a run later.
-  So "a recon-only popup, then one popup at Go" needs one of two shapes. One run: the first popup names the domain
-  and every power the effort level asks for, and Go is a scope amendment that names the ticked hosts (one report,
-  full evidence chain). Two runs: a recon-only run, then a new run whose approval names the hosts and powers
-  (evidence split across two runs). Recommended: one run.
-- Which powers each effort level asks for (Minimal, Medium, Maximum). Default-credential tries and template scans
-  are the sensitive ones.
+Not built: a recon stage after approval (resolve, port scan, service, TLS, web probe per in-scope host) that the
+console can start. The pilot runs no recon operation today.
+
+Decided (2026-12-05):
+
+- One run. Recon powers are fixed by the manifest and ticked in the first approval; they cannot be added to a run
+  later. So the first popup names the domain and every power the effort level asks for, and Go is a scope
+  amendment that names the ticked hosts: one report, one evidence chain. The rejected shape was two runs (a
+  recon-only run, then a new run), which splits the evidence.
+- Powers per effort level. Minimal: passive discovery and DNS. Medium: adds a top-100 port scan at 50 packets a
+  second, TLS audit and web probe. Maximum: a top-1000 scan at 100, plus content discovery and template scan.
+  Default-credential tries and cloud storage checks are in no level: each is its own box, off by default.
+
+Open:
+
 - The manifest has no hop limit. The popup can name one only after part 3 adds the field.
 
 ## Part 3: reach and the stop-line record

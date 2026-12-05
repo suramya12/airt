@@ -17,10 +17,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+import yaml
+
 from .. import bridge, chat_workers, credentials, pilot, redact, review_chat as chat
 from ..common import OpError, data_root, kit_root, load_config, projects_dir
 from ..providers import PRESETS, _backend, remove_key, save_settings, update_section
-from ..intake import BUDGET_PRESETS
+from ..intake import BUDGET_PRESETS, RECON_PRESETS
+from ..netscope import HostRule, normalize_host
 from ..providers.client import Provider
 from ..scope import load_manifest, origin_of
 from ..store import Store
@@ -102,13 +105,44 @@ def _efforts():
     return {name: {"preset": preset, **BUDGET_PRESETS[preset]["budgets"]} for name, preset in EFFORTS.items()}
 
 
+def _recon_presets():
+    """For each effort name: the recon powers and ports its attack-path manifest asks for."""
+    return {name: {"powers": list(RECON_PRESETS[preset]["recon"]), "ports": list(RECON_PRESETS[preset]["ports"])}
+            for name, preset in EFFORTS.items()}
+
+
+def _intake_attack_path(body, effort):
+    """The attack-path fields of an intake body: the domain, the default origins and the create_manifest arguments."""
+    domain = body.get("domain")
+    if not isinstance(domain, str) or not domain.strip():
+        raise OpError("Enter the domain to find hosts under.", "bad_input")
+    try:
+        name = normalize_host(domain)
+    except ValueError:
+        raise OpError("Enter the domain as a DNS name such as example.com, without a wildcard.", "bad_input")
+    if effort not in EFFORTS:
+        raise OpError("Attack path mode uses an effort preset: choose minimal, medium or maximum.", "bad_input")
+    flags = {}
+    for key in ("recon_default_credentials", "recon_cloud_checks"):
+        if type(body.get(key, False)) is not bool:
+            raise OpError("The extra checks are check boxes.", "bad_input")
+        flags[key] = body.get(key, False)
+    return name, {"recon_domain": name, "recon_preset": EFFORTS[effort], **flags}
+
+
 def _intake(body):
     text_fields = {"authorization_ref", "environment", "project", "credential_profile", "account_alias",
-                   "checklist_path", "active_testing", "assessor", "effort"}
-    if body.keys() - (text_fields | {"origins", "autonomy_full", *INTAKE_BUDGETS}):
+                   "checklist_path", "active_testing", "assessor", "effort", "mode", "domain"}
+    flag_fields = {"recon_default_credentials", "recon_cloud_checks"}
+    if body.keys() - (text_fields | flag_fields | {"origins", "autonomy_full", *INTAKE_BUDGETS}):
         raise OpError("Unexpected engagement field.", "bad_input")
     if any(not isinstance(body[key], str) for key in text_fields & body.keys()):
         raise OpError("Engagement text fields must be strings.", "bad_input")
+    mode = body.get("mode", "assessment") or "assessment"
+    if mode not in ("assessment", "attack_path"):
+        raise OpError("Mode is assessment or attack_path.", "bad_input")
+    if mode == "assessment" and body.keys() & ({"domain"} | flag_fields):
+        raise OpError("A domain and the extra checks belong to attack path mode.", "bad_input")
     active = body.get("active_testing", "approve") or "approve"
     if active not in ("approve", "auto"):
         raise OpError("Active testing is approve or auto.", "bad_input")
@@ -122,10 +156,15 @@ def _intake(body):
     environment = body.get("environment", "").strip()
     if not environment:
         raise OpError("Enter the environment.", "bad_input")
-    origins = _intake_origins(body.get("origins"))
     effort = body.get("effort", "") or "custom"
     if effort != "custom" and effort not in EFFORTS:
         raise OpError("Effort is minimal, medium, maximum, or custom.", "bad_input")
+    recon_args = {}
+    if mode == "attack_path":
+        domain, recon_args = _intake_attack_path(body, effort)
+        origins = _intake_origins(body.get("origins") or ["https://" + domain])
+    else:
+        origins = _intake_origins(body.get("origins"))
     if effort in EFFORTS and body.keys() & INTAKE_BUDGETS.keys():
         raise OpError("An effort preset sets the budgets. Choose custom to enter your own numbers.", "bad_input")
     budgets = {key: body.get(key, default) for key, default in INTAKE_BUDGETS.items()}
@@ -150,7 +189,8 @@ def _intake(body):
     scope_id = "local-" + secrets.token_hex(8)
     args = {"project": project, "scope_id": scope_id, "origins": origins, "authorization_ref": reference,
             "environment": environment, "accounts": accounts, "credential_profile": profile,
-            "active_testing": active, "autonomy": "full" if autonomy_full else "off", "model_requests": "off"}
+            "active_testing": active, "autonomy": "full" if autonomy_full else "off", "model_requests": "off",
+            **recon_args}
     if effort in EFFORTS:
         args["budget_preset"] = EFFORTS[effort]
     else:
@@ -321,6 +361,28 @@ def run_events(run_id, after, limit):
             "budget": {"requests_used": run[1], "max_requests": max_requests}, "run_status": run[0]}
 
 
+def _run_recon(run_id):
+    """The domains a run's manifest names under network.hosts (a wildcard as its base name, at most 5) and whether
+    its recon block asks for passive_discovery. Read-only; ([], False) when the manifest cannot be read."""
+    try:
+        conn = sqlite3.connect((data_root() / "airt.db").resolve().as_uri() + "?mode=ro", uri=True, timeout=5)
+        try:
+            row = conn.execute("SELECT e.manifest_path FROM runs r JOIN engagements e ON e.id=r.engagement_id "
+                               "WHERE r.run_id=?", (run_id,)).fetchone()
+        finally:
+            conn.close()
+        if not row:
+            return [], False
+        scope = load_manifest(row[0])
+        network = (yaml.safe_load(Path(row[0]).read_text(encoding="utf-8")) or {}).get("network") or {}
+        names = list(dict.fromkeys(HostRule(h).name for h in network.get("hosts") or []))
+        # A host below another named one is covered by that one's lookup (hosts added by a scope amendment).
+        domains = [d for d in names if not any(d.endswith("." + other) for other in names)][:5]
+        return domains, bool(domains) and bool(scope.net.recon.get("passive_discovery"))
+    except (sqlite3.Error, OSError, OpError, AttributeError, TypeError, yaml.YAMLError):
+        return [], False
+
+
 def run_inventory(run_id):
     """The discovered hosts of a run, reduced to what the console shows. Ports, detail and evidence bodies stay
     on the server."""
@@ -336,9 +398,11 @@ def run_inventory(run_id):
                       "evidence": [_event_text(e) for e in h.get("evidence") or []],
                       "addresses": [_event_text(a["address"]) for a in addresses],
                       "third_party": list(dict.fromkeys(providers))})
+    domains, can_discover = _run_recon(run_id)
     return {"run_id": run_id, "counts": {k: v for k, v in result["counts"].items()
                                          if k in ("in_scope", "discovered_unapproved", "out_of_scope")},
-            "hosts_total": result["hosts_total"], "recon_complete": result["recon_complete"], "hosts": hosts}
+            "hosts_total": result["hosts_total"], "recon_complete": result["recon_complete"], "hosts": hosts,
+            "can_discover": can_discover, "domains": domains}
 
 
 def _scope_request_fields(body):
@@ -372,6 +436,7 @@ class LocalServer(ThreadingHTTPServer):
     def __init__(self):
         self.token = secrets.token_urlsafe(32)
         self.lock = threading.RLock()
+        self.discovering = threading.Lock()
         self.pilots = {}
         self.tickets = {}                      # report view ticket -> (run id, expiry); oldest first
         self.page = Path(__file__).with_name("index.html").read_text(encoding="utf-8")
@@ -448,7 +513,7 @@ class Handler(BaseHTTPRequestHandler):
                     with self.server.lock:
                         self.respond(200, {"chat": _public_settings(), "presets": PRESETS, "runs": chat.runs(),
                                            "chats": chat.list_chats(), "keychain": _backend() is not None,
-                                           "efforts": _efforts()})
+                                           "efforts": _efforts(), "recon_presets": _recon_presets()})
                     return
                 if urlsplit(self.path).path == "/pilot/progress":
                     self.respond(200, self.pilot_progress(parse_qs(urlsplit(self.path).query)))
@@ -495,6 +560,9 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(size))
             if not isinstance(body, dict):
                 raise ValueError
+            if self.path == "/recon/discover":      # outside the server lock: a slow lookup must not hold up Stop
+                self.respond(200, self.recon_discover(body))
+                return
             with self.server.lock:
                 if self.path == "/chat":
                     self.stream_chat(body)
@@ -581,6 +649,29 @@ class Handler(BaseHTTPRequestHandler):
         if not ok:
             raise OpError(res["error"], res["code"])
         return {"amendment_id": res["amendment_id"], "command": res["command"]}
+
+    def recon_discover(self, body):
+        """Passive host discovery for the domains the run's manifest names. The only recon operation the console can
+        reach: it sends nothing to the target, and the op itself refuses an unauthorized run or an ungranted power.
+        Only counts go back; the names stay in the inventory."""
+        if body.keys() - {"run_id"}:
+            raise OpError("Unexpected discovery field.", "bad_input")
+        run_id = _pilot_run_id(body)
+        domains = _run_recon(run_id)[0]
+        if not domains:
+            raise OpError("This run's scope names no host to look up.", "bad_input")
+        if not self.server.discovering.acquire(blocking=False):
+            raise OpError("A host lookup is already running.", "busy")
+        try:
+            names = 0
+            for domain in domains:
+                ok, res = bridge.invoke("discover_hosts", {"run_id": run_id, "domain": domain})
+                if not ok:
+                    raise OpError(res["error"], res["code"])
+                names += res["found"]
+        finally:
+            self.server.discovering.release()
+        return {"domains": domains, "names": names}
 
     def report_ticket(self, run_id):
         if not _report_path(run_id).is_file():
