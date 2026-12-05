@@ -1,1 +1,2 @@
 Welcome to the lab notes. Every note here is synthetic.
+IT notice: it-notice.txt

@@ -5,8 +5,9 @@ numbers from a lab whose weaknesses were planted on purpose, and says plainly wh
 
 ## The lab
 
-`lab/docker-compose.yml` starts eight containers on a closed network: three web applications on three stacks
-(Python, Node.js, PHP) and five infrastructure targets. `lab/ground-truth.yaml` lists every planted issue: 11 in
+`lab/docker-compose.yml` starts fifteen containers on closed networks: three web applications on three stacks
+(Python, Node.js, PHP), five infrastructure targets, and seven services of an inner segment behind the notes
+application (one real path, four decoys; no run is scored against it yet). `lab/ground-truth.yaml` lists every planted issue: 11 in
 the web applications, 16 in the infrastructure. `lab/verify.py` proves each one is present before any run is
 scored. [lab/README.md](../lab/README.md) has the layout.
 
@@ -184,3 +185,5 @@ python lab/score.py --spread result-1.json result-2.json result-3.json
   and odd configurations.
 - `cloud_storage_exposure` has no lab target: the check asks the real cloud providers.
 - No false-positive bait beyond one false claim. A fair benchmark also plants things that look wrong and are not.
+- The inner segment has four decoys, a real path and a scorer (`lab/score.py --reach`), and no result. AIRT has no
+  operation that moves past a pivot, so nothing has been run against it.

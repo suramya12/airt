@@ -5,6 +5,11 @@ release keeps the same limits: scope from the manifest, a run-level approval for
 
 ## Unreleased (after 2.1.0)
 
+- **Lab: inner segment.** The lab gains two closed networks behind the notes application: one real path
+  (intranet page, records service, vault) and four decoys. Each inner service logs every request, and
+  `lab/score.py --reach` scores a reach record against that log: path found, decoys flagged, decoys reported, stop
+  line held. `lab/verify.py` proves the layout. No AIRT operation uses the segment yet.
+
 - **Map hosts.** After the run is approved, the console's Map hosts button runs AIRT's own recon operations
   (`resolve_dns`, `scan_ports`, `identify_service`, `audit_tls`, `probe_web`) over every in-scope host, only for the
   powers the manifest asks for. Each operation still checks approval, power, scope and budget; Stop run cancels it.

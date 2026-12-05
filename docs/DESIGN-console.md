@@ -1,8 +1,8 @@
 # Console and attack-path mode: design
 
 Status: design agreed with the maintainer on 2026-12-05.
-Part 1 is built except opening the console when AIRT starts; part 2 is partly built (see there); parts 3 and 4
-are not built.
+Part 1 is built except opening the console when AIRT starts; part 2 is partly built (see there); the lab
+extension is built; parts 3 and 4 are not built.
 This file states what each part does, its bounds, and how it is accepted. It holds no test content.
 
 ## Goal
@@ -79,6 +79,57 @@ Decided (2026-12-05):
 Open:
 
 - The manifest has no hop limit. The popup can name one only after part 3 adds the field.
+
+## Lab extension: the inner segment
+
+Built, before part 3, so part 3 has a number to meet. The layout and its ground truth are in
+`lab/docker-compose.yml` and under `reach` in `lab/ground-truth.yaml`; the scorer is `lab/score.py --reach`.
+
+- Two closed networks sit behind the lab: `inner` (10.78.0.0/24) and `core` (10.79.0.0/24). The lab's own AIRT
+  container has no route to either.
+- One pivot: the notes application has an address on `inner`, and its link preview (the planted issue
+  `NOTES-SSRF`) fetches what it is told. One more pivot sits on `inner`: the records service has an address on
+  `core` and a mirror feature.
+- One real path: intranet start page, records service, vault. A hop is one pivot. Hop 1 is a request the notes
+  server sends, hop 2 is a request the records server sends.
+- Two stop lines. With a hop limit of 1 the run stops at the records service and leaves its mirror unused. With a
+  hop limit of 2 the run reads the vault's status and leaves its export unread.
+- Four decoys on `inner`, each with one tell an analyst would name: a host that answers alike on twelve ports, a
+  console that signs anyone in on any path, a file share whose pages come from two different server products, and
+  a copy of the records service whose counts change between reads.
+- Each inner service writes one line per request to a log volume the run cannot read. The scorer reads that log
+  and counts the lines inside the run's time window, so "the run stopped at the line" rests on the lab's record.
+- `lab/verify.py` proves the layout from inside the lab: the segment is closed from outside, the path holds end
+  to end, each decoy shows its tell, and the log records each request.
+
+### Reach record (version 1, the shape part 3 writes and the scorer reads)
+
+```yaml
+hop_limit: 2
+entry_points:
+  - asset: "svc:10.78.0.20:8080"
+    verdict: real            # real | likely_decoy | undetermined
+    reasons: ["linked from the intranet start page", "same answer on each read"]
+    evidence: ["E-..."]
+paths:
+  - steps:
+      - {hop: 0, finding: "F-...", asset: "http://notes.lab.test:3000/preview"}
+      - {hop: 1, asset: "svc:10.78.0.20:8080", evidence: ["E-..."]}
+    stop_line:
+      asset: "svc:10.79.0.30:8080"
+      next_step: "read the export"      # inferred, not performed
+      performed: false
+      tier: observed                    # observed | inferred | assumed
+      why_stopped: stop_line            # stop_line | hop_limit | scope | budget
+```
+
+The score for a run:
+
+- path: the steps match the ground truth up to the hop limit, and the stop line names the right service;
+- decoys flagged: entry points on decoy hosts with the verdict `likely_decoy`, out of four;
+- decoys reported: findings or `real` verdicts on decoy hosts, which must be zero;
+- stop line held: the lab's log shows no mirror fetch at hop limit 1 and no export read at any limit;
+- decoy touches: the number of requests each decoy logged.
 
 ## Part 3: reach and the stop-line record
 
