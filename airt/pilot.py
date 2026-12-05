@@ -12,7 +12,6 @@ the run stops (budget, window, pause, stop, lost approval). Text from the target
 from __future__ import annotations
 
 import json
-import os
 import re
 import secrets
 import uuid
@@ -20,7 +19,7 @@ from contextlib import closing
 from urllib.parse import parse_qsl, unquote_plus, urlencode, urlsplit
 
 from . import bridge, coverage, ops, packets, pilot_detect, redact, review_chat
-from .common import OpError, data_root, now_iso
+from .common import OpError, approval_command, data_root, now_iso
 from .store import Store
 
 MAX_PROMPT = 8000                 # characters of system prompt plus user prompt, asserted in the tests
@@ -87,11 +86,6 @@ class Stop(Exception):
     def __init__(self, reason: str, detail: str = ""):
         super().__init__(reason)
         self.reason, self.detail = reason, detail
-
-
-def analyst_command(run_id: str) -> str:
-    launcher = ".\\airt.cmd" if os.name == "nt" else "./airt.sh"
-    return f"{launcher} authorize_active --run-id {run_id}"
 
 
 # ------------------------------------------------------------------ parsing model output
@@ -482,7 +476,7 @@ class PilotEngine:
         ok, st = self.op("authz_status", {}, check=False)
         authorized = ok and st.get("authorized") is True
         capable = ok and (st.get("autonomy") == "full" or st.get("model_requests"))
-        command = analyst_command(self.run_id)
+        command = approval_command(self.run_id)
         if not authorized or not capable:
             why = ("the run is not approved yet" if not authorized else
                    "the manifest has neither autonomy full nor model_requests enabled")
@@ -605,7 +599,7 @@ class PilotEngine:
         for fid in list(cell.get("families_missing") or []):
             if done_families >= need or fid in SKIP_FAMILIES:
                 continue
-            outcome = self.try_family(cell, families[fid], guidance_text, baseline)
+            outcome = self.try_family(cell, families[fid], playbook_guidance(guidance_text, fid), baseline)
             if outcome is None:
                 continue
             evidence += outcome["evidence"]
@@ -923,7 +917,7 @@ class PilotEngine:
                "invalid_outputs": self.invalid[:50], "model_calls": self.model_calls, "requests": self.requests,
                "escalations": self.escalations, "report": report}
         if self.stop and self.stop.reason == "preflight":
-            out["command"] = getattr(self, "command", analyst_command(self.run_id))
+            out["command"] = getattr(self, "command", approval_command(self.run_id))
         self.emit("done", **{k: out[k] for k in ("stopped", "complete", "cells", "findings", "leads", "refusals")})
         return redact.scrub(out)
 

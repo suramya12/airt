@@ -188,7 +188,13 @@ def targets(store: Store, run_id: str, scope, kind: str, target: Any, port: Any 
         if net.num_addresses > MAX_RANGE_TARGET:
             raise OpError(f"{net} holds {net.num_addresses} addresses; give ranges of at most {MAX_RANGE_TARGET} "
                           "(a /24) per call", "bad_input")
-        members = list(net.hosts()) if net.num_addresses > 2 else list(net)
+        # Every address of the range, apart from the network and broadcast address of a subnet the manifest
+        # itself lists. A smaller range the caller named (a /26 inside a listed /24) is no subnet of its own,
+        # so its first and last address are ordinary hosts and are probed.
+        # IPv6 has no broadcast address: only the first address of its subnets is left out.
+        edges = {a for n in scope.net.nets if n.num_addresses > 2
+                 for a in ((n.network_address, n.broadcast_address) if n.version == 4 else (n.network_address,))}
+        members = [a for a in net if a not in edges] if net.num_addresses > 2 else list(net)
         kept = [Target(None, str(a)) for a in members if scope.net.check(kind, address=a, port=port)[0]]
         left_out = len(members) - len(kept)
         if left_out:

@@ -16,6 +16,53 @@ release keeps the same limits: scope from the manifest, a run-level approval for
   side, the in-scope assets that gave no answer, the steps AIRT recorded and left untaken, and the assets the
   model judged a likely decoy. The report, the console and the session pack (`reach-map.json`) show it. AIRT draws
   the map from its own position: it sends no request from a system it got into.
+- **Measured reach from a declared position.** The manifest's `vantages` name each network position the client
+  provisioned, with its own authorization reference, what it may reach and its probe budget; the run's approval
+  popup lists them. `measure_reach` sweeps addresses and ports inside the network scope from one of them and
+  records what answered. Every edge is probed twice a few seconds apart: two answers that agree make the edge,
+  two that disagree make it `unstable`. A sweep starts by probing a control pair, and a position that fails its
+  own control publishes nothing (`vantage_unreliable`); where the control cannot be measured the sweep says
+  `baseline: none` and the report says silence establishes nothing. Answered, refused, filtered and unstable stay
+  four different results, an open port is a surface and not a finding, and an address answering alike on many
+  ports is marked `likely_decoy` and kept out of the counts but in the asset inventory. Only a measured edge says
+  reachable: `reach_map` carries the position each edge came from, and the report's new Proof column gives the
+  client what they can check in their own logs, the correlation ids of the probes that reached each asset and any
+  proof marker with the time it was removed. Every address a sweep touches gets one line in the activity ledger
+  with its position, so a defence team can tell which position swept what. AIRT never creates a vantage.
+- **A payload sweep.** `sweep_param` (one cell) and `sweep_surface` (every open cell of one surface) send AIRT's
+  curated payloads for nine classes (SQL, NoSQL and LDAP injection, reflected XSS, path traversal, template
+  injection, open redirect, command injection, header injection) through the same gate as `send_request`. Each
+  family starts with a few plain probes kept in `airt/catalog/sweep.yaml`, then takes entries from the library.
+  Each response is read by a deterministic detector. A hit is sent again and compared with a fresh control before it
+  is called a `candidate`; a weaker or unrepeated signal is a `lead`. Text echoed inside a JSON answer is never a
+  reflected-XSS candidate, evasion entries of the library are never sent, and a firewall block ends the family.
+  A redirect probe names a host under `.invalid`, which never resolves, so no request can leave the scope. A
+  parameter with no observed value that refuses AIRT's placeholder word is swept from a number instead. A
+  sweep proposes no finding: the model proves a candidate with `propose_finding` and `validate_finding`. In the
+  lab the sweep finds the six planted issues of its classes on its own and raises nothing on five clean
+  parameters.
+- **Sub-ranges are swept whole.** A range named inside a listed subnet (a /26 inside a /24) no longer loses its
+  first and last address: only the network and broadcast addresses of a subnet the manifest itself lists are left
+  out. This affected `scan_ports` and `measure_reach` alike.
+- **IPv6 targets are scanned.** `scan_ports`, `identify_service` and `measure_reach` run the scanner once per
+  address family. Before, an IPv6 address was skipped without a word and read as silent. An address the scanner
+  did not report on is now listed as `not_reported` and never marked scanned, and an IPv6 range keeps its last
+  address.
+- **A sweep that stops says so.** `measure_reach` checks pause, the test window and the approval before each batch
+  of probes. A sweep that fails half way is recorded as `interrupted` with the probes it sent in the activity
+  ledger, and concludes nothing about the addresses it did not reach.
+- **Reach that went away stops showing.** A pair the map shows answering is probed again on every sweep. A port
+  that closed becomes a confirmed refusal or silence, and the asset inventory follows. A refused port inside a
+  long run of closed ports is read as refused, not as silent.
+- **`verified` needs a control.** A validated finding with no control on record stays `discovered` until the
+  analyst confirms it.
+- **Marker clean-up must come after the marker.** `record_marker_cleanup` refuses evidence stored before the
+  marker was placed, and a marker left in place by agreement is no longer shown as removed.
+- **Pilot mode sends the family's own guidance.** The prompt for a payload family now carries that family's line
+  from the playbook. Before, it carried the first 800 characters of the playbook file.
+- **Clean-up.** The two historical design notes (v0.1 and v0.2), an unused diagram and fifteen unused
+  definitions are gone, helpers that existed in several copies have one home each, the roadmap lists only
+  what is ahead, and the package data includes the reference and template files.
 - **A validation queue for leaked credentials.** `export_secret_queue` writes the secrets AIRT noticed (masked
   form, fingerprint, place) as CSV or JSON for the client. You load their answers with `import_secret_queue` or
   `confirm_secret_status`. The model may mark a secret `suspected`; it cannot record what the client said.

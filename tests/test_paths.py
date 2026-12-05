@@ -344,6 +344,10 @@ def test_establishes_is_one_of_three_separate_claims_and_needs_observed_evidence
     assert "let an attacker in" in dict(rows)["What the evidence establishes"]
 
 
+def row_of(ws, finding_id):
+    return dict(sql(ws, "SELECT * FROM findings WHERE id=?", finding_id)[0])
+
+
 def test_claim_level_is_discovered_then_verified_then_demonstrated(run):
     from airt import findings
     ws, run_id, ev, base = run
@@ -357,7 +361,13 @@ def test_claim_level_is_discovered_then_verified_then_demonstrated(run):
     finally:
         store.close()
     sql(ws, "UPDATE findings SET review_status='validated' WHERE id=?", a)
-    assert level() == "verified"                       # a change the target refused shows nothing
+    assert level() == "discovered"                     # validated with no control request on record proves nothing yet
+    store = Store(ws.data)
+    try:
+        store.emit(run_id, "finding.validated", {"finding_id": a, "checks": {"control": {"ok": True}}})
+    finally:
+        store.close()
+    assert level() == "verified"                       # validated with a control; the refused change shows nothing
     sql(ws, "UPDATE findings SET review_status='proposed' WHERE id=?", a)
     store = Store(ws.data)
     try:
@@ -368,9 +378,21 @@ def test_claim_level_is_discovered_then_verified_then_demonstrated(run):
     sql(ws, "UPDATE findings SET review_status='validated' WHERE id=?", a)
     assert level() == "demonstrated"
     b = finding(run_id, base, "Second issue", "/b", ev, parents=[a])
-    sql(ws, "UPDATE findings SET review_status='confirmed' WHERE id=?", b)
+    sql(ws, "UPDATE findings SET review_status='confirmed' WHERE id=?", b)             # confirmed needs no control
     (p,) = ops.call("list_paths", {"run_id": run_id})["paths"]
     assert [s["claim_level"] for s in p["steps"]] == ["demonstrated", "verified"]
+    sql(ws, "UPDATE findings SET review_status='validated' WHERE id=?", b)
+    (p,) = ops.call("list_paths", {"run_id": run_id})["paths"]
+    assert [s["claim_level"] for s in p["steps"]] == ["demonstrated", "discovered"]   # validated, no control for b
+    store = Store(ws.data)
+    try:
+        assert findings.controlled_ids(store, run_id) == {a}
+        assert findings.claim_level(row_of(ws, b), set(), findings.controlled_ids(store, run_id)) == "discovered"
+        assert findings.claim_level(row_of(ws, b), set(), {b}) == "verified"
+        assert findings.claim_level(row_of(ws, b), {b}, set()) == "demonstrated"
+    finally:
+        store.close()
+    sql(ws, "UPDATE findings SET review_status='confirmed' WHERE id=?", b)
     sql(ws, "UPDATE findings SET review_status='false_positive' WHERE id=?", b)
     row = dict(sql(ws, "SELECT * FROM findings WHERE id=?", b)[0])
     assert findings.claim_level(row, {b}) == "discovered"

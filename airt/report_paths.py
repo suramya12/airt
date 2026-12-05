@@ -5,7 +5,8 @@ step would do (inferred, never performed), how sure AIRT is and why it stopped. 
 secret is ever printed."""
 from __future__ import annotations
 
-import html as _html
+
+from .report_cells import _e
 
 from .common import local_stamp
 
@@ -124,10 +125,6 @@ def identity_text(check: dict | None) -> str:
 
 
 # ----------------------------------------------------------------------------- HTML
-def _e(v) -> str:
-    return _html.escape(str(v), quote=True)
-
-
 def render_html(paths: list[dict], controls: dict | None) -> str:
     b = ["<h2>Attack paths</h2>"]
     if paths:

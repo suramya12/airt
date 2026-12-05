@@ -440,3 +440,28 @@ def test_the_undo_can_name_the_marker_it_removes(workspace, site):
     assert out["undo_this"]["url"] == f"{site}/inbox/{out['marker_id']}" and out["undo_this"]["body"] == out["marker_text"]
     (requested,) = events(ws, run_id, "state_change.requested")
     assert requested["undo"]["url"].endswith("/inbox/" + out["marker_id"])       # the popup and the record show it
+
+
+def test_a_removed_marker_is_the_proof_of_depth_on_the_reach_map(workspace, site):
+    ws, run_id, fid, ev = start(workspace, site)
+    out = plan(site, run_id, fid)
+    place(site, run_id, fid, out)
+    cleanup(run_id, out["marker_id"], "removed", evidence_id=undo(run_id, out))
+    row = next(a for a in ops.call("reach_map", {"run_id": run_id})["assets"] if a["asset"] == site)
+    (mark,) = row["proof"]["markers"]
+    assert mark["marker_id"] == out["marker_id"] and mark["status"] == "removed" and mark["removed_at"]
+    assert mark["finding_id"] == fid and mark["placed_at"] and row["proof"]["actions"] == []   # no sweep ran
+    assert ops.call("reach_map", {"run_id": run_id})["counts"]["proved"] == 1
+
+
+def test_an_undo_request_sent_before_the_marker_was_placed_does_not_remove_it(workspace, site):
+    ws, run_id, fid, ev = start(workspace, site)
+    out = plan(site, run_id, fid)
+    early = undo(run_id, out)                                    # undo-shaped, answered 2xx, but nothing is placed yet
+    place(site, run_id, fid, out)
+    mid = out["marker_id"]
+    e = pytest.raises(OpError, lambda: cleanup(run_id, mid, "removed", evidence_id=early)).value
+    assert e.code == "marker_undo_mismatch" and "before" in str(e) and "placed" in str(e)
+    assert listed(run_id)["open"] == 1 and events(ws, run_id, "marker.cleanup") == []
+    cleanup(run_id, mid, "removed", evidence_id=undo(run_id, out))           # the normal order still works
+    assert listed(run_id)["open"] == 0 and listed(run_id)["markers"][0]["status"] == "removed"

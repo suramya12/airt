@@ -142,7 +142,10 @@ def test_a_range_is_checked_address_by_address(workspace, monkeypatch):
     ws, run_id, _ = netlab.start(workspace, monkeypatch)
     g = netlab.gate(monkeypatch)
     out = ops.call("scan_ports", {"run_id": run_id, "target": "203.0.113.0/29", "ports": "443"})
-    assert g.addresses == ["203.0.113.1", "203.0.113.2", "203.0.113.3", "203.0.113.4", "203.0.113.6"]
+    # .0 is the network address of the listed /28 and is left out; .7 is the last address of the range the caller
+    # named, an ordinary host of that /28, and is scanned
+    assert g.addresses == ["203.0.113.1", "203.0.113.2", "203.0.113.3", "203.0.113.4", "203.0.113.6",
+                           "203.0.113.7"]
     assert "203.0.113.5" not in " ".join(g.calls[0]["args"])                # the excluded one is not on the command line
     assert out["ports_scanned"] == 1
     assert any("left out" in b["reason"] for b in netlab.events(run_id, "scope.blocked"))
@@ -255,7 +258,7 @@ def test_reverse_names_feed_the_guard_and_never_hold_a_lookup_up(monkeypatch):
     monkeypatch.setattr(netgate.socket, "getaddrinfo", lambda *a, **k: [(2, 1, 6, "", ("198.51.100.9", 0))])
     addresses, names = netgate.system_resolver("app.example.test")
     assert addresses == ["198.51.100.9"] and names[0].endswith("akamaitechnologies.com")
-    monkeypatch.setattr(netgate.socket, "gethostbyaddr", lambda address: netgate.time.sleep(5))
+    monkeypatch.setattr(netgate.socket, "gethostbyaddr", lambda address: (netgate.time.sleep(5), "late.example.test"))
     began = netgate.time.monotonic()
     assert netgate.reverse_names(["198.51.100.9", "198.51.100.10"], wait=0.2) == []   # a silent resolver
     assert netgate.time.monotonic() - began < 2

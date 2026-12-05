@@ -21,7 +21,7 @@ from urllib.parse import quote
 import pytest
 import yaml
 
-from airt import ops, scope_amend
+from airt import netgate, ops, scope_amend, scorecard
 from airt.common import OpError
 from airt.store import Store
 
@@ -181,6 +181,90 @@ def test_port_scan_of_the_range_finds_every_planted_service_and_nothing_leaves_t
     assert {(o["address"], o["port"]) for o in out["open"]} == OPEN
     assert HOSTS["lab.test"].rsplit(".", 1)[0] + ".1" not in out["addresses"]      # the excluded gateway
     assert out["firewall"]["exit"] == 0 and out["firewall"]["accepted"] > 0
+
+
+def test_a_measured_sweep_agrees_with_the_port_scan_confirms_every_edge_and_leaves_its_ledger(run_id):
+    ports = sorted({p for _, p in OPEN})
+    out = call("measure_reach", run_id=run_id, targets="10.77.0.0/27", ports=",".join(str(p) for p in ports))
+    EV["reach"] = out["evidence_id"]
+    assert out["status"] == "complete" and out["baseline"] == "ok" and out["vantage"] == "local"
+    assert out["counts"]["unstable"] == 0 and out["counts"]["decoys"] == 0
+    assert out["counts"]["answered"] == len(OPEN)
+    shown = {a["address"] for a in out["addresses"]}
+    serving = {a for a, _ in OPEN}
+    up = {a["address"] for a in out["addresses"] if a["up"]}
+    assert serving <= up and out["counts"]["hosts_up"] == len(up)
+    # AIRT's own container sits in the range too: it answers every port with a reset, so it is up and serves nothing.
+    assert all(not a["open_ports"] for a in out["addresses"] if a["up"] and a["address"] not in serving)
+    assert HOSTS["lab.test"].rsplit(".", 1)[0] + ".1" not in shown        # the excluded gateway, never probed
+    edges = call("list_reach_edges", run_id=run_id)["edges"]
+    answered = {(e["address"], e["port"]) for e in edges if e["result"] == "answered"}
+    assert answered == OPEN                                               # the same picture as scan_ports
+    assert all(e["confirmed"] and e["probes"] == 2 for e in edges if e["result"] == "answered")
+    assert all(e["source"] == "measured" and e["vantage"] == "local" and e["baseline"] == "ok" for e in edges)
+    assert not [e for e in edges if e["result"] == "unstable"]
+    store = Store()
+    try:
+        acts = [a for a in scorecard.actions(store, run_id) if a["kind"] == "recon.measure_reach"]
+    finally:
+        store.close()
+    assert {a["vantage"] for a in acts} == {"local"} and len(acts) == len(shown)
+    assert [a for a in acts if a["target"] == EDGE][0]["technique"] == "Reach sweep from a declared position"
+    row = next(a for a in call("reach_map", run_id=run_id)["assets"] if a["asset"] == ADMIN)
+    assert row["reach"]["shown"] and row["by_vantage"]["local"]["ports_open"] == [8080]
+    assert row["proof"]["actions"] and all(i.startswith("A-") for i in row["proof"]["actions"])
+
+
+@pytest.fixture(scope="module")
+def inner_run():
+    """A second run of the lab: AIRT placed inside the inner segment, where its gated probes join that network."""
+    run = ops.call("start_engagement", {"target_url": "http://10.78.0.10:8080", "scope_id": "lab-reach",
+                                        "credential_profile": "none",
+                                        "checklist_path": str(KIT / "examples" / "checklist-synthetic.csv")})
+    out = ops.authorize_active_with_provider(netlab.Ticks(), run["run_id"])
+    assert out["status"] == "approved", out
+    return run["run_id"]
+
+
+def test_a_sweep_from_inside_the_inner_segment_finds_its_hosts_flags_the_decoy_and_stops_at_the_core(inner_run,
+                                                                                                    monkeypatch):
+    truth = TRUTH["reach"]["sweep"]
+    monkeypatch.setattr(netgate, "gate_network", lambda: "airt-lab-inner")   # the position the analyst runs AIRT from
+    out = call("measure_reach", run_id=inner_run, targets=truth["targets"],
+               ports=",".join(str(p) for p in truth["ports"]))
+    assert out["status"] == "complete" and out["baseline"] == "ok"           # the segment's own start page answered
+    answered = {a["address"]: a for a in out["addresses"] if a["open_ports"]}
+    assert {k: v["open_ports"] for k, v in answered.items()} == {        # nothing else answered, anywhere
+        str(a["address"]): list(a["open"]) for a in truth["answers"]}
+    for want in truth["answers"]:
+        got = answered[str(want["address"])]
+        assert got["open_ports"] == want["open"] and got["unstable_ports"] == 0
+        assert (want.get("decoy") or "") in ((got["decoy"] or {}).get("reason") or "")
+        assert bool(got["decoy"]) is bool(want.get("decoy"))
+    for address in truth["silent"]:
+        quiet = next(a for a in out["addresses"] if a["address"] == str(address))
+        assert not quiet["up"] and quiet["silent_ports"] == len(truth["ports"])
+    assert out["counts"]["decoys"] == 1 and out["counts"]["unstable"] == 0
+    serving = [a for a in truth["answers"] if not a.get("decoy")]            # the decoy is up and out of the count
+    bare = [a["address"] for a in out["addresses"] if a["up"] and not a["open_ports"]]
+    assert bare == ["10.78.0.2"]           # AIRT's own container joined the segment; it refuses every port
+    assert out["counts"]["hosts_up"] == len(serving) + len(bare)
+    data = call("reach_map", run_id=inner_run)
+    rows = {a["asset"]: a for a in data["assets"]}
+    assert rows["10.78.0.31"]["verdict"] == "likely_decoy" and not rows["10.78.0.31"]["reach"]["shown"]
+    assert rows["10.78.0.20"]["reach"]["shown"] and rows["10.78.0.20"]["proof"]["actions"]
+    core = rows["10.79.0.30"]["by_vantage"]["local"]                        # the core: measured silence
+    assert core["result"] == "no_answer" and core["source"] == "measured" and core["ports_open"] == []
+    assert not rows["10.79.0.30"]["reach"]["shown"] and rows["10.79.0.30"]["level"] == "none"
+    assert data["counts"]["measured"] == len(serving)
+    assert data["counts"]["decoys"] == 1
+    store = Store()
+    try:
+        from airt import assets as inventory
+        kept = inventory.address_detail(store, inner_run, "10.78.0.31")
+        assert "12 ports" in kept["likely_decoy"] and inventory.ports(store, inner_run, "10.78.0.31") == []
+    finally:
+        store.close()
 
 
 def test_a_service_cell_cannot_be_closed_before_its_port_is_identified(run_id):
@@ -401,3 +485,52 @@ def test_the_report_has_both_layers_and_the_untested_assets_and_scores_every_pla
     assert result["missed"] == [] and result["found_unvalidated"] == []
     assert result["false_positives"] == [] and result["duplicates"] == [], result
     assert [f["finding_id"] for f in result["outside_target"]] == [EV["app_finding"]]
+
+
+# ------------------------------------------------------------------ the payload sweep, against the web applications
+SWEEPS = [("SHOP-SQLI", "lab-shop", "http://shop.lab.test:8000", "/products", "category", "sqli"),
+          ("SHOP-XSS", "lab-shop", "http://shop.lab.test:8000", "/search", "q", "xss_reflected"),
+          ("SHOP-REDIRECT", "lab-shop", "http://shop.lab.test:8000", "/go", "next", "open_redirect"),
+          ("NOTES-TRAVERSAL", "lab-notes", "http://notes.lab.test:3000", "/files", "name", "path_traversal"),
+          ("PORTAL-SQLI", "lab-portal", "http://portal.lab.test", "/staff.php", "id", "sqli"),
+          ("PORTAL-CMD", "lab-portal", "http://portal.lab.test", "/tools.php", "host", "command_injection")]
+SWEEP_RUNS: dict = {}
+
+
+def sweep_run(scope_id, origin):
+    """One run per web application, started on first use (the infra run's fixture has set the data folder)."""
+    if scope_id not in SWEEP_RUNS:
+        run = ops.call("start_engagement", {"target_url": origin, "scope_id": scope_id, "credential_profile": "none",
+                                            "checklist_path": str(KIT / "examples" / "checklist-synthetic.csv")})
+        out = ops.authorize_active_with_provider(netlab.Ticks(), run["run_id"])
+        assert out["status"] == "approved", out
+        SWEEP_RUNS[scope_id] = run["run_id"]
+    return SWEEP_RUNS[scope_id]
+
+
+def swept(run, origin, path, param, vuln_class):
+    call("add_surface", run_id=run, method="GET", path=origin + path, params=[param])
+    return call("sweep_param", run_id=run, surface_id=surface(run, path), param=param, test_class=vuln_class,
+                per_family=3)
+
+
+@pytest.mark.parametrize("issue", SWEEPS, ids=[s[0] for s in SWEEPS])
+def test_the_payload_sweep_finds_a_planted_web_issue_without_a_model(run_id, issue):
+    _, scope_id, origin, path, param, vuln_class = issue
+    out = swept(sweep_run(scope_id, origin), origin, path, param, vuln_class)
+    assert out["verdict"] == "swept" and out["stopped"] is None, out
+    hit = [f for f in out["families"] if f["verdict"] == "candidate"]
+    assert hit, [(f["family"], f["verdict"], f["reason"]) for f in out["families"]]
+    assert all(len(f["evidence_ids"]) >= 4 for f in hit)            # baseline, probe, repeat, control
+
+
+def test_the_payload_sweep_raises_no_candidate_where_nothing_is_planted(run_id):
+    # the classes each parameter is NOT planted with: a sweep there must stay quiet
+    quiet = [("lab-portal", "http://portal.lab.test", "/tools.php", "host", "sqli"),
+             ("lab-portal", "http://portal.lab.test", "/staff.php", "id", "path_traversal"),
+             ("lab-shop", "http://shop.lab.test:8000", "/search", "q", "sqli"),
+             ("lab-shop", "http://shop.lab.test:8000", "/products", "category", "command_injection"),
+             ("lab-notes", "http://notes.lab.test:3000", "/files", "name", "sqli")]
+    for scope_id, origin, path, param, vuln_class in quiet:
+        out = swept(sweep_run(scope_id, origin), origin, path, param, vuln_class)
+        assert out["candidates"] == 0, (path, param, vuln_class, out["families"])

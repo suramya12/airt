@@ -346,6 +346,8 @@ def require_recon_complete(store: Store, run_id: str, scope, host: str, action: 
 RECON_GATED = {
     "send_request": "the host of its url",
     "send_requests": "each item, as a send_request of its own",
+    "sweep_param": "the hosts of the manifest's origins, and each request it sends as a send_request of its own",
+    "sweep_surface": "the hosts of the manifest's origins, and each request it sends as a send_request of its own",
     "validate_finding": "the hosts of the manifest's origins, when the evidence is a request (not recon evidence)",
     "recheck_scanner_findings": "the hosts of the manifest's origins",
     "recheck_findings": "the hosts of the manifest's origins",
@@ -361,6 +363,8 @@ _MAPPING = "it is part of the recon the gate waits for; its own power, the noise
 RECON_EXEMPT = {
     "resolve_dns": _MAPPING, "guess_hosts": _MAPPING, "scan_ports": _MAPPING, "identify_service": _MAPPING, "audit_tls": _MAPPING,
     "probe_web": _MAPPING,
+    "measure_reach": "it maps what answers from a position, as scan_ports does; the port_scan power, the noise limit, "
+                     "the probe budget and a control pair that must answer hold it",
     "discover_content": "it maps a web service with fixed paths from the catalog; the content_discovery power, the "
                         "noise limit and the budget hold it",
     "scan_templates": "it reads versions with the fixed GET templates of the allow list; the template_scan "

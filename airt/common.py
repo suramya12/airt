@@ -125,3 +125,12 @@ def launcher() -> str:
     """The command the analyst types to run AIRT on this machine."""
     import os
     return "." + chr(92) + "airt.cmd" if os.name == "nt" else "./airt.sh"
+
+
+def approval_command(run_id: str) -> str:
+    """The command the analyst runs in their own terminal to open the approval popup of a run."""
+    return f"{launcher()} authorize_active --run-id {run_id}"
+
+
+def truthy(v) -> bool:
+    return v if isinstance(v, bool) else str(v).strip().lower() in ("1", "true", "yes")

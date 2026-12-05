@@ -3,7 +3,8 @@ AIRT checked again. Rows come from airt/drift.py (`report_data`), one for each f
 recomputed here. Times print in the configured zone (common.local_stamp); the data stays UTC."""
 from __future__ import annotations
 
-import html as _html
+
+from .report_cells import _e, _lines, _td
 
 from .common import local_stamp
 
@@ -41,25 +42,13 @@ def rows(data: list[dict]) -> list[tuple]:
     return out
 
 
-def _cell(v) -> str:
-    return "<br>".join(str(p).replace("|", "\\|") for p in str(v).split("\n"))
-
-
-def _e(v) -> str:
-    return _html.escape(str(v), quote=True)
-
-
-def _td(v) -> str:
-    return "<td>" + "<br>".join(_e(p) for p in str(v).split("\n")) + "</td>"
-
-
 def _more(data: list[dict]) -> str:
     return f"Showing {MAX_ROWS} of {len(data)} rows." if len(data) > MAX_ROWS else ""
 
 
 def render_md(data: list[dict]) -> list[str]:
     out = [f"## {TITLE}", "", NOTE, "", "| " + " | ".join(HEAD) + " |", "|" + " --- |" * len(HEAD)]
-    out += ["| " + " | ".join(_cell(v) for v in r) + " |" for r in rows(data)]
+    out += ["| " + " | ".join(_lines(v) for v in r) + " |" for r in rows(data)]
     return out + ([_more(data), ""] if _more(data) else [""])
 
 

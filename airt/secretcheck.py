@@ -40,7 +40,6 @@ EVENT_DONE = "secret.checked"
 TTL_MINUTES = 60
 TIMEOUT = 15
 MAX_ANSWER = 65536
-OUTCOMES = ("accepted", "rejected", "error")
 NOTE = ("An accepted answer establishes only what the provider said: the credential is live and whose it is. It is "
         "not permission to use the credential. Report it; do not act on it.")
 

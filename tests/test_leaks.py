@@ -296,10 +296,6 @@ def record(run_id, fp, status, **kw):
     return ops.call(name, {"run_id": run_id, "fingerprint": fp, "status": status, **kw})
 
 
-def lead_by_mask(run_id, masked="ghp_…[40]"):
-    return [x for x in ops.call("list_secrets", {"run_id": run_id})["leads"] if x["masked"] == masked][0]
-
-
 @pytest.fixture
 def two(workspace, site):
     ws, run_id = start(workspace, site)

@@ -53,19 +53,6 @@ def _person(value, what: str, required: bool) -> str | None:
     return redact.scrub(out)
 
 
-def _events(store: Store, run_id: str, type_: str) -> list[tuple[str, dict]]:
-    out = []
-    for r in store.conn.execute("SELECT ts_utc, payload_json FROM events WHERE run_id=? AND type=? ORDER BY id",
-                                (run_id, type_)):
-        try:
-            payload = json.loads(r["payload_json"])
-        except ValueError:
-            continue
-        if isinstance(payload, dict):
-            out.append((r["ts_utc"], payload))
-    return out
-
-
 def _request_obj(value, name: str) -> dict:
     if isinstance(value, str):
         try:
@@ -97,14 +84,14 @@ def markers(store: Store, run_id: str, now: datetime | None = None) -> list[dict
     cleanup_failed or expired_not_removed), the after-evidence id and the latest cleanup record."""
     now = now or datetime.now(timezone.utc)
     sent: dict[str, tuple[str, dict]] = {}
-    for ts, p in _events(store, run_id, SENT):
+    for ts, p in store.events(run_id, SENT):
         sent.setdefault(str(p.get("decision_id")), (ts, p))
     cleanup: dict[str, dict] = {}
-    for ts, p in _events(store, run_id, CLEANUP):
+    for ts, p in store.events(run_id, CLEANUP):
         cleanup[str(p.get("marker_id"))] = {"outcome": p.get("outcome"), "evidence_id": p.get("evidence_id"),
                                             "by": p.get("by"), "note": p.get("note"), "at": ts}
     out = []
-    for ts, p in _events(store, run_id, PLANNED):
+    for ts, p in store.events(run_id, PLANNED):
         mid, did = str(p.get("marker_id")), str(p.get("decision_id"))
         hit, clean = sent.get(did), cleanup.get(mid)
         if hit:
@@ -260,7 +247,7 @@ def _undo_went_through(store: Store, m: dict, ev: str) -> None:
     error. Any other evidence proves nothing about the marker."""
     from .coverage import blank_query
     from .evidence import checked_bytes
-    row = store.conn.execute("SELECT * FROM evidence WHERE id=?", (ev,)).fetchone()
+    row = store.conn.execute("SELECT rowid AS seq, * FROM evidence WHERE id=?", (ev,)).fetchone()
     raw, state = checked_bytes(store.data_root, row)
     try:
         seen = json.loads(raw.decode("utf-8")).get("observation") or {} if state == "ok" and raw else {}
@@ -276,6 +263,14 @@ def _undo_went_through(store: Store, m: dict, ev: str) -> None:
     if not same or ev == m.get("after_evidence_id"):
         raise OpError(f"evidence {ev} is not the undo request planned for {m['marker_id']} ({undo.get('method')} "
                       f"{undo.get('url')}). Send that request, then cite its evidence.", "marker_undo_mismatch")
+    # a request sent before the marker was placed cannot undo it. Timestamps tick in milliseconds, so compare the
+    # order the rows were stored in against the placing request's row; the timestamp only when that row is gone
+    placing = store.conn.execute("SELECT rowid AS seq FROM evidence WHERE id=?", (m.get("after_evidence_id"),)).fetchone()
+    early = row["seq"] < placing["seq"] if placing else str(row["ts_utc"] or "") <= str(m.get("placed_at") or "")
+    if early:
+        raise OpError(f"evidence {ev} is the request sent before {m['marker_id']} was placed, so it cannot be its "
+                      "undo. Send the undo request after the marker is placed, then cite that evidence.",
+                      "marker_undo_mismatch")
     if not ok:
         raise OpError(f"the undo for {m['marker_id']} answered {answer.get('status')}: record cleanup_failed, and tell "
                       "the analyst the marker is still in place", "marker_undo_failed")

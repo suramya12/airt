@@ -136,27 +136,14 @@ def _address(url: str) -> str:
     return f"{p.scheme.lower()}://{p.netloc.lower()}{p.path or '/'}"
 
 
-def _events(store: Store, run_id: str, type_: str) -> list[tuple[str, dict]]:
-    out = []
-    for r in store.conn.execute("SELECT ts_utc, payload_json FROM events WHERE run_id=? AND type=? ORDER BY id",
-                                (run_id, type_)):
-        try:
-            payload = json.loads(r["payload_json"])
-        except ValueError:
-            continue
-        if isinstance(payload, dict):
-            out.append((r["ts_utc"], payload))
-    return out
-
-
 def _recorded(store: Store, run_id: str) -> list[dict]:
-    return [p for _, p in _events(store, run_id, EVENT)]
+    return [p for _, p in store.events(run_id, EVENT)]
 
 
 def _statuses(store: Store, run_id: str) -> dict[str, dict]:
     """The latest validation record of each fingerprint: {status, by, note, at}. No record means untested."""
     out: dict[str, dict] = {}
-    for ts, e in _events(store, run_id, STATUS_EVENT):
+    for ts, e in store.events(run_id, STATUS_EVENT):
         out[str(e.get("fingerprint"))] = {"status": e.get("status"), "by": e.get("by"), "note": e.get("note"), "at": ts}
     return out
 
@@ -321,7 +308,7 @@ def confirm_secret_status(run_id, fingerprint, status, by=None, note=None):
 def _queue_rows(store: Store, run_id: str) -> list[dict]:
     said = _statuses(store, run_id)
     first: dict[str, str] = {}
-    for ts, e in _events(store, run_id, EVENT):
+    for ts, e in store.events(run_id, EVENT):
         first.setdefault(str(e.get("fingerprint")), ts)
     rows = []
     for lead in leads(store, run_id):

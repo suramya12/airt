@@ -1,0 +1,29 @@
+# Engagement manifest of the lab's inner segment: AIRT measures reach from a position inside it (lab/docker-compose.yml,
+# networks `inner` and `core`). Synthetic, self-owned. The analyst runs AIRT from the inner segment, so the local
+# vantage is that position; nothing here lets AIRT send traffic through a system it got into.
+engagement_id: lab-reach
+authorization_ref: "AIRT-LAB-REACH (self-owned lab, lab/docker-compose.yml)"
+environment: lab
+build_source: none
+# The start page of the inner segment, by address: the lab's own resolver does not serve the corp.test names.
+origins: ["http://10.78.0.10:8080"]
+path_allow: ["/"]
+path_deny: []
+identity_providers: []
+accounts: {}
+window: {start: "2026-01-01T00:00:00Z", end: "2035-12-31T23:59:59Z"}
+budgets: {max_requests: 2000, max_concurrency: 2, max_minutes: 240}
+journeys_allowed: []
+policies: {}
+tls: {verify: false}
+network:
+  hosts: []
+  addresses: ["10.78.0.0/24", "10.79.0.0/24"]      # the inner segment, and the core segment behind it
+  ports: ["21-23", "80", "443", "445", "1433", "3000", "3306", "3389", "5432", "5900", "8080"]
+  protocols: [http, tcp]
+  # the gateways of the two networks
+  exclude: {addresses: ["10.78.0.1", "10.79.0.1"]}
+  recon:
+    passive_discovery: false
+    port_scan: {profile: top1000, rate: 1000}
+  noise: {per_host_rate: 1000, per_host_requests: 20000}

@@ -1,0 +1,74 @@
+# How sweep_param (airt/sweep.py) puts a payload-library value into the tested parameter, per class.
+#   mode append   the parameter's benign value followed by the library value
+#   mode replace  the library value alone; with marker true it follows a fresh marker (airt + 8 hex characters)
+# pairs is a list of holds/fails (true/false) suffix pairs, tried in order, that boolean families send in place of
+# library entries (appended to the benign value). A class with a boolean family and no pairs here is reported as not
+# swept for that family.
+# templates maps a family id to at most 3 texts that are sent before the family's library entries (and do not count
+# against per_family), placed by the class's mode like a library value. {MARKER} is the family's marker; {SPLIT} is the
+# marker with `split` inside it, so the request does not carry the marker in one piece while a shell that runs the text
+# prints it in one piece.
+# callback_host is the host put in place of the library's callback placeholder. It must end in .invalid, a name that
+# never resolves, so the value can name an outside address without any request ever going to one. A class without it
+# skips every callback entry.
+split: "''"
+classes:
+  sqli:
+    mode: append
+    pairs:
+      - {holds: " AND 1=1", fails: " AND 1=2"}
+      - {holds: "' AND '1'='1", fails: "' AND '1'='2"}
+    templates:
+      error_based:
+        - "'"
+        - "\""
+        - "')"
+  nosqli:
+    mode: append
+  ldap_injection:
+    mode: append
+  xss_reflected:
+    mode: replace
+    marker: true
+  path_traversal:
+    mode: replace
+    templates:
+      relative_traversal:
+        - "../../../../../../../../etc/passwd"
+        - '..\..\..\..\..\..\..\..\windows\win.ini'
+        - "../../../../../../../../windows/win.ini"
+      filter_variants:
+        - "....//....//....//....//....//....//....//....//etc/passwd"
+  ssti:
+    mode: replace
+    marker: true
+    templates:
+      arithmetic_probe:
+        - "{MARKER}{{913*7}}"
+        - "{MARKER}${913*7}"
+        - "{MARKER}<%= 913*7 %>"
+      engine_fingerprint:
+        - "{MARKER}#{913*7}"
+        - "{MARKER}{913*7}"
+        - "{MARKER}@(913*7)"
+  open_redirect:
+    mode: replace
+    callback_host: "{MARKER}.invalid"
+  command_injection:
+    mode: append
+    templates:
+      separator_chaining:
+        - "; echo {SPLIT}"
+        - "| echo {SPLIT}"
+        - "&& echo {SPLIT}"
+      substitution:
+        - "$(echo {SPLIT})"
+        - "`echo {SPLIT}`"
+  crlf_injection:
+    mode: replace
+    templates:
+      reflected_header_value:
+        - "\r\nX-Airt-Probe: {MARKER}"
+      encoded_variants:
+        - "\nX-Airt-Probe: {MARKER}"
+        - "%0d%0aX-Airt-Probe: {MARKER}"

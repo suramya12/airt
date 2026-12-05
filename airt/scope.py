@@ -152,6 +152,8 @@ class Scope:
         except (KeyError, ValueError) as e:
             raise OpError(f"manifest window is invalid: {e}", "bad_manifest")
         self.net = NetScope(data.get("network"), self.origins)     # hosts, addresses, ports, recon powers
+        from .vantage import parse as _vantages      # the positions AIRT may measure reach from
+        self.vantages = _vantages(data.get("vantages"), self.net)
         self.requests_used = 0
         self._run_started_at = _ts(run_started_at) if run_started_at else None
         self._t0: float | None = None

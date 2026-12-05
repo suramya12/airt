@@ -30,8 +30,8 @@ from typing import Any
 
 from . import authz, evidence, redact, sessions
 from .adapters.burp import chain_active, chain_declared
-from .common import OpError, data_root, now_iso
-from .ops import _truthy, op
+from .common import data_root, now_iso, OpError, truthy
+from .ops import op
 from .scope import ExcludedAddress, checked_connect, load_manifest, origin_of
 from .store import Store
 
@@ -199,7 +199,7 @@ def target_health(run_id, probe=False):
         run = store.get_run(run_id)
         health = _target_health(store, run_id)
         canary = None
-        if _truthy(probe):
+        if truthy(probe):
             scope = load_manifest(store.get_engagement(run["engagement_id"])["manifest_path"])
             canary = {}
             for kind, url in _canary_urls(store, run_id, scope).items():
@@ -329,7 +329,6 @@ def _capture(store: Store, run_id: str, spec: dict, text: str, msg, url: str) ->
             "inject_header": spec["header"], "scheme": spec["scheme"]}
 
 
-JAR_FRESH = "no cookie yet"
 REDIRECTS = (301, 302, 303, 307, 308)
 
 
@@ -405,7 +404,7 @@ def perform(store: Store, run_id, method, url, headers=None, body=None, row_id=N
     paged = body_offset not in (None, "") or body_length not in (None, "")
     offset = _int(body_offset, "body_offset", 0, 0)
     length = _int(body_length, "body_length", SLICE_MAX, 1, SLICE_MAX)
-    follow = _truthy(follow_redirects)
+    follow = truthy(follow_redirects)
     _require_target_available(store, run_id)
     sess = tok = None
     if session not in (None, ""):
@@ -551,7 +550,7 @@ def perform(store: Store, run_id, method, url, headers=None, body=None, row_id=N
         out["burp_chain_note"] = "burp.chain is on but the Burp proxy did not answer; sent directly"
     elif burp and burp["ca_cert_configured"] and not burp["ca_cert"]:
         out["burp_chain_note"] = "burp.ca_cert file not found; TLS verification follows the manifest tls.verify"
-    if _truthy(save_body):
+    if truthy(save_body):
         out["saved_body"] = _save_body(store, run_id, rec["id"], stored_text, truncated)
     if withheld:
         out["secrets_masked"] = withheld
@@ -636,8 +635,8 @@ def send_request(run_id, method, url, headers=None, body=None, row_id=None, purp
     store = Store(data_root())
     try:
         approved = None
-        if _truthy(state_changing):
-            if _truthy(follow_redirects):
+        if truthy(state_changing):
+            if truthy(follow_redirects):
                 raise OpError("follow_redirects cannot be used with state_changing true", "bad_input")
             fid = str(finding_id or "").strip()
             if not fid:

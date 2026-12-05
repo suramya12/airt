@@ -4,7 +4,8 @@ reviewed. Rows come from airt/scorecard.py (findings.json `detection_scorecard`)
 appears only when the run has at least one verdict the defenders gave or at least one control block."""
 from __future__ import annotations
 
-import html as _html
+
+from .report_cells import _cell, _e
 
 TITLE = "Detection scorecard"
 HEAD = ("Technique", "ATT&CK id", "Actions", "Blocked by a control", "Detected", "Late", "Not detected", "No telemetry",
@@ -36,18 +37,10 @@ def rows(data: dict) -> list[tuple]:
     return out
 
 
-def _cell(v) -> str:
-    return str(v).replace("|", "\\|").replace("\n", " ")
-
-
 def render_md(data: dict) -> list[str]:
     out = [f"## {TITLE}", "", summary(data), "", "| " + " | ".join(HEAD) + " |", "|" + " --- |" * len(HEAD)]
     out += ["| " + " | ".join(_cell(v) for v in r) + " |" for r in rows(data)]
     return out + ["", EXPLAIN, ""]
-
-
-def _e(v) -> str:
-    return _html.escape(str(v), quote=True)
 
 
 def render_html(data: dict) -> str:

@@ -52,20 +52,10 @@ def _text(value, what: str, limit: int, required: bool = False) -> str:
     return redact.scrub(out)
 
 
-def _recorded(store: Store, run_id: str) -> list[dict]:
-    out = []
-    for r in store.conn.execute("SELECT payload_json FROM events WHERE run_id=? AND type=? ORDER BY id", (run_id, EVENT)):
-        try:
-            out.append(json.loads(r["payload_json"]))
-        except ValueError:
-            continue
-    return out
-
-
 def stop_lines(store: Store, run_id: str) -> list[dict]:
     """The run's stop lines, the latest record for each finding and next step."""
     latest: dict[tuple, dict] = {}
-    for e in _recorded(store, run_id):
+    for e in [p for _, p in store.events(run_id, EVENT)]:
         key = (e.get("finding_id"), " ".join(str(e.get("next_step") or "").lower().split()))
         latest.pop(key, None)                       # a later record replaces the earlier one and moves to the end
         latest[key] = e

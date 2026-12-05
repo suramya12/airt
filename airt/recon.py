@@ -7,6 +7,7 @@ model never writes a flag, a port list entry AIRT did not check, or a wordlist.
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import re
 import secrets
@@ -25,7 +26,6 @@ from .scope import load_manifest
 from .store import Store
 
 USER_AGENT = "AIRT/recon"
-MAX_BODY = 262_144
 MAX_NAMES = 500
 MAX_PORTS_PER_ID = 100
 HTTP_TIMEOUT = 8
@@ -190,6 +190,22 @@ def _only_targets(parsed: dict, found: list, ports: list[int]) -> dict:
     wanted, asked = {t.address for t in found}, set(ports)
     return {**parsed, "hosts": [{**h, "ports": [p for p in h["ports"] if p["port"] in asked]}
                                 for h in parsed["hosts"] if h["address"] in wanted]}
+
+
+def _family_runs(found: list) -> list[tuple[list[str], list]]:
+    """One nmap run per address family (a run cannot mix them, and an IPv6 target needs -6): [(extra args, targets)],
+    IPv4 first."""
+    v4 = [t for t in found if ipaddress.ip_address(t.address).version == 4]
+    v6 = [t for t in found if ipaddress.ip_address(t.address).version == 6]
+    return [run for run in (([], v4), (["-6"], v6)) if run[1]]
+
+
+def _joined(runs: list, outputs: list[str]) -> str:
+    """The raw output of every run in one text; with two runs, a line before each says which it is."""
+    if len(runs) == 1:
+        return outputs[0]
+    return "\n".join(f"# nmap run {n} of {len(runs)} ({'IPv6' if fam else 'IPv4'})\n{out}"
+                     for n, ((fam, _), out) in enumerate(zip(runs, outputs), 1))
 
 
 def _state_lists(scope, names: list[str]) -> dict:
@@ -629,26 +645,41 @@ def scan_ports(run_id, target, profile=None, ports=None):
         for t in found:
             netgate.charge(ctx.store, run_id, ctx.scope, t.host or t.address, len(allowed) * 2)
         egress = netgate.plan(found, allowed, rate=rate)
-        timeout = int(min(3600, 180 + len(allowed) * len(found) * 3 / rate))
-        args = ["-sT", "-Pn", "-n", "--unprivileged", "-p", _spec(allowed), "--max-rate", str(rate), "--max-retries",
-                "1", "--host-timeout", "30m", "-oX", "-", *[t.address for t in found]]
-        result, facts = gated(ctx, "nmap", args, egress, timeout)
-        parsed = _only_targets(recon_parse.nmap(result["stdout"]), found, allowed)
+        runs, hosts, raws, tool = _family_runs(found), [], [], []
+        for family, group in runs:
+            timeout = int(min(3600, 180 + len(allowed) * len(group) * 3 / rate))
+            args = ["-sT", "-Pn", "-n", "--unprivileged", *family, "-p", _spec(allowed), "--max-rate", str(rate),
+                    "--max-retries", "1", "--host-timeout", "30m", "-oX", "-", *[t.address for t in group]]
+            one, one_facts = gated(ctx, "nmap", args, egress, timeout)
+            tool = tool or [one, one_facts]                              # the tool facts and firewall are the first run's
+            hosts += _only_targets(recon_parse.nmap(one["stdout"]), group, allowed)["hosts"]
+            raws.append(one["stdout"])
+        result, facts = tool
+        raw = _joined(runs, raws)
+        parsed = {"hosts": hosts}
+        # nmap -Pn lists every address it scanned: one it did not list was not scanned, so it must not read as clean
+        reported = {h["address"] for h in hosts}
+        not_reported = [t.address for t in found if t.address not in reported]
+        if len(not_reported) == len(found):
+            raise OpError(f"nmap reported on none of the {len(found)} addresses asked, so nothing was recorded",
+                          "bad_tool_output")
         open_ports = [{"address": h["address"], "port": p["port"], "service_guess": p["service"]}
                       for h in parsed["hosts"] for p in h["ports"] if p["state"] == "open"]
         covers = ([assets.host_template(found[0].host)] if found[0].host else []) + [
             assets.service_template(o["address"], o["port"]) for o in open_ports]
         observation = {"operation": "scan_ports", "target": str(target), "addresses": [t.address for t in found],
                        "profile": used_profile, "ports_requested": len(wanted), "ports_scanned": len(allowed),
-                       "ports_left_out": len(wanted) - len(allowed), "open": open_ports, "hosts": parsed["hosts"]}
+                       "ports_left_out": len(wanted) - len(allowed), "open": open_ports, "hosts": parsed["hosts"],
+                       "not_reported": not_reported}
         with ctx.store.tx():
-            rec = ctx.save("scan_ports", observation, result["stdout"], covers, facts)
+            rec = ctx.save("scan_ports", observation, raw, covers, facts)
             if found[0].host:
                 assets.record(ctx.store, run_id, "host", found[0].host, "", "scan_ports", rec["id"],
                               {"names": found[0].names})
                 assets.host_surface(ctx.store, run_id, found[0].host, rec["id"])
             for t in found:
                 assets.record(ctx.store, run_id, "address", t.address, t.host or "", "scan_ports", rec["id"],
+                              {"not_reported": True} if t.address in not_reported else
                               {"scanned": True, "profile": used_profile, "ports_scanned": len(allowed)})
             for h in parsed["hosts"]:
                 for p in h["ports"]:
@@ -661,7 +692,7 @@ def scan_ports(run_id, target, profile=None, ports=None):
                                                         "evidence": rec["id"]})
         return {"run_id": run_id, "evidence_id": rec["id"], "target": key, "addresses": [t.address for t in found],
                 "profile": used_profile, "ports_scanned": len(allowed), "ports_left_out": len(wanted) - len(allowed),
-                "open": open_ports, "firewall": result["firewall"],
+                "open": open_ports, "not_reported": not_reported, "firewall": result["firewall"],
                 "next": "identify_service for the open ports, then audit_tls for each TLS port and probe_web."}
 
 
@@ -689,10 +720,18 @@ def identify_service(run_id, target, ports=None):
         key = _host_key(found[0])
         netgate.charge(ctx.store, run_id, ctx.scope, key, len(chosen) * len(found) * 10)
         egress = netgate.plan(found, chosen, rate=rate)
-        args = ["-sT", "-sV", "--version-intensity", "5", "-Pn", "-n", "--unprivileged", "-p", _spec(chosen),
-                "--max-rate", str(rate), "--host-timeout", "30m", "-oX", "-", *[t.address for t in found]]
-        result, facts = gated(ctx, "nmap", args, egress, min(3600, 300 + len(chosen) * 30))
-        parsed = _only_targets(recon_parse.nmap(result["stdout"]), found, chosen)
+        hosts, raws, tool = [], [], []
+        runs = _family_runs(found)
+        for family, group in runs:
+            args = ["-sT", "-sV", "--version-intensity", "5", "-Pn", "-n", "--unprivileged", *family, "-p",
+                    _spec(chosen), "--max-rate", str(rate), "--host-timeout", "30m", "-oX", "-",
+                    *[t.address for t in group]]
+            one, one_facts = gated(ctx, "nmap", args, egress, min(3600, 300 + len(chosen) * 30))
+            tool = tool or [one, one_facts]
+            hosts += _only_targets(recon_parse.nmap(one["stdout"]), group, chosen)["hosts"]
+            raws.append(one["stdout"])
+        result, facts = tool
+        parsed = {"hosts": hosts}
         services, covers = [], []
         with ctx.store.tx():
             for h in parsed["hosts"]:
@@ -709,7 +748,7 @@ def identify_service(run_id, target, ports=None):
                                      "classes": assets.service_classes(detail)})
                     covers.append(assets.service_template(h["address"], p["port"]))
             observation = {"operation": "identify_service", "target": str(target), "services": services}
-            rec = ctx.save("identify_service", observation, result["stdout"], covers, facts)
+            rec = ctx.save("identify_service", observation, _joined(runs, raws), covers, facts)
             for s in services:
                 detail = {k: s[k] for k in ("state", "service", "product", "version", "extra", "service_identified")}
                 if s.get("tls"):

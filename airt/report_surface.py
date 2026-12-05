@@ -4,7 +4,8 @@ for every cell that is still open. Built from the same inventory and matrix the 
 from tool output here."""
 from __future__ import annotations
 
-import html as _html
+
+from .report_cells import _cell, _e
 import json
 
 from . import assets, authz, coverage, evidence
@@ -270,10 +271,6 @@ def _more(shown: int, total: int) -> str:
 
 
 # ----------------------------------------------------------------------------- Markdown
-def _cell(v) -> str:
-    return str(v).replace("|", "\\|").replace("\n", " ")
-
-
 def _table(head, rows) -> list[str]:
     return ["| " + " | ".join(head) + " |", "|" + " --- |" * len(head)] + \
         ["| " + " | ".join(_cell(v) for v in r) + " |" for r in rows]
@@ -311,10 +308,6 @@ def render_md(s: dict, details: list[dict], entries: list[dict]) -> list[str]:
 
 
 # ----------------------------------------------------------------------------- HTML
-def _e(v) -> str:
-    return _html.escape(str(v), quote=True)
-
-
 def _html_table(head, rows) -> str:
     return ("<table class='plain'><tr>" + "".join(f"<th>{_e(h)}</th>" for h in head) + "</tr>"
             + "".join("<tr>" + "".join(f"<td>{_e(v)}</td>" for v in r) + "</tr>" for r in rows) + "</table>")

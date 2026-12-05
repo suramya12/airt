@@ -20,14 +20,13 @@ from urllib.parse import urlsplit
 
 from . import evidence as evidence_store
 from . import findings, probe, redact
-from .common import OpError, data_root, now_iso
-from .ops import _truthy, call, op, parse_row
+from .common import OpError, data_root, now_iso, truthy
+from .ops import call, op, parse_row
 from .scope import load_manifest
 from .store import Store
 from .trust.provider import PresenceUnavailable, get_platform_provider
 
 SEVERITIES = ("critical", "high", "medium", "low", "info")
-STATUSES = ("proposed", "validated", "model_false_positive", "confirmed", "false_positive", "duplicate")
 HUMAN_FINAL = ("confirmed", "false_positive")
 ROW_VERDICTS = ("pass", "fail", "not_applicable", "inconclusive")
 MAX_TEXT = 8000
@@ -304,7 +303,7 @@ def propose_finding(run_id, title, severity, evidence_ids, cwe="", owasp="", cvs
                               f"{scope.hop_limit}. Do not go further on this chain: record the untaken step with "
                               "record_stop_line (why_stopped hop_limit) and tell the analyst, who can raise the limit "
                               "in the manifest and approve the run again", "hop_limit")
-        separate = _truthy(separate) or bool(chain)
+        separate = truthy(separate) or bool(chain)
         note = _text(note, "note", 1000)
         if separate and not note and not chain:
             raise OpError("separate=true needs a note saying why this is not another affected URL of the "

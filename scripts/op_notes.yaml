@@ -33,6 +33,11 @@ groups:
   traffic: Firewall in the container allows only the checked address and port pairs; rate and noise budget enforced
   tested: Unit tests (fixtures); live needs the Docker lab
 - ops:
+  - measure_reach
+  what: Sweeps in-scope addresses and ports from a declared vantage with a TCP connect, twice, and records what answered, was refused, stayed silent or was unstable; needs the port_scan power
+  traffic: Firewall in the container allows only the checked address and port pairs; the vantage's probe budget and the noise budget are enforced
+  tested: Unit tests; live in the Docker lab
+- ops:
   - probe_web
   - discover_content
   - check_default_credentials
@@ -203,6 +208,12 @@ groups:
   what: Looks up a CWE, OWASP WSTG test, or MITRE ATT&CK technique offline
   traffic: None
   tested: Unit tests
+- ops:
+  - sweep_param
+  - sweep_surface
+  what: Sends plain probes and curated payloads of the bundled library at one parameter (or every open cell of one surface), reads each response with a deterministic detector and confirms a hit with a repeat and a control; returns candidates and leads, proposes nothing
+  traffic: Through send_request - AIRT scope checks, approval, budgets, target back-off
+  tested: Unit tests (demo app); live in the Docker lab
 - ops:
   - lookup_payloads
   what: Returns a page of known payloads for one vulnerability class from the bundled library, to adapt and send with send_request; needs model-written requests enabled

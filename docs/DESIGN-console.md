@@ -2,9 +2,9 @@
 
 Status: design agreed with the maintainer on 2026-12-05.
 Part 1 is built except opening the console when AIRT starts; part 2 is partly built (see there); the lab
-extension is built; of part 3 the stop-line record and its report section are built (2.5.0) and the reach
-mapping is not; of part 4 the detection scorecard, the activity export, the credential queue, proof markers and the
-console's Command view are built (2.6.0).
+extension is built; part 3 is built (the stop-line record, its report section and the reach map; measured reach
+has its own page, [DESIGN-reach.md](DESIGN-reach.md)); of part 4 the detection scorecard, the activity export, the credential queue, proof markers and the
+console's Command view are built.
 This file states what each part does, its bounds, and how it is accepted. It holds no test content.
 
 ## Goal
@@ -150,7 +150,7 @@ The score for a run:
   5. why AIRT stopped.
 - Planted markers, when used, are named in the popup, tracked in the exit ledger and removed.
 
-Built so far (2.5.0): `record_stop_line` writes the stop-line record against a finding, `list_paths` lays out
+Built: `record_stop_line` writes the stop-line record against a finding, `list_paths` lays out
 each chain of findings with its stop lines, and the report shows them under Attack paths. Both operations read
 and record; neither sends a request.
 
@@ -160,10 +160,12 @@ reasons. `reach_map` reads the recon inventory, the findings, those claims and t
 asset with the three claims side by side, the in-scope assets that gave no answer, the untaken steps with their
 hop and whether the hop limit covers them, and the likely decoys. Both operations read and record.
 
-One limit holds: AIRT draws the map from its own position. It sends no request from a system it got into, so a
-segment that only a foothold can see appears in the map as an untaken step (`performed: false`) and never as a
-reached asset. The first bullet of this part describes mapping from a confirmed weakness; that mapping is not
-built.
+AIRT draws the map from its own position. The next step gives it more than one: a vantage is a network
+position the client authorizes and provisions, and AIRT measures reach from each of them, so an inner segment is
+mapped from inside it. [DESIGN-reach.md](DESIGN-reach.md) holds that design, the three sources an edge may have
+and the rules that keep guesses out of the map. The first bullet of this part describes mapping from a weakness
+AIRT confirmed; AIRT sends no traffic through a system it got into, and such a system stays an untaken step until
+the client provisions it as a vantage.
 
 
 ## Part 4: detection scorecard

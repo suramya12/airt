@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlsplit
 import yaml
 
 from .. import bridge, chat_workers, credentials, pilot, recon_stage, redact, review_chat as chat, scorecard, secretcheck, standing
-from ..common import OpError, data_root, kit_root, load_config, projects_dir, time_display
+from ..common import OpError, approval_command, data_root, kit_root, load_config, projects_dir, time_display
 from ..providers import PRESETS, _backend, remove_key, save_settings, update_section
 from ..intake import BUDGET_PRESETS, RECON_PRESETS, add_up_front
 from ..netscope import HostRule, normalize_host
@@ -57,6 +57,7 @@ EXPORTS = {"/export/activity": ("export_activity", {"format": "jsonl"}),
            "/export/pack": ("export_session_pack", {}),
            "/export/secrets": ("export_secret_queue", {"format": "csv"})}
 LIVE_ACTIONS, DRIFT_ROWS, NEEDS_ROWS, REACH_ROWS = 40, 50, 20, 40
+PROOF_IDS = 3                        # correlation ids and markers shown per asset in the Reach panel
 UP_FRONT_LABELS = {"consequential_actions": "Consequential actions", "state_changes": "State-changing proofs",
                    "proof_markers": "Proof markers", "identity_checks": "Credential identity checks"}
 UP_FRONT_KEYS = {*UP_FRONT_LABELS, "hop_limit", "marker_prefix", "marker_approver", "check_providers", "check_approver"}
@@ -148,11 +149,6 @@ def _mode(cfg=None):
     """chat.mode: pilot (default) or agent. Anything else reads as pilot."""
     mode = ((cfg if cfg is not None else load_config().get("chat") or {}).get("mode") or "pilot")
     return mode if mode in MODES else "pilot"
-
-
-def _approval_command(run_id):
-    launcher = ".\\airt.cmd" if os.name == "nt" else "./airt.sh"
-    return f"{launcher} authorize_active --run-id {run_id}"
 
 
 def _intake_origins(origins):
@@ -337,7 +333,7 @@ def _intake(body):
     })
     if not ok:
         raise OpError(f"Scope {scope_id} was created. The run could not start. {run['error']}", run["code"])
-    return {**run, "approval_command": _approval_command(run["run_id"])}
+    return {**run, "approval_command": approval_command(run["run_id"])}
 
 
 def png(chat_id, evidence_id):
@@ -649,6 +645,23 @@ def _command_drift(r):
                          for f in (r.get("findings") or [])[:DRIFT_ROWS]]}
 
 
+def _command_sweeps(r):
+    """One line about the measured sweeps, with the caveat when one of them had no sound control pair."""
+    listed = [s for s in (r.get("sweeps") or []) if isinstance(s, dict)]
+    if not listed:
+        return None
+    probes = sum(int(s.get("probes_sent") or 0) for s in listed)
+    none = [s for s in listed if s.get("baseline") == "none"]
+    failed = [s for s in listed if s.get("baseline") == "failed"]
+    out = f"{len(listed)} measured sweep(s), {probes} probe(s) sent"
+    if none:
+        out += (f". {len(none)} ran without a control pair ({_clip(none[0].get('baseline_reason'))}), so silence in "
+                "them establishes nothing")
+    if failed:
+        out += f". {len(failed)} did not get a control pair answered and published no edge"
+    return out[:COMMAND_TEXT]
+
+
 def _command_reach(r):
     """The reach map reduced to what the Reach panel shows: per asset, whether each claim is shown and its label."""
     counts = r.get("counts") if isinstance(r.get("counts"), dict) else {}
@@ -657,6 +670,16 @@ def _command_reach(r):
     def claim(a, key):
         c = a.get(key) if isinstance(a.get(key), dict) else {}
         return c, bool(c.get("shown")), len(c.get("evidence_ids") or [])
+
+    def proof(a):
+        """What the client can look up: the probe correlation ids, and each marker with its removal."""
+        p = a.get("proof") if isinstance(a.get("proof"), dict) else {}
+        ids = [_clip(i) or "" for i in (p.get("actions") or [])][:PROOF_IDS]
+        bits = [", ".join(i for i in ids if i)] if ids else []
+        for m in [m for m in (p.get("markers") or []) if isinstance(m, dict)][:PROOF_IDS]:
+            bits.append(f"marker {_clip(m.get('marker_id')) or ''} "
+                        + ("removed" if m.get("removed_at") else _clip(m.get("status")) or ""))
+        return " · ".join(b for b in bits if b.strip())[:COMMAND_TEXT]
 
     rows = []
     for a in assets[:REACH_ROWS]:
@@ -669,9 +692,11 @@ def _command_reach(r):
                      "access": {"shown": access_shown, "evidence": access_n, "account": _clip(access.get("account"))},
                      "permission": {"shown": perm_shown, "evidence": perm_n,
                                     "operations": ", ".join(_clip(o) or "" for o in (perm.get("operations") or [])[:REACH_ROWS])[:COMMAND_TEXT]},
-                     "findings": int(found.get("total") or 0)})
+                     "findings": int(found.get("total") or 0), "proof": proof(a)})
     return {"vantage": _clip(r.get("vantage")), "assets": rows, "more": max(0, len(assets) - REACH_ROWS),
-            "counts": {k: int(counts.get(k) or 0) for k in ("reach", "access", "permission", "not_reached", "onward", "onward_out_of_scope")}}
+            "sweeps": _command_sweeps(r),
+            "counts": {k: int(counts.get(k) or 0) for k in ("reach", "access", "permission", "not_reached", "onward",
+                                                            "onward_out_of_scope", "proved")}}
 
 
 def _next_command(next_action, run_id):
@@ -680,7 +705,7 @@ def _next_command(next_action, run_id):
     if isinstance(next_action, str) and next_action.strip():
         launcher = ".\\airt.cmd" if os.name == "nt" else "./airt.sh"
         return f"{launcher} {_clip(next_action)}"
-    return _approval_command(run_id)
+    return approval_command(run_id)
 
 
 def _decision_command(d):
@@ -968,7 +993,7 @@ class Handler(BaseHTTPRequestHandler):
             if not ok:
                 raise OpError(result["error"], result["code"])
             if action == "authz_status" and not result["authorized"]:
-                return {**result, "approval_command": _approval_command(run_id)}
+                return {**result, "approval_command": approval_command(run_id)}
             return result
         raise OpError("Unknown route.", "not_found")
 

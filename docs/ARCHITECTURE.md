@@ -125,7 +125,7 @@ flowchart LR
   S -- no --> P
   S -- yes --> L{"six lenses answered<br/>(record_lens)?"}
   L -- "no: new cells" --> P
-  L -- yes --> K["critique_findings (10 gates)<br/>plan_escalation"]
+  L -- yes --> K["critique_findings (11 gates)<br/>plan_escalation"]
   K --> F["complete_run<br/>build_report (draft)"]
   F --> A["Analyst confirms findings<br/>(popup), then final report"]
 ```

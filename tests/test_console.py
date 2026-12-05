@@ -1432,9 +1432,10 @@ def _claim(shown, n=0, **extra):
     return {"shown": shown, "evidence_ids": [f"EV-{i}" for i in range(n)], "at": None, **extra}
 
 
-def _asset(name, level, reach, access, permission, verdict=None, total=0):
+def _asset(name, level, reach, access, permission, verdict=None, total=0, proof=None):
     return {"asset": name, "kind": "host", "scope": "in_scope", "reach": {**reach, "sources": []}, "access": access,
             "permission": {**permission, "finding_ids": []}, "level": level, "verdict": verdict, "verdict_reasons": [],
+            "by_vantage": {}, "proof": proof or {"actions": [], "markers": []},
             "findings": {"total": total, "discovered": total, "verified": 0, "demonstrated": 0}}
 
 
@@ -1444,7 +1445,10 @@ REACH_MAP = {
     "limits": {"hop_limit": 2, "origins": [], "hosts": [], "addresses": [], "ports": [], "budgets": {}},
     "assets": [
         _asset("shop.example.test", "permission", _claim(True, 2), _claim(True, 1, account="svc-reader"),
-               _claim(True, 1, operations=OPERATIONS), total=3),
+               _claim(True, 1, operations=OPERATIONS), total=3,
+               proof={"actions": ["A-000101", "A-000102", "A-000103", "A-000104"],
+                      "markers": [{"marker_id": "MK-5f", "status": "removed", "finding_id": "F-1",
+                                   "placed_at": None, "removed_at": "2026-12-08T10:02:00Z"}]}),
         _asset("admin.example.test", "access", _claim(True, 1), _claim(True, 2, account="analyst"), _claim(False, operations=[]), total=1),
         _asset("old.example.test", "reach", _claim(True, 1), _claim(False, account=None), _claim(False, operations=[]),
                verdict="likely_decoy"),
@@ -1454,13 +1458,18 @@ REACH_MAP = {
                 "in_scope": i == 0, "next_step": "Read the user table", "performed": False, "tier": "observed",
                 "why_stopped": "stop_line", "opens": "planted-opens", "hop": 1, "beyond_hop_limit": False} for i in range(2)],
     "decoys": [{"asset": "old.example.test", "reasons": ["planted-reason"], "evidence_ids": ["EV-0"], "at": None}],
+    "vantages": [{"name": "local", "kind": "local"}],
+    "sweeps": [{"sweep_id": "RS-1", "vantage": "local", "probes_sent": 120, "baseline": "ok", "baseline_reason": None},
+               {"sweep_id": "RS-2", "vantage": "local", "probes_sent": 9, "baseline": "none",
+                "baseline_reason": "the origin is a loopback address"}],
     "counts": {"assets": 3, "reach": 3, "access": 2, "permission": 1, "not_reached": 1, "onward": 2,
-               "onward_out_of_scope": 1, "decoys": 1},
+               "onward_out_of_scope": 1, "decoys": 1, "proved": 1, "measured": 2, "unstable": 0},
     "note": "planted-note",
 }
 EMPTY_REACH = {"run_id": "R", "vantage": "", "limits": {}, "assets": [], "not_reached": [], "onward": [], "decoys": [],
+               "vantages": [], "sweeps": [],
                "counts": dict.fromkeys(("assets", "reach", "access", "permission", "not_reached", "onward",
-                                        "onward_out_of_scope", "decoys"), 0), "note": ""}
+                                        "onward_out_of_scope", "decoys", "proved"), 0), "note": ""}
 
 
 def test_command_route_reduces_the_reach_map_and_hides_it_when_the_operation_fails(workspace, monkeypatch):
@@ -1477,8 +1486,12 @@ def test_command_route_reduces_the_reach_map_and_hides_it_when_the_operation_fai
     assert len(reach["assets"]) == 40 and reach["more"] == 5 and reach["counts"]["not_reached"] == 1
     assert reach["assets"][0] == {"asset": "shop.example.test", "likely_decoy": False, "findings": 3,
                                   "reach": {"shown": True, "evidence": 2}, "access": {"shown": True, "evidence": 1, "account": "svc-reader"},
-                                  "permission": {"shown": True, "evidence": 1, "operations": ", ".join(OPERATIONS)}}
+                                  "permission": {"shown": True, "evidence": 1, "operations": ", ".join(OPERATIONS)},
+                                  "proof": "A-000101, A-000102, A-000103 · marker MK-5f removed"}
     assert reach["assets"][2]["likely_decoy"] is True and "planted" not in json.dumps(out)
+    assert reach["counts"]["proved"] == 1 and reach["assets"][1]["proof"] == ""
+    assert reach["sweeps"] == ("2 measured sweep(s), 129 probe(s) sent. 1 ran without a control pair (the origin is a "
+                               "loopback address), so silence in them establishes nothing")
 
 
 def test_browser_reach_panel_shows_three_separate_claims_and_hides_when_the_map_is_empty(workspace, monkeypatch):
@@ -1500,7 +1513,8 @@ def test_browser_reach_panel_shows_three_separate_claims_and_hides_when_the_map_
             expect(panel).to_be_visible()
             expect(panel.get_by_role("heading", name="Reach")).to_be_visible()
             expect(page.locator("#reachTiles .tile")).to_have_text(["3Reached", "2Signed in", "1Operation allowed", "1In scope, no answer"])
-            expect(page.locator("#reachTable th")).to_have_text(["Asset", "Reach", "Access", "Permission", "Findings"])
+            expect(page.locator("#reachTable th")).to_have_text(["Asset", "Reach", "Access", "Permission", "Findings",
+                                                                 "Proof"])
             rows = page.locator("#reachTable tr").filter(has=page.locator("td"))
             expect(rows).to_have_count(3)
             assert [rows.nth(i).locator(".rd.on").count() for i in range(3)] == [3, 2, 1]
@@ -1516,6 +1530,10 @@ def test_browser_reach_panel_shows_three_separate_claims_and_hides_when_the_map_
             expect(decoy).to_have_text("likely decoy")
             assert decoy.evaluate("e => getComputedStyle(e).color") == "rgb(242, 184, 75)"
             expect(page.locator(".decoy")).to_have_count(1)
+            expect(rows.nth(0).locator("td").nth(5)).to_have_text("A-000101, A-000102, A-000103 · marker MK-5f removed")
+            expect(rows.nth(1).locator("td").nth(5)).to_have_text("none")
+            expect(page.locator("#reachSweeps")).to_contain_text("2 measured sweep(s), 129 probe(s) sent")
+            expect(page.locator("#reachSweeps")).to_contain_text("establishes nothing")
             expect(page.locator("#reachSteps")).to_have_text("2 steps recorded and not taken (1 outside the approved scope)")
             expect(page.locator("#reachVantage")).to_have_text(REACH_MAP["vantage"])
             assert panel.bounding_box()["y"] > page.locator("#liveFeed").bounding_box()["y"]       # after the feed
