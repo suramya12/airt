@@ -39,6 +39,7 @@ Closes: `ssrf`. Tie every request to its cell: send_request with test_class, tes
 - `open_redirect` as the first hop; file imports to `xxe`; renderer script to internal requests; a GraphQL URL argument (`graphql`).
 
 ## Safe limits
+- Point a fetch sink at something that answers at once (the target's own start page), one request at a time. An address that never answers can hold a small server's only worker until the analyst restarts it.
 - Never read or use credential material from metadata services. No port scanning of internal ranges: one proof target per address class.
 - No protocol-smuggled writes, flush or config commands to internal stores. Redirect and rebinding servers only on infrastructure you control.
 - Traffic to out-of-scope hosts is refused by AIRT; that refusal is final.

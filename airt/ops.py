@@ -729,7 +729,10 @@ def authz_status(run_id):
                     "note": "manifest pre-authorizes active testing"}
         ok, reason, a = authz.is_authorized(store, run, "active")
         out = {"run_id": run_id, "active_testing": scope.active_testing, "authorized": ok, "reason": reason,
-               "model_requests": mr, "autonomy": scope.autonomy["mode"]}
+               "model_requests": mr, "autonomy": scope.autonomy["mode"], "effort": authz.effort_name(scope)}
+        if scope.autonomous:
+            out["gained_sessions"] = bool(scope.autonomy.get("gained_sessions", True))
+            out["test_records"] = bool(scope.autonomy.get("test_records", True))
         if scope.active_testing == "auto":
             out["note"] = "vetted scanners run under auto; model-written requests (send_request) need this approval"
         if a:

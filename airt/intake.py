@@ -22,12 +22,13 @@ from .scope import load_manifest
 WIDE_WINDOW = {"start": "2026-01-01T00:00:00Z", "end": "2035-12-31T23:59:59Z"}
 DEFAULT_BUDGETS = {"max_requests": 2000, "max_concurrency": 2, "max_minutes": 480}
 # create_manifest budget_preset: run budgets, plus the shell and model-request limits of `deep`.
-BUDGET_PRESETS = {
+BUDGET_PRESETS: dict[str, dict[str, Any]] = {
     "light": {"budgets": {"max_requests": 500, "max_minutes": 30, "max_concurrency": 1}},
     "standard": {"budgets": {"max_requests": 3000, "max_minutes": 240, "max_concurrency": 2}},
     "deep": {"budgets": {"max_requests": 20000, "max_minutes": 720, "max_concurrency": 4},
              "max_shell_commands": 2000, "model_requests": 15000},
 }
+EFFORTS = {"minimal": "light", "medium": "standard", "maximum": "deep"}        # console effort level -> preset
 # create_manifest recon_preset: the network block an attack-path engagement asks for. Each power still needs the
 # analyst's approval in the popup; the manifest only asks.
 RECON_PRESETS: dict[str, dict[str, Any]] = {

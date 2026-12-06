@@ -1203,7 +1203,9 @@ def record_coverage(run_id, cells):
     store = Store(data_root())
     try:
         store.get_run(run_id)
+        from . import sessions
         plan = []
+        held = sessions.names(store, run_id)
         for i, c in enumerate(cells):
             def bad(msg, i=i):
                 return OpError(f"cells[{i}]: {msg}", "bad_coverage")
@@ -1292,8 +1294,10 @@ def record_coverage(run_id, cells):
             if status == "blocked":
                 hay = (note + " " + " ".join(json.dumps(findings.evidence_request(store, e) or {}) for e in ids)).lower()
                 if not note or not any(t in hay for t in REFUSALS):
-                    raise bad("blocked needs a note naming the refusal (out_of_scope, budget_exhausted, "
-                              "run_not_active, needs_session, credential_change, ...)")
+                    raise bad("blocked needs a note naming the refusal, one of: " + ", ".join(REFUSALS))
+                if "needs_session" in note.lower() and held:
+                    raise bad(f"needs_session is for a run with no session; this run holds {', '.join(held[:5])}: "
+                              "test the cell with session=<name> and record what the response shows")
             plan.append((s, param, cls, status, ids, fid, redact.scrub(note)[:1000], matched, depth, matrix))
         with store.tx():
             for s, param, cls, status, ids, fid, note, matched, depth, matrix in plan:

@@ -37,6 +37,8 @@ from .store import Store
 
 BLOCKED_HEADERS = {"cookie", "authorization", "proxy-authorization", "host", "content-length",
                    "transfer-encoding", "connection", "upgrade", "te", "trailer", "keep-alive"}
+RESERVED_HOSTS = (".invalid", ".example", ".test")      # names nobody can own: a Host header test reaches no third party
+_cookie_seen: dict[tuple[str, str], dict] = {}          # (run, cookie name) -> the last value's hash and number; memory only
 MAX_URL, MAX_BODY, MAX_READ, EXCERPT = 8192, 64 * 1024, 1024 * 1024, 4000
 MASKED_MATCH = ("no match, and this body holds a value AIRT withheld: the stored body has its masked form (for example "
                 "AKIA…[20]). If the pattern was meant for that value, match the text around it or the masked form.")
@@ -106,7 +108,13 @@ def _ssl_context(scope, burp) -> ssl.SSLContext:
     return ctx
 
 
-def _headers(headers) -> dict:
+def _host_allowed(value: str, scope) -> bool:
+    host = urllib.parse.urlsplit("//" + value.strip().lower()).hostname or ""
+    return host.endswith(RESERVED_HOSTS) or host in {urllib.parse.urlsplit(o).hostname for o in scope.origins}
+
+
+def _headers(headers, scope=None) -> dict:
+    """The model's own headers. `Host` is accepted only with a scope, and only a name that reaches nobody else."""
     if headers in (None, ""):
         return {}
     if isinstance(headers, str):
@@ -121,9 +129,54 @@ def _headers(headers) -> dict:
         k, v = str(k).strip(), str(v)
         if not k or any(c in k + v for c in "\r\n\0") or ":" in k:
             raise OpError(f"header {k!r} has an invalid name or value", "bad_input")
-        if k.lower() in BLOCKED_HEADERS:
+        if k.lower() == "host" and scope is not None:
+            if not _host_allowed(v, scope):
+                raise OpError(f"a Host header may name a reserved test name ({', '.join(RESERVED_HOSTS)}) or a host "
+                              "of this scope, nothing else", "header_blocked")
+        elif k.lower() in BLOCKED_HEADERS:
             raise OpError(f"header {k!r} cannot be set by the model; AIRT manages it", "header_blocked")
         out[k] = v
+    return out
+
+
+def _derived(value: str, now: float) -> str | None:
+    """A session id made from a small counter or the clock, checked without showing the id."""
+    low = value.lower()
+    for name in ("md5", "sha1", "sha256"):
+        if len(low) != hashlib.new(name).digest_size * 2:
+            continue
+        if any(hashlib.new(name, str(n).encode()).hexdigest() == low for n in range(0, 5000)):
+            return f"{name} of a small counter"
+        if any(hashlib.new(name, str(int(now) + d).encode()).hexdigest() == low for d in range(-300, 301)):
+            return f"{name} of the clock"
+    return None
+
+
+def _cookie_facts(run_id: str, msg) -> list[dict]:
+    """What judging a session id needs, without the id: its length and alphabet, how it relates to the last value
+    this run was given under the same name, and whether it follows a counter or the clock."""
+    out, now = [], time.time()
+    for raw in msg.get_all("Set-Cookie") or []:
+        name, _, rest = raw.partition("=")
+        name, value = name.strip(), rest.split(";", 1)[0].strip().strip('"')
+        if not name or not value:
+            continue
+        number = int(value) if value.isdigit() and len(value) <= 18 else None
+        fact: dict[str, Any] = {"name": name, "length": len(value),
+                                "alphabet": "digits" if value.isdigit() else "hex" if re.fullmatch("[0-9a-fA-F]+", value)
+                                else "letters" if value.isalpha() else "mixed"}
+        digest = hashlib.sha256(value.encode("utf-8", "replace")).hexdigest()
+        last = _cookie_seen.get((run_id, name))
+        if last:
+            fact["same_as_last"] = last["digest"] == digest
+            if number is not None and last["number"] is not None:
+                fact["step_from_last"] = number - last["number"]
+        if number is not None and abs(number - now) <= 300:
+            fact["follows"] = "the clock"
+        elif _derived(value, now):
+            fact["follows"] = _derived(value, now)
+        _cookie_seen[(run_id, name)] = {"digest": digest, "number": number}
+        out.append(fact)
     return out
 
 
@@ -416,7 +469,9 @@ def perform(store: Store, run_id, method, url, headers=None, body=None, row_id=N
     mx = scope.budgets.get("max_requests")
     if mx is not None and run["requests_used"] >= int(mx):
         raise OpError("run max_requests budget exhausted", "budget_exhausted")
-    hdrs = _headers(headers)
+    hdrs = _headers(headers, scope)
+    if any(k.lower() == "host" for k in hdrs) and truthy(follow_redirects):
+        raise OpError("a Host header and follow_redirects cannot be used together", "bad_input")
     data = None if body in (None, "") else str(body).encode("utf-8")
     if data is not None and len(data) > MAX_BODY:
         raise OpError(f"body larger than {MAX_BODY} bytes", "bad_input")
@@ -435,6 +490,7 @@ def perform(store: Store, run_id, method, url, headers=None, body=None, row_id=N
             if not tok.exists:
                 raise OpError(f"no token jar '{tok.name}' in this run (capture one with capture_token)", "not_found")
         else:
+            sessions.check_gained(scope, str(session).strip())
             sess = sessions.open_jar(store, run_id, session)
     if tok and (not tok.origin or origin_of(url) != tok.origin):   # a token goes only to the origin that issued it
         raise OpError(f"token jar '{tok.name}' belongs to {tok.origin or 'an unknown origin'}; it is not sent to "
@@ -523,9 +579,12 @@ def perform(store: Store, run_id, method, url, headers=None, body=None, row_id=N
             redirect.update({"stopped_out_of_scope": stop == "stopped_out_of_scope",
                              "stopped_max_redirects": stop == "stopped_max_redirects",
                              "stopped_budget": stop == "stopped_budget"})
+    cookie_facts = _cookie_facts(run_id, msg)
     response = {"status": status, "headers": _response_headers(msg), "body_bytes": len(raw),
                 **lengths, "body_sha256": hashlib.sha256(raw).hexdigest(),
                 "body_excerpt": excerpt, "body_full": stored_text, "elapsed_ms": ms, "redirect": redirect}
+    if cookie_facts:
+        response["set_cookie_facts"] = cookie_facts
     if follow:
         response.update({"final_url": cur_url, "redirect_chain": chain})
     request = {"method": method, "url": url, "headers": hdrs, "body": body or ""}
@@ -555,6 +614,8 @@ def perform(store: Store, run_id, method, url, headers=None, body=None, row_id=N
            "redirect": redirect, "via_burp": via, "budget": {"used": used + len(sent), "max": mr["max_requests"]},
            "note": "a request you wrote; AIRT does not set a verdict from it. Report what "
                    "it shows and link the evidence ID."}
+    if cookie_facts:
+        out["set_cookie_facts"] = cookie_facts
     if follow:
         out.update({"final_url": cur_url, "redirect_chain": chain})
     if sess:
@@ -565,6 +626,9 @@ def perform(store: Store, run_id, method, url, headers=None, body=None, row_id=N
         out["token_capture"] = captured
     if primed:
         out["primed"] = primed
+    if sess and sess.name.startswith(sessions.GAINED_PREFIX) and not cookies_before and list(sess.jar):
+        store.emit(run_id, "session.gained", {"session": sess.name, "evidence_id": out["evidence_id"]})
+        out["session_gained"] = {"session": sess.name, "evidence_id": out["evidence_id"]}
     hint = _login_hint(method, status, sess, cookies_before)
     if hint:
         out["hint"] = hint
@@ -578,6 +642,9 @@ def perform(store: Store, run_id, method, url, headers=None, body=None, row_id=N
         out["secrets_masked"] = withheld
     if rx is not None:
         out["matches"], out["matches_truncated"] = _hits(rx, stored_text)
+        in_headers = [f"{k}: {v}"[:300] for k, v in response["headers"] if rx.search(f"{k}: {v}")]
+        if in_headers:
+            out["header_matches"] = in_headers[:MAX_HITS]
         if withheld and not out["matches"]:
             out["match_note"] = MASKED_MATCH
     if paged:
@@ -594,6 +661,11 @@ def _login_hint(method, status: int, sess, cookies_before: int) -> str | None:
     if sess is None or str(method).upper().strip() != "POST":
         return None
     gained = len(list(sess.jar)) > cookies_before
+    if gained and sess.name.startswith(sessions.GAINED_PREFIX) and status < 500:
+        return ("the application set a cookie in this session. Check a page that needs sign-in with a GET in this "
+                "session. If it is signed in, map and test what the sign-in protects with session=%s (crawl, "
+                "attack surface, sweeps, access control), and name the finding that gave the session in every "
+                "finding made with it." % sess.name)
     if status >= 500 and gained:
         return ("the POST answered %d but the session gained a cookie: the sign-in may have worked. Check an "
                 "authenticated page (a GET with this session) before concluding it failed." % status)
@@ -626,7 +698,11 @@ def _save_body(store: Store, run_id: str, evidence_id: str, text: str, capture_t
     "body (capture capped at 1 MiB). body_truncated covers both the excerpt and capture limits. "
     "match (a regex) returns up to 50 hits from the full body with context, body_offset/body_length "
     "(max 20000) return a slice of it. session names a cookie jar (see session_list, session_from_account): "
-    "AIRT adds its matching cookies and keeps Set-Cookie answers; you never see the values. match "
+    "AIRT adds its matching cookies and keeps Set-Cookie answers; you never see the values. A response that "
+    "sets a cookie returns set_cookie_facts (length, alphabet, same_as_last, step_from_last, follows): facts "
+    "about the value, never the value. A Host header may name a reserved test name (.invalid, .example, .test) "
+    "or a host of the scope, and not with follow_redirects. match also reads the response headers "
+    "(header_matches). match "
     "already returns up to 120 characters of context either side of each hit (before/match/after), so the "
     "regex needs no `.{0,60}` padding. The URL joins the coverage surface automatically; test_class (one of "
     "the vuln_class names, for example sqli) and test_param (the parameter you are testing, '*' for the "

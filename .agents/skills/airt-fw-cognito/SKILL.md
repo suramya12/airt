@@ -15,7 +15,7 @@ description: Framework pack for applications that sign users in with Amazon Cogn
 - On the application: which token it accepts (ID or access), where (header or cookie), and its callback, refresh and sign-out routes.
 
 ## Misconfig classes
-- Self sign-up open on an application meant for invited users. Asking is a state change (it creates an account): get the approval first, use a synthetic address.
+- Self sign-up open on an application meant for invited users. Asking creates an account: with `test_records` on use a synthetic address, otherwise get the approval first.
 - Attributes the user can write and the application trusts: a role, tenant or plan attribute, or an email the application accepts before it is verified. Proof: your own test account's attribute changes and an application response changes with it.
 - Token checks the backend skips: accepts an ID token where an access token belongs, or the reverse; ignores `token_use`, `aud` or `client_id`, `iss`, or expiry; accepts a token from another app client or another pool. Follow `airt-pb-jwt`.
 - Authorization done in the page only: the page hides features by group while the API answers any signed-in user. Use the access matrix with two accounts.

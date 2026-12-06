@@ -33,9 +33,9 @@ When a class has many cells, a pentest tool may close them faster than hand-writ
 (a tool run counts as the families its catalog entry declares). A tool hit is still a lead until the playbook's
 proof holds. Method for severity, evidence hygiene and chains: `airt-pb-triage-and-chaining`.
 
-Rules for every class: prove with one row or one value. No data deletion, no destructive or state-changing
-payloads unless the row is about that and the manifest allows the method, no denial of service, no mass
-extraction, no brute force. Stay inside scope and the request budget. A refusal (`out_of_scope`,
+Rules for every class: prove with one row or one value. No data deletion, no destructive payloads, no denial of
+service, no mass extraction, no brute force. Adding a test record of your own is fine with `test_records` on;
+any other change of state needs `request_state_change`. Stay inside scope and the request budget. A refusal (`out_of_scope`,
 `budget_exhausted`, ...) is final.
 
 ## Class to skill

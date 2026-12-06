@@ -10,7 +10,8 @@ Closes: `file_upload`. Tie every request to its cell: send_request with test_cla
 ## Fingerprint
 - `<input type=file>` forms, upload and import endpoints, avatar, document, theme and attachment fields; CMS upload handlers.
 - Uploaded files served back from the same host, with a predictable or returned path. Thumbnailing, conversion, HTML to PDF, archive extraction.
-- Uploading is state-changing: only with an upload the manifest and the analyst allow.
+- An upload adds a record. With `test_records` on, upload a harmless file of your own, named so the client can
+  find it, and remove it where the application lets its owner do that. With it off, ask first (`request_state_change`).
 
 ## Families
 - `extension_matrix` (Extension and name matrix): Case, double extension, trailing dot or space, and uncommon executable extensions with a harmless text body. Shapes: `airt-probe.txt` first, then `airt-probe.HtMl`; `airt-probe.txt.html`; `airt-probe.html.` and `airt-probe.html%00.txt`. Read: a risky extension stored with its name kept is a hit; a rename or a refusal is a miss; a stored file that is not reachable is ambiguous.

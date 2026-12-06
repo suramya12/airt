@@ -238,6 +238,14 @@ def _optin_text(scope) -> str:
     if au.get("mode") != "full":
         return ""
     text = ""
+    if au.get("gained_sessions", True):
+        text += (". ALSO lets the AI model keep a session the application gives it through a sign-in flaw it "
+                 "proved, and test the pages behind that sign-in inside this scope")
+    if au.get("test_records", True):
+        text += (". ALSO lets the AI model add test records of its own where the application lets a user add "
+                 "content (a post, a comment, an upload, a sign-up with a made-up name), marked as AIRT's. It does "
+                 "not change or delete what others own, move money, or change a password, an e-mail address or a "
+                 "role without asking")
     if au.get("import_sessions"):
         text += (". ALSO lets the AI model import cookies from HAR or Burp captures into session jars kept on this "
                  "computer (it never sees the values) and then send requests as that session")
@@ -262,11 +270,22 @@ def needs_popup(scope) -> bool:
             or bool(getattr(scope, "standing", None)))
 
 
+BUDGET_KEYS = (("max_requests", "requests"), ("max_minutes", "minutes"), ("max_concurrency", "concurrency"))
+
+
+def effort_name(scope) -> str:
+    """The console's effort level whose run budgets these are (Minimal, Medium, Maximum), or Custom."""
+    from .intake import BUDGET_PRESETS, EFFORTS
+    mine = {key: scope.budgets.get(key) for key, _ in BUDGET_KEYS}
+    for name, preset in EFFORTS.items():
+        if BUDGET_PRESETS[preset]["budgets"] == mine:
+            return name.capitalize()
+    return "Custom"
+
+
 def _budget_text(scope) -> str:
-    limits = [f"{label}: {scope.budgets[key]}" for key, label in
-              (("max_requests", "requests"), ("max_minutes", "minutes"), ("max_concurrency", "concurrency"))
-              if key in scope.budgets]
-    return ". Run budgets: " + ", ".join(limits) if limits else ""
+    limits = [f"{label}: {scope.budgets[key]}" for key, label in BUDGET_KEYS if key in scope.budgets]
+    return f". Effort: {effort_name(scope)}. Run budgets: " + ", ".join(limits) if limits else ""
 
 
 # ------------------------------------------------------------------ state changes (each with its event)

@@ -3,6 +3,42 @@
 What changed for the analyst in each release, newest first. AIRT only tests targets you are authorized to test; every
 release keeps the same limits: scope from the manifest, a run-level approval for active work, secrets never in results or logs.
 
+## 2.6.3 (2026-12-06)
+
+- **An autonomous run goes on behind a sign-in it gets past.** A black-box run with no account used to prove a
+  sign-in flaw and stop there, so nothing the sign-in protects was tested. In autonomous mode the model now sends
+  that sign-in request once more with `session=gained:<name>`. AIRT keeps the cookies the application sets,
+  never shows their values, and records which request gave the session (`session_gained`, `gained_by` in
+  `session_list`). The model then maps and tests the pages behind the sign-in with that session, inside the
+  manifest's origins, with the same limits as any signed-in testing: minimal, non-destructive requests and no
+  password, e-mail or profile change. Every finding made in a gained session names the finding that gave it.
+- **The approval popup names it, and the manifest can switch it off.** `autonomy: {mode: full,
+  gained_sessions: false}` makes the run stop at the proof: a `gained:` session is refused with
+  `gained_session_disabled` before anything is sent. `authz_status` shows `gained_sessions`. A run that is not
+  autonomous never keeps a gained session.
+- **The approval popup says the effort level.** Next to the run budgets it now reads `Effort: Minimal`, `Medium`
+  or `Maximum` when the budgets are the ones that level sets on the New engagement page, and `Effort: Custom`
+  otherwise. `authz_status` shows the same word. The level is still chosen on the page; the popup only shows it.
+- **The run may add test records of its own.** An autonomous run used to send no write at all, so stored XSS,
+  upload handling and mass assignment went untested. Where the application lets a user add content, the model
+  now adds a record of its own, marks it as AIRT's and removes it where it can. The popup names this,
+  `authz_status` shows `test_records`, and `autonomy: {mode: full, test_records: false}` makes every write ask
+  first. Records other people own, money, passwords, e-mail addresses, roles and settings still need
+  `request_state_change`.
+- **A password that is an everyday word no longer blocks the test.** When a test account's password was a word
+  such as the name of the password field, AIRT refused every request that named that field and rewrote the word
+  in titles and parameter names. A secret that is one short word or number now counts only where it stands as a
+  value. Longer and mixed secrets match anywhere, as before.
+- **Facts about a session id, never the id.** A response that sets a cookie returns `set_cookie_facts`: length,
+  alphabet, whether the value repeats, its step from the last one, and whether it follows a counter or the clock.
+- **`match` reads response headers** (`header_matches`). **A `Host` header** may carry a reserved test name
+  (`.invalid`, `.example`, `.test`) or a host of the scope, not with `follow_redirects`. **`TRACE`** is in the
+  default method list; `DELETE` still needs the manifest.
+- **`needs_session` cannot close a cell once the run holds a session.** `record_coverage` names the session to
+  test with. A `blocked` note that names no refusal now gets the full list of accepted words.
+- **The guard lets the Claude desktop app's task list run.** `update_plan`, `wrap_up` and `mark_chapter` reach
+  nothing outside the app. Every other tool of another MCP server stays closed during a run.
+
 ## 2.6.2 (2026-12-06)
 
 - **A run that cannot do its recon says so at the start.** A manifest that asks for a port scan needs the sealed

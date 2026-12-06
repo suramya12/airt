@@ -22,7 +22,7 @@ import yaml
 from .. import bridge, chat_workers, credentials, pilot, recon_stage, redact, review_chat as chat, scorecard, secretcheck, standing
 from ..common import OpError, approval_command, data_root, kit_root, load_config, projects_dir, time_display
 from ..providers import PRESETS, _backend, remove_key, save_settings, update_section
-from ..intake import BUDGET_PRESETS, RECON_PRESETS, add_up_front
+from ..intake import BUDGET_PRESETS, EFFORTS, RECON_PRESETS, add_up_front
 from ..netscope import HostRule, normalize_host
 from ..providers.client import Provider
 from ..scope import load_manifest, origin_of
@@ -44,7 +44,6 @@ MAX_BODY = 128 * 1024
 MODES = ("pilot", "agent")
 MAX_PILOT_EVENTS = 1000
 INTAKE_BUDGETS = {"max_requests": 5000, "max_minutes": 240, "max_concurrency": 2}
-EFFORTS = {"minimal": "light", "medium": "standard", "maximum": "deep"}        # page label -> intake budget preset
 # The only operations the run controls can reach. A path picks its operation from this table, never from the body.
 TICKET_TTL, MAX_TICKETS = 60, 20                  # report view tickets: seconds to live, how many are kept
 TICKET_PATH = re.compile(r"/report/view/[A-Za-z0-9_-]{43}")
