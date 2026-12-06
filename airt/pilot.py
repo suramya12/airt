@@ -291,7 +291,9 @@ def baseline_request(surface: dict, param_name: str, base_url: str = "") -> dict
     seen = {k for k, _ in query}
     query = [(k, v if v != "" else _benign(next((p for p in params if p["name"] == k), {}))) for k, v in query]
     method = str(surface.get("method") or "GET").upper()
-    body_fields, json_fields = [], {}
+    want = next((p.get("location") for p in params if param_name and p["name"] == param_name), None)
+    body_fields: list[tuple[str, str]] = []
+    json_fields: dict = {}
     for p in params:
         loc = p.get("location")
         if loc == "query" and p["name"] not in seen:
@@ -299,9 +301,10 @@ def baseline_request(surface: dict, param_name: str, base_url: str = "") -> dict
         elif loc == "body" and method in ("POST", "PUT", "PATCH"):
             body_fields.append((p["name"], _benign(p)))
         elif loc == "json" and method in ("POST", "PUT", "PATCH"):
-            json_fields[p["name"]] = _benign(p)
+            coverage.json_set(json_fields, p["name"], _benign(p))
     headers, body = {}, None
-    if body_fields:
+    # The body takes the format of the parameter asked for; with none asked for, a form wins over JSON.
+    if body_fields and not (want == "json" and json_fields):
         headers["Content-Type"] = "application/x-www-form-urlencoded"
         body = urlencode(body_fields)
     elif json_fields:
@@ -309,6 +312,56 @@ def baseline_request(surface: dict, param_name: str, base_url: str = "") -> dict
         body = json.dumps(json_fields)
     clean = f"{parts.scheme}://{parts.netloc}{parts.path}" + (f"?{urlencode(query)}" if query else "")
     return {"method": method, "url": clean, "headers": headers, "body": body}
+
+
+OBSERVED_LOOK = 40          # matching requests observed_request reads, newest first
+
+
+def _stored_request(store: Store, evidence_id: str) -> dict | None:
+    """{method, url, headers, body} of a send_request evidence, or None (also for a file that cannot be read)."""
+    from . import evidence as evidence_store
+    row = store.conn.execute("SELECT path,sha256,kind,adapter FROM evidence WHERE id=?", (evidence_id,)).fetchone()
+    if not row or row["kind"] != "json" or row["adapter"] != "send_request":
+        return None
+    raw, state = evidence_store.checked_bytes(store.data_root, row)
+    if raw is None or state != "ok":
+        return None
+    try:
+        sent = (json.loads(raw.decode("utf-8")).get("observation") or {}).get("request")
+    except ValueError:
+        return None
+    if not isinstance(sent, dict) or not sent.get("url"):
+        return None
+    headers = sent.get("headers") if isinstance(sent.get("headers"), dict) else {}
+    return {"method": str(sent.get("method") or "GET").upper(), "url": str(sent["url"]),
+            "headers": {str(k): str(v) for k, v in headers.items()}, "body": str(sent.get("body") or "") or None}
+
+
+def observed_request(store: Store, run_id: str, surface: dict, param: str) -> dict | None:
+    """The newest request of this run that went to the surface (same method and path template), was answered below
+    400, carries the parameter and carries no library payload: {method, url, headers, body}, else None. A sweep's own
+    requests (purpose starting `sweep `) are never taken. For {id} any such request will do."""
+    from . import sweep
+    method, template = str(surface.get("method") or "GET").upper(), str(surface.get("path_template") or "")
+    looked = 0
+    for _, ev in reversed(store.events(run_id, "probe.sent")):
+        try:
+            status = int(ev.get("status") or 0)
+            path = urlsplit(str(ev.get("url") or "")).path or "/"
+        except (TypeError, ValueError):
+            continue
+        if not ev.get("evidence") or str(ev.get("method") or "").upper() != method or not 0 < status < 400                 or str(ev.get("purpose") or "").startswith("sweep ") or coverage.path_template(path) != template:
+            continue
+        looked += 1
+        if looked > OBSERVED_LOOK:
+            break
+        try:
+            req = _stored_request(store, str(ev["evidence"]))
+        except (OpError, OSError):
+            continue
+        if req and req["method"] == method and coverage.path_template(urlsplit(req["url"]).path or "/") == template                 and (param == "{id}" or sweep._where(req, param) is not None):
+            return req
+    return None
 
 
 def _summary(out: dict, hits_text: str = "") -> dict:

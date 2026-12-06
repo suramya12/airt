@@ -12,11 +12,11 @@ from contextlib import closing
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, NoReturn
-from urllib.parse import parse_qsl, urlencode, urlsplit
+from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit
 
 import yaml
 
-from . import bridge, coverage, payloads, pilot, pilot_detect
+from . import bridge, coverage, graphql_args, payloads, pilot, pilot_detect
 from .common import OpError, data_root
 from .ops import op
 from .store import Store
@@ -103,19 +103,44 @@ def _entries(vuln_class: str, family: str, limit: int, callback: str = "") -> li
 
 
 # ------------------------------------------------------------------ building the probes
+PATH_ID = "{id}"            # the name of the id segment of a path (GET /item/{id})
+PATH_KEY = "_path_at"       # private key of a request dict: the index of the tested path segment; never sent
+
+
+def _path_index(path_template: str) -> int | None:
+    """Index (in path.split('/')) of the LAST segment of a path template that is {id}, else None."""
+    at = [i for i, seg in enumerate(str(path_template or "").split("/")) if seg == PATH_ID]
+    return at[-1] if at else None
+
+
+def _is_json(req: dict) -> bool:
+    return any(str(k).lower() == "content-type" and "json" in str(v).lower() for k, v in (req.get("headers") or {}).items())
+
+
 def _where(req: dict, param: str):
-    """(location, current value) of the parameter in a request, or None."""
+    """(location, current value) of the parameter in a request, or None. A parameter is a query or form field, a JSON
+    field (user.email for a nested one), the path id {id}, or a GraphQL argument (see graphql_args)."""
+    if param == PATH_ID:
+        segs = urlsplit(req["url"]).path.split("/")
+        at = req.get(PATH_KEY)
+        return ("path", unquote(segs[at])) if isinstance(at, int) and 0 <= at < len(segs) and segs[at] else None
     for k, v in parse_qsl(urlsplit(req["url"]).query, keep_blank_values=True):
         if k == param:
             return "query", v
     body = req.get("body") or ""
-    if "json" in str((req.get("headers") or {}).get("Content-Type", "")).lower():
+    if _is_json(req):
         try:
             data = json.loads(body)
         except ValueError:
             data = None
-        if isinstance(data, dict) and param in data:
-            return "json", str(data[param])
+        if graphql_args.parse(data) is not None:
+            text = graphql_args.current(data, param)
+            return None if text is None else ("graphql", text)
+        path = coverage.json_path(data, param)
+        if path:
+            for key in path:
+                data = data[key]
+            return "json", str(data)
     else:
         for k, v in parse_qsl(body, keep_blank_values=True):
             if k == param:
@@ -128,13 +153,20 @@ def _put(req: dict, param: str, value: str) -> dict:
     where = _where(req, param)
     if where is None:
         raise OpError(f"the baseline request has no parameter {param}", "not_found")
+    if where[0] == "path":
+        parts = urlsplit(req["url"])
+        segs = parts.path.split("/")
+        segs[req[PATH_KEY]] = quote(value, safe="")              # one segment, so the path keeps its shape
+        return {**req, "url": parts._replace(path="/".join(segs)).geturl()}
     if where[0] == "query":
         parts = urlsplit(req["url"])
         pairs = [(k, value if k == param else v) for k, v in parse_qsl(parts.query, keep_blank_values=True)]
         return {**req, "url": parts._replace(query=urlencode(pairs)).geturl()}
+    if where[0] == "graphql":
+        return {**req, "body": graphql_args.replace(req["body"], param, value)}
     if where[0] == "json":
         data = json.loads(req["body"])
-        data[param] = value
+        coverage.json_set(data, param, value)
         return {**req, "body": json.dumps(data)}
     pairs = [(k, value if k == param else v) for k, v in parse_qsl(req["body"], keep_blank_values=True)]
     return {**req, "body": urlencode(pairs)}
@@ -278,7 +310,9 @@ class Sweeper:
             return pilot._summary(outs[0], pilot._hits_text(outs[0]))
 
         def context(outs: list[dict]) -> dict:
-            ctx: dict[str, Any] = {"marker": marker, "payload": pilot._payload_of(reqs[0], self.param),
+            put = _where(reqs[0], self.param)
+            ctx: dict[str, Any] = {"marker": marker, "payload": put[1] if put and put[1] else
+                                   pilot._payload_of(reqs[0], self.param),
                                    "origins": self.origins, "header_name": "X-Airt-Probe", "header_value": marker}
             if len(outs) > 1:
                 ctx["probe_false"] = pilot._summary(outs[1], pilot._hits_text(outs[1]))
@@ -400,12 +434,34 @@ def _surface(run_id: str, surface_id) -> tuple[dict, list[str]]:
     return dict(row), origins
 
 
+def _baseline(run_id: str, surface: dict, origins: list[str], name: str) -> dict:
+    """The request a sweep of one parameter starts from: the newest good request of the run that went to the surface
+    and carries the parameter, else the benign request built from the surface's parameters."""
+    with closing(Store(data_root())) as store:
+        base = pilot.observed_request(store, run_id, surface, name) or pilot.baseline_request(surface, name, origins[0])
+    at = _path_index(surface.get("path_template") or "")
+    return {**base, PATH_KEY: at} if name == PATH_ID and at is not None else base
+
+
+def _no_parameter(surface: dict, name: str) -> OpError:
+    """Why the baseline has nothing to sweep for this parameter."""
+    known = next((p for p in json.loads(surface.get("params") or "[]") if p.get("name") == name), None) or {}
+    if known.get("location") == "graphql" and known.get("type_hint") == "numeric":
+        return OpError(f"{name} of surface {surface['id']} is a number in a GraphQL operation: a typed argument cannot "
+                       "carry text, so it is not swept. Test it for access control with send_request", "not_found")
+    if known.get("location") == "graphql":
+        return OpError(f"no request carrying the GraphQL argument {name} was seen answered below 400 on surface "
+                       f"{surface['id']}: send a request that carries it to that surface first (send_request), then "
+                       "sweep it", "not_found")
+    return OpError(f"surface {surface['id']} has no parameter {name} in its query, body or path", "not_found")
+
+
 def _sweep_cell(run_id: str, surface: dict, origins: list[str], name: str, cls: str, chosen: list[str], count: int,
                 session: str | None, cap: int) -> dict:
     """One cell (a parameter and a class of a surface): the baseline, then each family. The one place the logic is."""
-    base = pilot.baseline_request(surface, name, origins[0])
+    base = _baseline(run_id, surface, origins, name)
     if _where(base, name) is None:
-        raise OpError(f"surface {surface['id']} has no parameter {name} in its query or body", "not_found")
+        raise _no_parameter(surface, name)
     if session is not None and _credential_change(surface):
         raise OpError(f"surface {surface['id']} sets a password, and session '{session}' is signed in: a sweep would "
                       "change that account's password and lock the run out of it. Nothing was sent. Test the form "
@@ -471,7 +527,10 @@ def _emit(run_id: str, kind: str, fields: dict) -> None:
     "at one parameter of a surface, runs the deterministic detectors and repeats what they see. It sends real requests "
     "under the run's approval, budgets and scope, through send_request. A candidate is a strong signal that "
     "reproduced on a repeat and is absent from a fresh control request; a lead is a weaker or unreproduced signal that "
-    "needs a hand-written follow-up. It proposes no finding and closes no cell: prove a candidate with "
+    "needs a hand-written follow-up. The parameter may be a query or form field, a JSON field (user.email for a "
+    "nested one), the path id {id} (the last {id} segment of the path), or a GraphQL string argument; the sweep starts "
+    "from the newest request of the run that went to the surface and carried it, else from a made-up one. A GraphQL "
+    "argument needs such a request sent first. It proposes no finding and closes no cell: prove a candidate with "
     "propose_finding and validate_finding.", exposure="active")
 def sweep_param(run_id, surface_id, param, test_class, families=None, per_family=2, session=None):
     cls, name = _check_class(test_class), str(param or "").strip()
@@ -494,7 +553,9 @@ def sweep_param(run_id, surface_id, param, test_class, families=None, per_family
     "needs_session answer on the first cell means the surface wants a signed-in session: pass session (a form "
     "that takes a password is swept as it is). With a session, a form that sets a password is refused "
     "(credential_change) and nothing is sent: a sweep would change the signed-in account's password. "
-    "record_coverage with tested_clean and no evidence_ids takes the sweep's requests for the cell.",
+    "record_coverage with tested_clean and no evidence_ids takes the sweep's requests for the cell. A cell whose "
+    "parameter has no place in a request AIRT can build (a GraphQL argument nobody sent yet, a number in GraphQL) is "
+    "skipped and counted in cells_skipped; it is never counted as swept.",
     exposure="active")
 def sweep_surface(run_id, surface_id, classes=None, session=None, max_requests=120):
     ok_classes = sweepable_classes()
@@ -503,13 +564,16 @@ def sweep_surface(run_id, surface_id, classes=None, session=None, max_requests=1
     budget = _int("max_requests", 120 if max_requests in (None, "") else max_requests, 20, 400)
     session = str(session).strip() if session not in (None, "") else None
     surface, origins = _surface(run_id, surface_id)
-    base = pilot.baseline_request(surface, "", origins[0])
     with closing(Store(data_root())) as store:
         rows = store.conn.execute("SELECT param, vuln_class, status FROM coverage WHERE run_id=? AND surface_id=? "
                                   "ORDER BY rowid", (run_id, str(surface["id"]))).fetchall()
+    reach: dict[str, bool] = {}                     # a cell whose parameter has no place in its baseline is skipped
+    for r in rows:
+        if r["status"] == "open" and r["vuln_class"] in wanted and r["param"] not in reach:
+            reach[r["param"]] = _where(_baseline(run_id, surface, origins, r["param"]), r["param"]) is not None
     order = {c: i for i, c in enumerate(coverage.class_order())}
     todo = sorted(((r["param"], r["vuln_class"]) for r in rows if r["status"] == "open" and r["vuln_class"] in wanted
-                   and _where(base, r["param"]) is not None), key=lambda c: order.get(c[1], 99))
+                   and reach[r["param"]]), key=lambda c: order.get(c[1], 99))
     out: dict[str, Any] = {"run_id": run_id, "surface_id": str(surface["id"]), "session": session, "verdict": "swept",
                            "requests_sent": 0, "stopped": None, "cells": [], "candidates": 0, "leads": 0,
                            "cells_skipped": len(rows) - len(todo), "cells_left": 0, "next": NEXT}
