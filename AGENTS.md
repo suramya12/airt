@@ -339,6 +339,15 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   fields and may record an escalation lead; it never validates or confirms. When a finding shows a further step is
   possible (credentials, another system, a change of state), do not take it: record the stop with `record_stop_line`
   and read the chains with `list_paths`.
+- **Impact step.** A proved finding of a class that leads somewhere (injection, tokens, sign-in and session flaws,
+  access control, file handling, server-side requests and the like) must show what it gives an attacker, inside the
+  limits above. `coverage_status` lists `impact_open`: each finding with the question and the harmless step (a gained
+  session and one page that needs sign-in; a token for another identity answering an identity page; the names of
+  tables or one record, never a dump; one file that proves the read; never a password, e-mail or profile change). Close
+  each with a gained session that answered a later request, a finding chained from it, `record_impact` (`shown` with
+  evidence ids beyond the proof's own, or `not_reachable` / `not_permitted` with a reason of 20+ characters) or a
+  stop line. Critique gate G12 fails until then, and `complete_run` refuses with `impact_open` (a hard stop still
+  ends the run).
 - **Reach map.** When your evidence shows something about an in-scope asset, record it with `record_reach`: `reach`
   (it answered), `access` (it let a named account in) or `permission` (it allowed a named operation). Each is its
   own claim with its own evidence: reach never implies access, and access never implies permission. An asset

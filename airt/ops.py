@@ -1017,7 +1017,7 @@ for _mod in ("airt.adapters.ops", "airt.browser.ops", "airt.browser.xss", "airt.
              "airt.workflow", "airt.critique", "airt.escalate", "airt.artifact", "airt.openapi", "airt.scope_amend", "airt.state_change", "airt.batch", "airt.hints", "airt.lenses", "airt.packets",
              "airt.payloads", "airt.assets", "airt.recon", "airt.infra_validate", "airt.components", "airt.leaks", "airt.paths", "airt.scorecard",
              "airt.markers", "airt.secretcheck", "airt.drift", "airt.reach", "airt.sweep", "airt.reopen",
-             "airt.access_replay", "airt.graphql_import", "airt.progress", "airt.default_signin", "airt.hypothesis"):
+             "airt.access_replay", "airt.graphql_import", "airt.progress", "airt.default_signin", "airt.hypothesis", "airt.impact_step"):
     try:
         __import__(_mod)
     except ImportError:

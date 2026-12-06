@@ -1107,14 +1107,17 @@ def status_data(store: Store, run_id: str, limit: int = 30, classes=None) -> dic
         reasons.append(f"recon incomplete for {recon['open_total']} in-scope hosts or address ranges (see recon.open "
                        "and inventory)")
     attempts = store.conn.execute("SELECT COUNT(*) FROM coverage_attempts WHERE run_id=?", (run_id,)).fetchone()[0]
-    from . import lenses
+    from . import impact_step, lenses
+    impact = impact_step.summary(store, run_id)
+    if impact["impact_open_total"]:
+        reasons.append(f"{impact['impact_open_total']} proved findings have no impact step (see impact_open)")
     reflect = {"lenses_open": [], "lenses_open_total": 0, "lens_groups": []}
-    if not reasons:                                   # reflection comes last: only a run that is otherwise complete
+    if not reasons and not impact["impact_open_total"]:   # reflection comes last: only a run that is otherwise complete
         reflect = lenses.summary(store, run_id)
         if reflect["lenses_open_total"]:
             reasons.append(f"{reflect['lenses_open_total']} reflection lens answers missing (record_lens; see "
                            "lenses_open)")
-    return {"run_id": run_id, **reflect, "run_status": run["status"], "complete": not reasons, "incomplete_because": reasons,
+    return {"run_id": run_id, **reflect, **impact, "run_status": run["status"], "complete": not reasons, "incomplete_because": reasons,
             "hard_stop": stop, "warnings": [w for w in [shell_warning(store, run, scope),
                                                          session_warning(store, run_id)] if w],
             "surfaces": surfaces, **provenance_summary(store.conn, run_id),
@@ -1148,6 +1151,8 @@ def _class_list(value) -> list | None:
     "default 30, with the playbook to follow), `hard_stop` (why testing cannot continue, or null), "
     "`hints_open` (up to 10 open hints from AIRT, newest first; answer each with ack_hint), `classes` (a list of "
     "class ids: `next`, the packet and the hints are narrowed to those classes; the counts stay run-wide), "
+    "`impact_open` (up to 10 proved findings with no impact step, each with the question and the harmless step; "
+    "close each with record_impact, a stop line or a chained finding; `impact_open_total` counts them), "
     "`lenses_open` (reflection questions per surface group, listed once everything else is done; answer them "
     "with record_lens), `chat_spend` (the built-in chat's tokens and USD spent on this run against its per-run caps, when it has "
     "any) and `complete` (true only when nothing is left). Never end your turn while complete is false unless "
@@ -1566,6 +1571,12 @@ def complete_run(run_id, note=""):
             raise OpError("proof markers are still in the target: " + ", ".join(left) + "; remove each (send its undo "
                           "request) and record it with record_marker_cleanup", "markers_open")
         st = status_data(store, run_id, 10)
+        if not st["complete"] and not st["hard_stop"] and st["impact_open_total"]:
+            raise OpError(f"{st['impact_open_total']} proved findings have no impact step: for each finding in "
+                          "coverage_status impact_open take the harmless step it names, then record_impact (outcome "
+                          "shown with evidence ids, or not_reachable / not_permitted with a reason of 20+ characters), "
+                          "or record_stop_line, or chain a finding from it with propose_finding(chained_from)",
+                          "impact_open")
         if not st["complete"] and not st["hard_stop"] and st["lenses_open_total"]:
             raise OpError(f"{st['lenses_open_total']} reflection lens answers are missing: answer each lens in "
                           "coverage_status lenses_open with record_lens (evidence ids, or a reason of 20+ characters), "
@@ -1589,8 +1600,10 @@ def _gate_text(st: dict) -> str:
     for g in st["next"]:
         for c in g["cells"]:
             nxt.append(f"{g['method']} {g['example_url'] or g['path_template']} {c['param']}/{c['vuln_class']}")
-    lens = (f"{st['lenses_open_total']} reflection lens answers missing (record_lens; read the airt-method skill). "
-            if st.get("lenses_open_total") else "")
+    lens = (f"{st['impact_open_total']} proved findings have no impact step (impact_open; record_impact). "
+            if st.get("impact_open_total") else "")
+    lens += (f"{st['lenses_open_total']} reflection lens answers missing (record_lens; read the airt-method skill). "
+             if st.get("lenses_open_total") else "")
     return (lens + f"AIRT coverage gate: {st['cells']['by_status']['open']} open test cells, {st['frontier']['queued']} "
             f"pages not crawled, {st['rows']['model_testing']} checklist rows untested, "
             f"{len(st['findings_missing_report_fields'])} findings missing report fields, "
@@ -1601,7 +1614,7 @@ def _gate_text(st: dict) -> str:
 
 def _fingerprint(st: dict) -> str:
     raw = f"{st['cells']['by_status']['open']}|{st['frontier']['queued']}|{st['rows']['model_testing']}|" \
-          f"{len(st['findings_missing_report_fields'])}|{st['cells']['by_status']['vulnerable']}|"           f"{st['cells']['family_attempts']}|{len(st['findings_failing_checks'])}|{st.get('lenses_open_total', 0)}"
+          f"{len(st['findings_missing_report_fields'])}|{st['cells']['by_status']['vulnerable']}|"           f"{st['cells']['family_attempts']}|{len(st['findings_failing_checks'])}|{st.get('lenses_open_total', 0)}|{st.get('impact_open_total', 0)}"
     return hashlib.sha256(raw.encode()).hexdigest()[:16]
 
 

@@ -31,7 +31,7 @@ def _small(value: Any) -> bool:
 
 _STATUS_KEEP = ("run_id", "run_status", "complete", "incomplete_because", "hard_stop", "warnings", "frontier", "pace", "note",
                 "chat_spend", "waf", "packet", "tech", "surfaces")
-_STATUS_OWN = {"cells", "rows", "recon", "lenses_open", "lens_groups", "next", "hints_open", "findings_failing_checks",
+_STATUS_OWN = {"cells", "rows", "recon", "lenses_open", "lens_groups", "impact_open", "next", "hints_open", "findings_failing_checks",
                "findings_with_open_class_cells", "findings_unvalidated", "findings_missing_report_fields"}
 
 
@@ -83,6 +83,8 @@ def coverage_status(r: dict) -> dict:
     out["rows"] = {k: v for k, v in (r.get("rows") or {}).items() if k != "model_testing_without_class_ids"}
     if (r.get("recon") or {}).get("open_total"):
         out["recon"] = r["recon"]
+    if r.get("impact_open_total"):
+        out["impact_open"] = r.get("impact_open")
     if r.get("lenses_open_total"):
         out["lenses_open"], out["lens_groups"] = r.get("lenses_open"), r.get("lens_groups")
     out["next"], left, more = [], MAX_NEXT_CELLS, 0

@@ -15,7 +15,7 @@ import re
 import uuid
 from pathlib import Path
 
-from . import __version__, auditlog, components, report_cells, report_engagement, coverage as coverage_engine, critique, drift, findings, paths, markers, reach, report_approvals, report_components, report_drift, report_hypotheses, report_markers, report_paths, report_reach, report_scorecard, report_silence, report_surface, scorecard, silence, standing
+from . import __version__, auditlog, components, report_cells, report_engagement, coverage as coverage_engine, critique, drift, findings, impact_step, paths, markers, reach, report_approvals, report_components, report_drift, report_hypotheses, report_markers, report_paths, report_reach, report_scorecard, report_silence, report_surface, scorecard, silence, standing
 from .common import OpError, data_root, local_stamp, now_iso, time_display, truthy
 from .evidence import checked_bytes
 from .ops import op
@@ -106,6 +106,9 @@ SCHEMA_DOC = {
     "findings[].duplicate_of": "id of the finding this one repeats, or null.",
     "findings[].chained_from": "ids of the findings this one builds on (escalation chain); chain_from / chain_to "
                                "give [{finding_id, title}] both ways.",
+    "findings[].impact_step": "One line for a proved finding of a class that leads somewhere: `Impact shown: yes (evidence "
+                              "ids)`, `Impact shown: not taken: <reason>` or `Impact shown: not yet`; null when the class "
+                              "needs no impact step.",
     "findings[].reviewer_checks": "[{gate, name, result PASS|FAIL, reason}] AIRT's critique gates G1-G9 for the "
                                   "finding (model findings only); review_notes holds the reviewer's notes.",
     "findings[].cvss_score": "CVSS 3.1 base score computed from cvss_vector (or the stored score of a 4.0 "
@@ -296,7 +299,9 @@ def collect(store: Store, run_id: str, out_dir: Path | None = None) -> dict:
     checks = critique.evaluate_run(store, run_id, ("proposed", "validated", "confirmed"))
     entries = [_finding_entry(store, f, out_dir, warnings, checks) for f in findings.list_findings(store, run_id)]
     by_id = {e["finding_id"]: e for e in entries}
+    impact_lines = impact_step.report_lines(store, run_id)
     for e in entries:          # chains: what this finding builds on, and what builds on it
+        e["impact_step"] = impact_lines.get(e["finding_id"])
         e["chain_from"] = [{"finding_id": i, "title": by_id[i]["title"]} for i in e["chained_from"] if i in by_id]
         e["chain_to"] = [{"finding_id": o["finding_id"], "title": o["title"]} for o in entries
                          if e["finding_id"] in o["chained_from"]]
@@ -523,6 +528,8 @@ def _md_finding(e: dict, dups: dict) -> list[str]:
         out.append("- Chain: " + "; ".join(
             [f"builds on {c['finding_id']} {_md(c['title'])}" for c in e["chain_from"]]
             + [f"leads to {c['finding_id']} {_md(c['title'])}" for c in e["chain_to"]]))
+    if e.get("impact_step"):
+        out.append(f"- {_md(e['impact_step'])}")
     if e["reviewer_checks"]:
         bad = [g for g in e["reviewer_checks"] if g["result"] == "FAIL"]
         out.append(f"- Reviewer checks: {len(e['reviewer_checks']) - len(bad)}/{len(e['reviewer_checks'])} passed")

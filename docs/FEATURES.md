@@ -133,8 +133,14 @@ infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to t
   alert counts, and common ZAP passive rules map to the WSTG checklist rows.
 - **Severity you can defend.** `update_finding` takes `severity_override` with a required reason; the report shows
   both next to the CVSS band.
-- **A reviewer pass.** `critique_findings` checks findings against eleven gates (proof, control request, playbook
-  read, depth, limits, sweep, duplicates, severity, report fields, open hints, a high severity on an unverified claim). In the built-in chat a reviewer conversation
+- **A proved flaw shows what it gives an attacker.** A validated finding of a class that leads somewhere (injection,
+  tokens, sign-in and session flaws, access control, file handling, server-side requests) keeps the run open until
+  its impact step is on record: a gained session that answered a later request, a chained finding, `record_impact`
+  with evidence, or a stop line or a stated reason. `coverage_status` lists `impact_open` with the question and the
+  harmless step for each; the report says per finding whether the impact was shown or why it was not taken.
+- **A reviewer pass.** `critique_findings` checks findings against twelve gates (proof, control request, playbook
+  read, depth, limits, sweep, duplicates, severity, report fields, open hints, a high severity on an unverified claim,
+  a proved finding with no impact step). In the built-in chat a reviewer conversation
   with a restricted tool set runs after the workers. The set includes finding proposals and report-field edits. It
   never validates or confirms a finding.
 - **Escalation.** `plan_escalation` takes a proved finding and returns a brief for what it opens up. New proof is

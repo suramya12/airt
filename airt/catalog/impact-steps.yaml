@@ -1,0 +1,102 @@
+# Impact steps (airt/impact_step.py): for each class where a proof leads somewhere, what the flaw would give an
+# attacker (`ask`), the harmless demonstration that shows it (`step`, inside the limits AGENTS.md sets) and what closes
+# the question (`accepts`):
+#   gained_session   a session was gained from the proving request and answered at least one later request
+#   chained_finding  a finding was proposed with chained_from naming this one
+#   impact_evidence  record_impact outcome shown, with evidence ids of this run that are not the proof's own
+#   stop_line        record_stop_line names the finding, or record_impact outcome not_reachable / not_permitted
+#                    with a reason of 20+ characters
+# A class that is not listed needs no impact step.
+classes:
+  sqli:
+    ask: What would an attacker read, or sign in as, through this injection point?
+    step: Read the names of the tables, or one record of the database, with the same minimal request shape; never a dump. Where the flaw is a sign-in bypass, keep the session it gives.
+    accepts: [gained_session, chained_finding, impact_evidence, stop_line]
+  nosqli:
+    ask: What would an attacker read, or sign in as, through this query operator injection?
+    step: Show the operator change answering as another record, or as a sign-in, with one request; never a bulk read.
+    accepts: [gained_session, chained_finding, impact_evidence, stop_line]
+  ldap_injection:
+    ask: Which directory entries, or which sign-in, would this filter injection give an attacker?
+    step: Show one entry the filter should not return, or a sign-in the filter should refuse; never a directory listing.
+    accepts: [gained_session, chained_finding, impact_evidence, stop_line]
+  xpath_injection:
+    ask: Which parts of the XML document would an attacker read through this query injection?
+    step: Show one node the query should not return, or a sign-in it should refuse; never the whole document.
+    accepts: [gained_session, chained_finding, impact_evidence, stop_line]
+  command_injection:
+    ask: What would an attacker learn about, or run on, the host through this command injection?
+    step: Show the identity the command runs as with one harmless read-only command; no file change, no further tool.
+    accepts: [chained_finding, impact_evidence, stop_line]
+  ssti:
+    ask: Does this template injection reach code execution, or the server's configuration and secrets?
+    step: Show a harmless computed value that proves the engine evaluates it, then one read of non-secret server state.
+    accepts: [chained_finding, impact_evidence, stop_line]
+  path_traversal:
+    ask: Which files outside the intended folder would an attacker read?
+    step: Read one file that proves the read (a public system file), never a configuration or a credential file.
+    accepts: [chained_finding, impact_evidence, stop_line]
+  ssrf:
+    ask: Which internal systems would an attacker reach through the server's own requests?
+    step: Make the server fetch one address of the run's own scope and show its answer; never an internal or metadata address.
+    accepts: [chained_finding, impact_evidence, stop_line]
+  xxe:
+    ask: Which files or internal addresses would an attacker reach through this XML parser?
+    step: Read one file that proves the read (a public system file), or one in-scope fetch; never a credential file.
+    accepts: [chained_finding, impact_evidence, stop_line]
+  deserialization:
+    ask: Does this deserialization let an attacker run code or tamper with application state?
+    step: Show the server accepting a harmless object of a type it should refuse; never an object that runs a command.
+    accepts: [chained_finding, impact_evidence, stop_line]
+  file_upload:
+    ask: Would an uploaded file be served or run, and what would that give an attacker?
+    step: Upload one harmless file with the run id in its text, fetch it back and show how it is served; delete it afterwards.
+    accepts: [chained_finding, impact_evidence, stop_line]
+  jwt:
+    ask: Which identity would an attacker take with a forged or altered token?
+    step: Show a token for another identity answering one page that shows who the caller is; never a page that changes data.
+    accepts: [gained_session, chained_finding, impact_evidence, stop_line]
+  auth_session:
+    ask: Which account, and which pages behind the sign-in, would an attacker reach?
+    step: Keep the gained session and open one page that needs a sign-in; never change a password, an e-mail or a profile.
+    accepts: [gained_session, chained_finding, impact_evidence, stop_line]
+  account_takeover:
+    ask: Whose account would an attacker take, and what would it open?
+    step: Show the session of the account you own, or a test account, and open one page that needs a sign-in; no other person's account.
+    accepts: [gained_session, chained_finding, impact_evidence, stop_line]
+  password_reset:
+    ask: Could an attacker take over an account through this reset flow?
+    step: Show the flow with a test account you own ending in a session, and open one page that needs a sign-in; change no password of anyone else.
+    accepts: [gained_session, chained_finding, impact_evidence, stop_line]
+  mfa_bypass:
+    ask: Which sign-ins would an attacker complete without the second factor?
+    step: Show a session that was reached without the second factor and open one page that needs a sign-in.
+    accepts: [gained_session, chained_finding, impact_evidence, stop_line]
+  default_credentials:
+    ask: What would an attacker reach with the vendor's default sign-in?
+    step: Keep the session the default sign-in gives and open one page that needs a sign-in; change nothing.
+    accepts: [gained_session, chained_finding, impact_evidence, stop_line]
+  idor:
+    ask: Whose records would an attacker read or change by changing the identifier?
+    step: Read one record of another identity that you own or that is a test record; one record proves it, never a range.
+    accepts: [chained_finding, impact_evidence, stop_line]
+  mass_assignment:
+    ask: Which fields, such as a role or an owner, would an attacker set that the form does not offer?
+    step: Show the server accepting one extra field on your own test record and echoing it back; never a role or a price of a real account.
+    accepts: [chained_finding, impact_evidence, stop_line]
+  access_control_matrix:
+    ask: Which functions or data would an identity reach that its role should not?
+    step: Show the lower identity answered by one function of the higher one, with one request; never a request that changes state.
+    accepts: [chained_finding, impact_evidence, stop_line]
+  graphql:
+    ask: Which data or operations would an attacker reach through this GraphQL weakness?
+    step: Show one field or operation answering that the caller should not reach, with one minimal document; never a bulk read.
+    accepts: [chained_finding, impact_evidence, stop_line]
+  oauth_oidc:
+    ask: Whose sign-in, or which token, would an attacker obtain through this flow flaw?
+    step: Show a token or a session for a test account and one page or identity answer that it opens; never a real user's token.
+    accepts: [gained_session, chained_finding, impact_evidence, stop_line]
+  saml:
+    ask: Which identity would an attacker assert through this SAML flaw?
+    step: Show an assertion for a test identity accepted by the service and one page that needs a sign-in; never a real user.
+    accepts: [gained_session, chained_finding, impact_evidence, stop_line]

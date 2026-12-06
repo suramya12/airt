@@ -139,6 +139,9 @@ CREATE TABLE IF NOT EXISTS hypotheses(
   vuln_class TEXT, surface_id TEXT, origin TEXT NOT NULL DEFAULT 'model', status TEXT NOT NULL DEFAULT 'active',
   verdict_note TEXT, evidence_ids TEXT NOT NULL DEFAULT '[]', revisit_when TEXT, created_at TEXT, updated_at TEXT,
   PRIMARY KEY(run_id, id));
+CREATE TABLE IF NOT EXISTS impact_steps(
+  run_id TEXT NOT NULL, finding_id TEXT NOT NULL, outcome TEXT NOT NULL, evidence_ids TEXT NOT NULL DEFAULT '[]',
+  note TEXT, created_at TEXT);
 CREATE TRIGGER IF NOT EXISTS events_no_update BEFORE UPDATE ON events
   BEGIN SELECT RAISE(ABORT, 'events are append-only'); END;
 CREATE TRIGGER IF NOT EXISTS events_no_delete BEFORE DELETE ON events

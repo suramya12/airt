@@ -361,7 +361,7 @@ def test_each_critique_gate_fires_and_passes(workspace, site, rules_fixture):
     got, res = gates(run_id, fid)
     # G4 (playbook not read), G6 (one instance, an untested sqli cell is still open) and G11 (rated high while the
     # claim is only discovered) fire on the first look
-    assert [g for g, v in got.items() if v == "FAIL"] == ["G4", "G6", "G11"] and set(got) == {f"G{i}" for i in (*range(1, 10), 11)}
+    assert [g for g, v in got.items() if v == "FAIL"] == ["G4", "G6", "G11"] and set(got) == {f"G{i}" for i in (*range(1, 10), 11, 12)}
     assert all(g["reason"] for g in res["gates"])
     st = ops.call("coverage_status", {"run_id": run_id})
     assert st["findings_failing_checks"][0]["finding_id"] == fid and "reviewer checks" in " ".join(st["incomplete_because"])
@@ -410,6 +410,9 @@ def test_each_critique_gate_fires_and_passes(workspace, site, rules_fixture):
                                      "remediation": ["use bound parameters"],
                                      "references": [{"title": "CWE-89", "url": "https://cwe.mitre.org/data/definitions/89.html"}]})
     assert "screenshots" not in r2["missing_report_fields"] or True
+    assert fails() == {"G12"}                                                             # G12 validated, no impact step
+    ops.call("record_impact", {"run_id": run_id, "finding_id": fid, "outcome": "not_permitted",
+                               "note": "the next step would read other customers' records, which the limits forbid"})
     assert fails() == set()
     # G8: a second finding with another CWE of the same class on the same endpoint and parameter
     g = ops.call("propose_finding", {"run_id": run_id, "title": "Same place again", "severity": "high",
@@ -461,7 +464,7 @@ def test_plan_escalation_and_chained_from_round_trip_in_the_report(workspace, si
     by = {f["finding_id"]: f for f in doc["findings"]}
     assert by[b["finding_id"]]["chained_from"] == [a]
     assert by[b["finding_id"]]["chain_from"][0]["finding_id"] == a and by[a]["chain_to"][0]["finding_id"] == b["finding_id"]
-    assert {g["gate"] for g in by[a]["reviewer_checks"]} == {f"G{i}" for i in (*range(1, 10), 11)}
+    assert {g["gate"] for g in by[a]["reviewer_checks"]} == {f"G{i}" for i in (*range(1, 10), 11, 12)}
     md = open(out["files"]["md"], encoding="utf-8").read()
     assert f"builds on {a}" in md and "Reviewer checks:" in md
     html = open(out["files"]["html"], encoding="utf-8").read()
@@ -569,4 +572,4 @@ def test_new_ops_are_registered_and_the_stop_gate_text_mentions_checks():
     for name in ("add_workflow", "access_matrix", "critique_findings", "plan_escalation"):
         assert name in ops.OPS and name in ops.model_callable_ops()
     assert "test_family" in ops.OPS["send_request"].optional and "chained_from" in ops.OPS["propose_finding"].optional
-    assert critique.GATES.keys() == {f"G{i}" for i in (*range(1, 10), 11)}
+    assert critique.GATES.keys() == {f"G{i}" for i in (*range(1, 10), 11, 12)}

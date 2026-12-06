@@ -103,6 +103,10 @@ def _chain_lines(x: dict) -> list[str]:
             + [f"Leads to {c['finding_id']}: {c['title']}" for c in x.get("chain_to") or []])
 
 
+def _impact_lines(x: dict) -> list[str]:
+    return [str(x["impact_step"])] if x.get("impact_step") else []
+
+
 def _check_lines(x: dict) -> list[str]:
     out = []
     for g in x.get("reviewer_checks") or []:
@@ -150,7 +154,8 @@ def _finding_table(x: dict, pngs: dict, final: bool) -> str:
         inner = content if own_label else f"<span class='lab'>{_e(label)}</span>{content}"
         rows.append(f"<tr><td colspan='3'>{inner}</td></tr>")
     box = "".join(f"<div class='checks'><span class='lab'>{_e(label)}</span>{_list(lines)}</div>"
-                  for label, lines in (("Chain", _chain_lines(x)), ("Reviewer checks", _check_lines(x))) if lines)
+                  for label, lines in (("Chain", _chain_lines(x)), ("Impact", _impact_lines(x)),
+                                       ("Reviewer checks", _check_lines(x))) if lines)
     return (f"<table class='finding' id='{_e(x['finding_id'])}'><colgroup><col style='width:33.3%'>"
             f"<col style='width:33.3%'><col style='width:33.4%'></colgroup>{''.join(rows)}</table>{box}")
 
@@ -512,7 +517,7 @@ def _docx_finding(doc, x: dict, pngs: dict, final: bool) -> None:
         for cell in row.cells:
             for p in cell.paragraphs:
                 p.paragraph_format.keep_together = False
-    for label, lines in (("Chain", _chain_lines(x)), ("Reviewer checks", _check_lines(x))):
+    for label, lines in (("Chain", _chain_lines(x)), ("Impact", _impact_lines(x)), ("Reviewer checks", _check_lines(x))):
         if lines:                         # a box under the nine-row table, not a tenth row
             p = doc.add_paragraph()
             p.add_run(label).bold = True

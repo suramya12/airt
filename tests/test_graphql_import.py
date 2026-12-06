@@ -102,8 +102,9 @@ class Graph(BaseHTTPRequestHandler):
             return {"errors": [{"message": "too many aliases"}]}
         if aliases:
             return {"data": {f"a{i}": "Query" for i in range(1, len(aliases) + 1)}}
-        if "usrs" in text:
-            return {"errors": [{"message": 'Cannot query field "usrs" on type "Query". Did you mean "user"?'}]}
+        word = re.fullmatch(r"\{ (?!__typename)(\w+) \}", text)
+        if word:
+            return {"errors": [{"message": f'Cannot query field "{word.group(1)}" on type "Query". Did you mean "user"?'}]}
         if "ofType" in text:
             return {"data": {"__type": {"ofType": None}}}
         return {"data": {"__typename": "Query"}}
@@ -409,7 +410,7 @@ def test_no_limits_probe_selects_an_application_field(workspace, site):
     ops.call("graphql_limits", {"run_id": run_id, "url": site + "/graphql"})
     cat = graphql_import.catalog()
     allowed = {"__typename", "__type", "ofType", "name", cat["probes"]["depth_type"], cat["probes"]["suggestion_field"],
-               "query"}
+               "query"} | {graphql_import.misspelled(n) for n in ("lookup", "member", "members", "preview")}
     used = set()
     for method, path, raw, ctype, accept in Graph.seen:
         text = unquote_plus(path.split("query=", 1)[1]) if method == "GET" and "query=" in path else \
@@ -420,3 +421,32 @@ def test_no_limits_probe_selects_an_application_field(workspace, site):
     assert not used & schema_names
     assert cat["probes"]["suggestion_field"] not in schema_names
     assert any(m == "GET" and "text/html" in str(a) for m, _, _, _, a in Graph.seen)               # the IDE probes ask for HTML
+
+
+def suggestion_documents():
+    """The `{ word }` documents the fake endpoint received, as the words."""
+    found = []
+    for method, path, raw, ctype, accept in Graph.seen:
+        match = re.fullmatch(r"\{ (?!__typename)(\w+) \}", json.loads(raw).get("query", "")) \
+            if method == "POST" and "json" in str(ctype) and raw.startswith("{") else None
+        if match:
+            found.append(match.group(1))
+    return found
+
+
+def test_the_suggestion_probe_misspells_a_mapped_query_field_of_the_endpoint(workspace, site):
+    ws, run_id = start(workspace, site)
+    ops.call("import_graphql", {"run_id": run_id, "path": save_schema(run_id)})
+    Graph.seen.clear()
+    out = ops.call("graphql_limits", {"run_id": run_id, "url": site + "/graphql"})
+    assert suggestion_documents() == ["looup"]                         # the first query by name, middle letter dropped
+    assert next(p for p in out["probes"] if p["probe"] == "suggestion")["outcome"] == "accepted"
+
+
+def test_the_suggestion_probe_falls_back_to_the_catalog_word_when_no_field_is_mapped(workspace, site):
+    ws, run_id = start(workspace, site)
+    mapped(run_id, site)
+    Graph.seen.clear()
+    ops.call("graphql_limits", {"run_id": run_id, "url": site + "/graphql"})
+    assert suggestion_documents() == [graphql_import.catalog()["probes"]["suggestion_field"]]
+    assert graphql_import.misspelled("id") is None and graphql_import.misspelled("member") == "memer"
