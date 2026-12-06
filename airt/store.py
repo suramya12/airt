@@ -154,7 +154,7 @@ FINDING_COLS = (("source_kind", "TEXT DEFAULT 'tool'"), ("review_status", "TEXT 
                 ("references_json", "TEXT"), ("screenshots", "TEXT"), ("cvss_score", "REAL"),
                 ("retest", "TEXT"), ("retest_note", "TEXT"), ("chained_from", "TEXT"), ("severity_note", "TEXT"),
                 ("review_notes", "TEXT"), ("related", "TEXT"), ("superseded_by", "TEXT"),
-                ("severity_override", "TEXT"), ("override_reason", "TEXT"))
+                ("severity_override", "TEXT"), ("override_reason", "TEXT"), ("about_url", "TEXT"))
 
 ROW_COLS = {"state", "verdict", "reason", "needs", "evidence_ids", "reviewer", "notes", "tool",
             "finished_at", "resume_after", "attempts_n"}

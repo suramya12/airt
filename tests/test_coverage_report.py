@@ -175,10 +175,15 @@ def test_record_coverage_rules(workspace):
         assert code(lambda: rec(cell(status="tested_clean", evidence_ids=[ev]))) == "depth_not_met"
     for fam in fams[1:]:
         ev = send(run_id, ws.target + "/search?q=hello", test_class="sqli", test_param="q", test_family=fam)["evidence_id"]
-    with pytest.raises(OpError) as e:                                                    # names the bad index
-        rec(cell(status="tested_clean", evidence_ids=[ev]), cell(status="tested_clean", evidence_ids=[other]))
-    assert "cells[1]" in str(e.value)
-    assert cov(run_id)["cells"]["by_status"]["tested_clean"] == 0                         # all or nothing
+    with pytest.raises(OpError) as e:                                                    # every cell refused: raised
+        rec(cell(status="tested_clean", evidence_ids=[other]), cell(status="tested_clean", evidence_ids=[other]))
+    assert "cells[0]" in str(e.value) and e.value.code == "bad_coverage"
+    assert cov(run_id)["cells"]["by_status"]["tested_clean"] == 0
+    part = rec(cell(status="tested_clean", evidence_ids=[ev]), cell(status="tested_clean", evidence_ids=[other]))
+    assert part["recorded"] == 1 and [r["index"] for r in part["rejected"]] == [1]   # the valid cell is kept
+    assert part["rejected"][0]["code"] == "bad_coverage" and "cells[1]" in part["rejected"][0]["error"]
+    assert part["rejected"][0]["surface"] == sid and part["rejected"][0]["vuln_class"] == "sqli"
+    assert cov(run_id)["cells"]["by_status"]["tested_clean"] == 1
     out = rec(cell(status="tested_clean", evidence_ids=[ev], note="no SQL error echoed"),
               {"surface_id": sid, "param": "q", "vuln_class": "xss_reflected", "status": "not_applicable",
                "note": "output is encoded by the framework here"},

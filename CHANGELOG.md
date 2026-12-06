@@ -20,6 +20,58 @@ release keeps the same limits: scope from the manifest, a run-level approval for
   change the run sent): it sends that step's recorded undo, once, and refuses any other request. Under master
   approval the undo may use a method the manifest's list leaves out (a `DELETE` that removes AIRT's own record),
   and a step nothing reverses is recorded with `undo: {"none": "<why>"}` and its reason.
+- **Operations that waste fewer calls.** `record_coverage` with several cells now saves the valid ones and returns
+  each refused cell in `rejected` (index, surface, param, class, code, error); when every cell is refused it raises
+  the first cell's error as before. A `blocked` note may name `power_not_granted` and the other final refusals
+  (`autonomy_off`, `isolation_unavailable`, `tool_flag_forbidden`, `tool_file_outside_work`, `hop_limit`,
+  `gained_session_disabled`, `token_origin_mismatch`, `markers_not_enabled`, `secret_checks_disabled`,
+  `trace_sharing_disabled`). `update_finding` and `get_evidence` take an optional `run_id` and refuse another run's
+  finding or evidence. `update_finding` and `update_findings` accept `references` as plain URL strings. `propose_finding`
+  takes `about_url`, the address a finding is about when it lies outside the scope (never requested; shown as
+  `about_url`). `record_stop_line` takes `evidence_ids` as a list, a JSON array or comma-separated ids, an optional
+  `note`, and names the allowed `tier` and `why_stopped` values. `record_lens` says when it got neither evidence ids
+  nor a long enough reason. `get_evidence` takes `match` (up to 20 hits with context) and `max_chars`. `list_findings`
+  takes `finding_ids`. `send_requests` takes `bodies` for a 600-character `body_excerpt` per result. `send_request`
+  with `match` returns a 600-character excerpt, and `excerpt_chars` (0 to 4000) sets it. The new read-only operation
+  `class_families` lists a class's payload families and its minimum. The self-check text now names `observation`,
+  the real input, instead of `limits`.
+- **A cell nobody tested is called not tested.** The coverage matrix is now reported in four states: tested, not
+  applicable, not tested and open, with the share of the applicable cells that were tested. A cell recorded
+  `blocked` used to count as closed, and a run could say its coverage was complete with a third of the matrix
+  untested. The report has a new table, "Cells that were not tested", grouped by reason and page, and
+  `coverage_status` returns `cells.summary` and `cells.not_tested_by_reason`. `needs_session` is refused once the
+  run has ever had a session, also after the session was cleared or lost: the run opens it again and tests the
+  cell. Cells recorded `needs_session` before the sign-in keep the run incomplete once it has a session.
+- **One engagement, several runs, one summary.** When other runs in the data folder tested the same target, the
+  report opens with "Engagement summary: every run on this target": each run, what it tested, its validated
+  findings by severity, its cell counts and where its report is, and which run holds most of the findings.
+  `status` and the result of `build_report` list them as `other_runs`. A report of a run that only mapped hosts
+  and services can no longer be read as the whole result.
+- **No stale report file.** `build_report` writes again every format that an earlier build left in the export
+  folder (`refreshed`), so `report.md` is never older than `report.html`.
+- **Token checks AIRT can run on a token it holds.** Until now a run could not test how an application validates
+  a JSON Web Token, because the model never sees the token and may not write its own `Authorization` header.
+  `send_request` now takes `token_variant` together with `session=token:<name>`: AIRT applies one fixed change to
+  the token in the jar and sends that. The variants are `signature_changed` (the control, which a correct server
+  refuses), `signature_removed`, `alg_none` (lower, capital or upper case), `expiry_removed`, `expiry_extended`,
+  `claim_set` and `claim_set_unsigned`. The new `token_facts` shows the algorithm, the claim names and types and
+  the expiry of a held token. The model still never sees the token or the variant: they stay out of every result,
+  evidence file and log, the jar keeps the original token, and the result names only the variant used. Nothing
+  guesses a key. The JWT playbook says how to read the answers, and sweeps work with a token session.
+- **A lost session comes back with one call.** `session_reopen` opens again a session the run had and lost: it
+  replays the request that gave a `gained:` session or a captured token, from that request's own evidence, and
+  signs a manifest account in again. `coverage_status` warns when a run that had a session holds none. A replay
+  that gives no session is reported and left alone. When a sign-in gives a session, the result now names the
+  run's other sign-in endpoints (`other_sign_ins`), so the same proven request is tried on the API's sign-in and
+  its token kept: on the last lab run 88 API cells went untested for want of that step.
+- **The report says what ran just before a target stopped answering.** When a run's requests stop being answered (the same ten failed requests in a row that pause the run), the report has a new section, "Before the target stopped answering": the last 20 answered requests (path, status, test class, family, session, evidence), a count per class, and any port scan, sweep or other active step in the five minutes before. `target_health` shows the same as `before_silence` while the target is unavailable. AIRT cannot tell an outage from a block from where it runs, so the section tells you to check the target from another network; AIRT does not try to get around it. The run skill now puts port scans, lockout tests and rate-limit tests after the web cells of a host.
+- **XPath injection has its own class.** A target that reads its users or records from an XML document can be
+  attacked through the XPath query, and AIRT had no class for it (its LDAP class only carried one XPath family), so
+  the coverage matrix never asked for the test. The new `xpath_injection` class has four families (engine error,
+  true and false conditions, sign-in bypass, one fact at a time), a payload sweep with its own detector for
+  XPath engine errors from Java, .NET, PHP and libxml2 and for a true and false difference, 30 payload entries, a
+  playbook and a WSTG-INPV-09 and CWE-643 mapping. It is swept through the same gate and budgets as the LDAP class,
+  and its cells are never closed automatically.
 
 ## 2.6.3 (2026-12-06)
 

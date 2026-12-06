@@ -54,7 +54,8 @@ infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to t
   one needs (SQL injection and XSS on every parameter, IDOR on ID-like ones, open redirect and SSRF on URL-like
   ones, and more). A `tested_clean` or `vulnerable` cell needs matching evidence: a request the model sent there, or
   for host and service cells the evidence of a recon operation. A `not_applicable` cell needs a recorded reason, and
-  a `blocked` cell needs a note naming the refusal.
+  a `blocked` cell needs a note naming the refusal. A `blocked` cell is reported as not tested, never as done: the report
+  counts tested, not applicable, not tested and open cells, and lists the untested ones by reason.
 - **A payload sweep.** `sweep_param` and `sweep_surface` let AIRT take the first pass itself: it sends curated
   payloads for nine injection and redirect classes at a parameter, reads each response with a deterministic
   detector, repeats every hit and compares it with a fresh control. What survives is a candidate for the model to
@@ -172,7 +173,7 @@ as clean.
 
 | Area | Classes (minimum families / families) |
 |---|---|
-| Injection | `sqli` 4/6 · `nosqli` 3/6 · `command_injection` 3/6 · `ldap_injection` 3/6 · `ssti` 3/7 · `xxe` 3/8 · `crlf_injection` 3/6 · `deserialization` 3/7 · `prototype_pollution` 3/8 |
+| Injection | `sqli` 4/6 · `nosqli` 3/6 · `command_injection` 3/6 · `ldap_injection` 3/6 · `xpath_injection` 3/4 · `ssti` 3/7 · `xxe` 3/8 · `crlf_injection` 3/6 · `deserialization` 3/7 · `prototype_pollution` 3/8 |
 | Client side | `xss_reflected` 4/7 · `xss_stored` 3/6 · `csrf` 3/8 · `cors` 3/7 · `clickjacking` 1/4 · `open_redirect` 3/7 · `websocket` 3/8 |
 | Access control | `idor` 3/7 · `access_control_matrix` 3/8 · `mass_assignment` 3/8 · `business_logic` 4/8 · `race_condition` 3/7 · `rate_limit_bypass` 3/8 |
 | Authentication | `auth_session` 4/8 · `jwt` 4/8 · `oauth_oidc` 4/8 · `saml` 4/8 · `mfa_bypass` 3/8 · `password_reset` 4/8 · `account_takeover` 3/7 |

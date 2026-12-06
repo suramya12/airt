@@ -11,7 +11,7 @@ import html
 import io
 import re
 
-from . import report_approvals, report_components, report_drift, report_markers, report_paths, report_reach, report_scorecard, report_surface
+from . import report_approvals, report_cells, report_engagement, report_components, report_drift, report_markers, report_paths, report_reach, report_scorecard, report_silence, report_surface
 from .common import OpError, local_stamp, time_display
 
 BLUE, DARK, BORDER, INK = "1F4E79", "1F4E79", "2E75B6", "1A1A1A"
@@ -161,6 +161,10 @@ def _sev_table(counts: dict) -> str:
     return f"<table class='plain'><tr>{cells}</tr></table>"
 
 
+CELL_STATUSES = ("open", "tested_clean", "vulnerable", "not_applicable", "blocked")
+CELL_HEAD = ("open", "tested clean", "vulnerable", "not applicable", "not tested")
+
+
 def _coverage_html(d: dict) -> str:
     cov = d["coverage_matrix"]
     out = [f"<p>Surface entries (method and path template): <b>{cov['surfaces']}</b>. Test cells: "
@@ -169,10 +173,10 @@ def _coverage_html(d: dict) -> str:
            f"{cov['frontier']['skipped']} skipped.</p>"]
     out.append("<p>Provenance: " + _e(", ".join(f"{k}: {v}" for k, v in cov["provenance_counts"].items()))
                + ". Seen in source, not yet observed: " + _e(", ".join(cov["source_only"]) or "none") + ".</p>")
-    statuses = ("open", "tested_clean", "vulnerable", "not_applicable", "blocked")
-    rows = "".join(f"<tr><td>{_e(c)}</td>" + "".join(f"<td>{n.get(s, 0)}</td>" for s in statuses) + "</tr>"
+    out.append(f"<p>{_e(report_cells.cells_sentence(cov['cells']))}</p>")
+    rows = "".join(f"<tr><td>{_e(c)}</td>" + "".join(f"<td>{n.get(s, 0)}</td>" for s in CELL_STATUSES) + "</tr>"
                    for c, n in sorted(cov["cells"]["by_class"].items()))
-    out.append("<table class='plain'><tr><th>Class</th>" + "".join(f"<th>{_e(s.replace('_', ' '))}</th>" for s in statuses)
+    out.append("<table class='plain'><tr><th>Class</th>" + "".join(f"<th>{_e(h)}</th>" for h in CELL_HEAD)
                + f"</tr>{rows or '<tr><td colspan=6>No test cells</td></tr>'}</table>")
     rc = d["row_counts"]
     out.append(f"<p>Checklist rows: <b>{rc['total']}</b>: " + ", ".join(
@@ -186,8 +190,17 @@ def _coverage_html(d: dict) -> str:
         out.append("<div class='gap'><b>Coverage is not complete. Gaps:</b><ul>" + gaps + "</ul>" + stop
                    + (f"<p>Still open (first cells):</p><ul>{nxt}</ul>" if nxt else "") + "</div>")
     else:
-        out.append("<p>Coverage is complete: no open test cells, no pages left to crawl, no checklist rows waiting "
-                   "for the model.</p>")
+        left = cov["cells"]["summary"]["not_tested"]
+        out.append("<p>The work list is finished: no open test cells, no pages left to crawl, no checklist rows "
+                   "waiting for the model." + (f" <b>{left} cell(s) were not tested</b>; the list follows." if left
+                                               else "") + "</p>")
+    if d.get("not_tested"):
+        body = "".join("<tr>" + "".join(f"<td>{_e(v)}</td>" for v in r) + "</tr>"
+                       for r in report_cells.not_tested_rows(d["not_tested"]))
+        more = report_cells.not_tested_more(d["not_tested"])
+        out.append(f"<h3>{_e(report_cells.NOT_TESTED_TITLE)}</h3><p>{_e(report_cells.NOT_TESTED_NOTE)}</p>"
+                   "<table class='plain'><tr>" + "".join(f"<th>{_e(h)}</th>" for h in report_cells.NOT_TESTED_HEAD)
+                   + f"</tr>{body}</table>" + (f"<p>{_e(more)}</p>" if more else ""))
     return "".join(out)
 
 
@@ -237,6 +250,8 @@ def build_html(d: dict, ctx: dict, pngs: dict) -> str:
         b.append("<p class='banner'>DRAFT: includes findings validated by AIRT that the analyst has not confirmed yet.</p>")
     if d["integrity_warnings"]:
         b.append("<h2>Integrity warnings</h2><p class='warn'>" + _e(", ".join(d["integrity_warnings"])) + "</p>")
+    if report_engagement.has_section(d.get("engagement_runs")):
+        b.append(report_engagement.render_html(d["engagement_runs"]))
     b.append("<h2>Executive summary</h2>")
     n = len(ctx["details"])
     b.append(f"<p>{n} finding{'s' if n != 1 else ''} {'are' if n != 1 else 'is'} reported"
@@ -278,6 +293,8 @@ def build_html(d: dict, ctx: dict, pngs: dict) -> str:
         b.append(report_markers.render_html(d["proof_markers"]))
     if report_approvals.has_section(d.get("approved_up_front")):
         b.append(report_approvals.render_html(d["approved_up_front"]))
+    if report_silence.has_section(d.get("silence")):
+        b.append(report_silence.render_html(d["silence"]))
     if report_drift.has_section(d.get("drift")):
         b.append(report_drift.render_html(d["drift"]))
     if d.get("components"):
@@ -584,6 +601,8 @@ def build_docx(d: dict, ctx: dict, pngs: dict, path) -> None:
     if d["integrity_warnings"]:
         doc.add_heading("Integrity warnings", 1)
         doc.add_paragraph(", ".join(d["integrity_warnings"]))
+    if report_engagement.has_section(d.get("engagement_runs")):
+        report_engagement.render_docx(doc, _docx_table, d["engagement_runs"])
     doc.add_heading("Executive summary", 1)
     n = len(ctx["details"])
     doc.add_paragraph(f"{n} finding{'s' if n != 1 else ''} reported; {len(ctx['leads'])} unvalidated lead(s) and "
@@ -622,6 +641,8 @@ def build_docx(d: dict, ctx: dict, pngs: dict, path) -> None:
         report_markers.render_docx(doc, _docx_table, d["proof_markers"])
     if report_approvals.has_section(d.get("approved_up_front")):
         report_approvals.render_docx(doc, _docx_table, d["approved_up_front"])
+    if report_silence.has_section(d.get("silence")):
+        report_silence.render_docx(doc, _docx_table, d["silence"])
     if report_drift.has_section(d.get("drift")):
         report_drift.render_docx(doc, _docx_table, d["drift"])
     if d.get("components"):
@@ -634,14 +655,21 @@ def build_docx(d: dict, ctx: dict, pngs: dict, path) -> None:
                       f"{cov['frontier']['visited']} visited, {cov['frontier']['queued']} queued.")
     doc.add_paragraph("Provenance: " + ", ".join(f"{k}: {v}" for k, v in cov["provenance_counts"].items())
                       + ". Seen in source, not yet observed: " + (", ".join(cov["source_only"]) or "none"))
-    statuses = ("open", "tested_clean", "vulnerable", "not_applicable", "blocked")
-    _docx_table(doc, ("Class",) + tuple(s.replace("_", " ") for s in statuses),
-                [(c, *[str(v.get(s, 0)) for s in statuses]) for c, v in sorted(cov["cells"]["by_class"].items())]
+    doc.add_paragraph(report_cells.cells_sentence(cov["cells"]))
+    _docx_table(doc, ("Class",) + CELL_HEAD,
+                [(c, *[str(v.get(s, 0)) for s in CELL_STATUSES]) for c, v in sorted(cov["cells"]["by_class"].items())]
                 or [("No test cells", "", "", "", "", "")])
     if not cov["complete"]:
         gap = doc.add_paragraph("Coverage is not complete. Gaps: " + "; ".join(cov["incomplete_because"])
                                 + (f". Hard stop: {cov['hard_stop']}" if cov["hard_stop"] else ""))
         gap.runs[0].bold = True
+    if d.get("not_tested"):
+        doc.add_heading(report_cells.NOT_TESTED_TITLE, 2)
+        doc.add_paragraph(report_cells.NOT_TESTED_NOTE)
+        _docx_table(doc, report_cells.NOT_TESTED_HEAD,
+                    [tuple(str(v) for v in r) for r in report_cells.not_tested_rows(d["not_tested"])])
+        if report_cells.not_tested_more(d["not_tested"]):
+            doc.add_paragraph(report_cells.not_tested_more(d["not_tested"]))
     doc.add_heading("Vulnerability Details", 1)
     for x in ctx["details"]:
         _docx_finding(doc, x, pngs, final)

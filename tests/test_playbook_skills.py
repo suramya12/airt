@@ -21,8 +21,8 @@ SPEC_CLASSES = ["sqli", "xss_reflected", "xss_stored", "idor", "ssrf", "path_tra
                 "auth_session", "file_upload", "info_disclosure", "graphql", "oauth_oidc", "saml", "jwt",
                 "race_condition", "request_smuggling", "cache_poisoning", "prototype_pollution", "ssti", "xxe",
                 "deserialization", "mass_assignment", "cors", "host_header", "websocket", "nosqli", "ldap_injection",
-                "command_injection", "mfa_bypass", "password_reset", "account_takeover", "rate_limit_bypass",
-                "business_logic", "access_control_matrix", "llm_app", "crlf_injection", "clickjacking"]
+                "xpath_injection", "command_injection", "mfa_bypass", "password_reset", "account_takeover",
+                "rate_limit_bypass", "business_logic", "access_control_matrix", "llm_app", "crlf_injection", "clickjacking"]
 FW_PACKS = ["springboot", "nextjs", "django", "laravel", "aspnet", "node-express", "wordpress", "firebase-supabase",
             "cognito", "gitlab", "build-pipeline", "k8s-ingress", "aws-edge"]
 SNAKE = re.compile(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*\Z")

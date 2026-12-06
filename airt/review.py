@@ -246,7 +246,7 @@ def _supersede_leads(store: Store, run_id: str, finding_id: str, leads: list) ->
 
 @op(("run_id", "title", "severity", "evidence_ids"),
     ("cwe", "owasp", "cvss_vector", "url", "param", "row_id", "description", "reproduction", "observation",
-     "separate", "note", "chained_from"),
+     "separate", "note", "chained_from", "about_url"),
     "Record a finding you can show evidence for (status 'proposed', source 'model'). severity is critical, "
     "high, medium, low or info; evidence_ids is a list of evidence ids from this run (for example from "
     "send_request); url must be in scope; cvss_vector is CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H style "
@@ -256,11 +256,14 @@ def _supersede_leads(store: Store, run_id: str, finding_id: str, leads: list) ->
     "with a note saying why to force a separate finding. A repeat of an existing URL and parameter is marked "
     "duplicate. chained_from is a list of finding ids of this run that this finding builds on (an escalation: "
     "see plan_escalation); a chained finding is always recorded separately and the report shows the chain. "
+    "about_url (at most 500 characters) names the address the finding is about when that address is outside "
+    "the scope, for example an undeclared port: it is stored and shown as about_url, AIRT never requests it, and "
+    "the required in-scope url stays. "
     "Then run validate_finding (instance_id for an attached URL) to prove it with a replay; "
     "only the analyst can confirm it.")
 def propose_finding(run_id, title, severity, evidence_ids, cwe="", owasp="", cvss_vector="", url="", param="",
                     row_id=None, description="", reproduction="", observation="", separate=False, note="",
-                    chained_from=None):
+                    chained_from=None, about_url=""):
     store = Store(data_root())
     try:
         run = store.get_run(run_id)
@@ -286,6 +289,7 @@ def propose_finding(run_id, title, severity, evidence_ids, cwe="", owasp="", cvs
             if not ok or url.startswith(("about:", "data:")):
                 raise OpError(f"url is out of scope: {why}", "out_of_scope")
         param = _text(param, "param", 200)
+        about_url = _text(about_url, "about_url", 500)
         if row_id not in (None, ""):
             row_id = parse_row(row_id)
             store.get_row(run_id, row_id)
@@ -320,7 +324,7 @@ def propose_finding(run_id, title, severity, evidence_ids, cwe="", owasp="", cvs
                  "reproduction": _text(reproduction, "reproduction"),
                  "evidence_ids": json.dumps(ids), "validation_evidence": "[]",
                  "row_id": row_id, "triage_note": f"separate finding: {note}" if separate and note else None,
-                 "chained_from": json.dumps(chain) if chain else None}
+                 "chained_from": json.dumps(chain) if chain else None, "about_url": about_url or None}
         with store.tx():
             parent, reason, duplicate, related, leads = _matches(store, run_id, title, cwe, url, param, separate)
             dup, iid = duplicate or (None, None)
@@ -328,6 +332,8 @@ def propose_finding(run_id, title, severity, evidence_ids, cwe="", owasp="", cvs
                 iid, _ = findings.add_instance(store, parent["id"], method=method, url=url, param=param,
                                                evidence_ids=ids)
                 _supersede_leads(store, run_id, parent["id"], leads)
+                if about_url and not parent.get("about_url"):
+                    _set(store, parent["id"], about_url=about_url)
                 store.emit(run_id, "finding.instance_added", {"finding_id": parent["id"], "instance_id": iid,
                                                               "evidence": ids, "merge_reason": reason})
                 return {"run_id": run_id, "finding_id": parent["id"], "attached_to": parent["id"],
@@ -509,7 +515,8 @@ def validate_finding(run_id, finding_id, evidence_id, expect_regex=None, expect_
             if override is not None:
                 use = override or None
             return probe.perform(store, run_id, r.get("method") or "GET", r["url"], r.get("headers") or None,
-                                 r.get("body") or None, row_id, purpose, session=use)
+                                 r.get("body") or None, row_id, purpose, session=use,
+                                 token_variant=probe.replay_variant(r, use))
 
         ctl_session = None
         if control_session not in (None, ""):
@@ -787,6 +794,8 @@ def _references(value) -> list[dict]:
         raise OpError("references must be a list of {title, url}", "bad_input")
     out = []
     for r in value[:20]:
+        if isinstance(r, str) and r.strip():
+            r = {"title": r.strip(), "url": r.strip()}
         if not isinstance(r, dict) or not str(r.get("title") or "").strip():
             raise OpError("each reference needs a descriptive title and a url", "bad_input")
         url = str(r.get("url") or "").strip()
@@ -834,11 +843,12 @@ RETEST_VALUES = ("repeatable", "needs_state", "one_time")
 @op(("finding_id",),
     ("observation", "description", "impact", "scenario", "remediation", "references", "screenshots",
      "cvss_vector", "cvss_score", "retest", "retest_note", "severity_note", "review_note", "review_author",
-     "severity_override", "override_reason"),
-    "Fill the report fields of one of your findings: observation (what was seen, where; the demonstrated "
+     "severity_override", "override_reason", "run_id"),
+    "Fill the report fields of one of your findings (run_id is optional: when given and the finding belongs to "
+    "another run the call is refused with finding_wrong_run): observation (what was seen, where; the demonstrated "
     "outcome; `description` is the same), impact (the potential impact, kept apart), scenario (short "
     "exploitation bullets, a JSON list or lines), remediation (bullets), references ([{title, url}] with "
-    "descriptive titles), screenshots ([{evidence_id, caption}] of PNG evidence from this run; "
+    "descriptive titles; a plain URL string is also accepted and becomes its own title), screenshots ([{evidence_id, caption}] of PNG evidence from this run; "
     "capture_evidence_screenshot and browser_screenshot can attach them directly), and a CVSS:4.0 vector "
     "with its cvss_score (3.1 vectors are checked and scored by AIRT). The severity follows the vector: it is set "
     "to the CVSS base-score band (0.1-3.9 low, 4.0-6.9 medium, 7.0-8.9 high, 9.0-10 critical) and a "
@@ -851,10 +861,12 @@ RETEST_VALUES = ("repeatable", "needs_state", "one_time")
 def update_finding(finding_id, observation=None, description=None, impact=None, scenario=None, remediation=None,
                    references=None, screenshots=None, cvss_vector=None, cvss_score=None, retest=None,
                    retest_note=None, severity_note=None, review_note=None, review_author=None,
-                   severity_override=None, override_reason=None):
+                   severity_override=None, override_reason=None, run_id=None):
     store = Store(data_root())
     try:
         f = _finding(store, finding_id)
+        if run_id not in (None, "") and f["run_id"] != str(run_id).strip():
+            raise OpError(f"finding {f['id']} is not in run {run_id}", "finding_wrong_run")
         if f["review_status"] == "duplicate":
             raise OpError(f"finding {f['id']} is a duplicate of {f['duplicate_of']}; work on the original",
                           "is_duplicate")
@@ -931,7 +943,7 @@ def update_finding(finding_id, observation=None, description=None, impact=None, 
 
 
 SELF_CHECK = ["What did the control request show (the same request without the payload, or as another identity)?",
-              "What does the evidence not establish? Say so in update_finding (limits).",
+              "What does the evidence not establish? Say so in update_finding (observation).",
               "Is another URL or parameter built the same way? Add each as an affected URL of this finding."]
 
 

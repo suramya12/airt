@@ -155,9 +155,9 @@ def test_without_port_scanning_no_infrastructure_cell_counts_as_closed_and_the_r
     d = json.loads(text["json"])
     surface = d["attack_surface"]
     assert surface["in_scope"] is True and surface["recon_requested"] is False
-    assert surface["cells"]["total"] >= 1 and surface["cells"]["closed"] == 0      # blocked is not tested
+    assert surface["cells"]["total"] >= 1 and surface["cells"]["tested"] == 0      # blocked is not tested
     assert any(x["vuln_class"] == "dns_misconfiguration" and x["status"] == "blocked"
-               for x in surface["closed_untested"])
+               for x in surface["untested"])
     assert any(x.startswith("Infrastructure was not tested") for x in d["limitations"])
     for body in (text["md"], text["html"]):
         assert "Infrastructure was NOT tested" in body and "Recon is complete" not in body
@@ -190,7 +190,8 @@ def test_address_records_carry_their_evidence_and_the_web_application_is_an_asse
     assert inv["counts"]["web_applications"] == len(apps) >= 2
     mine = apps[ws.target]                                              # the origin of the manifest
     assert mine["state"] == "in_scope" and mine["source"] == "manifest"
-    assert mine["cells"] == {"total": 0, "open": 0, "closed": 0} and mine["surfaces"] == 0
+    assert mine["cells"] == {"total": 0, "tested": 0, "not_applicable": 0, "not_tested": 0, "open": 0}
+    assert mine["surfaces"] == 0
     found = next(a for o, a in apps.items() if o != ws.target and a["services"] == [f"svc:{ADDRESS}:443"])
     assert found["state"] == "needs_approval" and found["source"] == "probe_web" and probe in found["evidence"]
     assert found["cells"]["total"] == 0                                 # no application test before an amendment

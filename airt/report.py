@@ -15,7 +15,7 @@ import re
 import uuid
 from pathlib import Path
 
-from . import __version__, auditlog, components, coverage as coverage_engine, critique, drift, findings, paths, markers, reach, report_approvals, report_components, report_drift, report_markers, report_paths, report_reach, report_scorecard, report_surface, scorecard, standing
+from . import __version__, auditlog, components, report_cells, report_engagement, coverage as coverage_engine, critique, drift, findings, paths, markers, reach, report_approvals, report_components, report_drift, report_markers, report_paths, report_reach, report_scorecard, report_silence, report_surface, scorecard, silence, standing
 from .common import OpError, data_root, local_stamp, now_iso, time_display, truthy
 from .evidence import checked_bytes
 from .ops import op
@@ -47,8 +47,9 @@ SCHEMA_DOC = {
                       "ports, evidence), web_applications[] (origin, state, services, evidence, cells), "
                       "recon_requested (false: the manifest asks for no port scan, infrastructure was not tested "
                       "and only a proved finding closes a cell), not_scanned[] {asset, why}, unapproved[] (found, never approved, untested), "
-                      "recon_complete, cells {total, closed, open, by_class}, open_cells[] {asset, vuln_class, why}, "
-                      "closed_untested[] (not_applicable or blocked, with the recorded reason). Lists stop at 200 "
+                      "recon_complete, cells {total, tested, not_applicable, not_tested, open, by_class}, open_cells[] "
+                      "{asset, vuln_class, why}, untested[] (not_applicable or blocked, with the recorded reason). "
+                      "Lists stop at 200 "
                       "entries; the *_total fields give the full count.",
     "components": "Libraries and products AIRT could name from the target's traffic and from a client dependency list, "
                   "one row per component and version: component, ecosystem, version ('' when only its presence was "
@@ -350,6 +351,9 @@ def collect(store: Store, run_id: str, out_dir: Path | None = None) -> dict:
         "detection_scorecard": scorecard.report_data(store, run_id),
         "proof_markers": markers.report_data(store, run_id),
         "approved_up_front": standing.report_data(store, run_id),
+        "silence": silence.streaks(store, run_id),
+        "not_tested": coverage_engine.not_tested(store, run_id)["groups"],
+        "engagement_runs": report_engagement.data(store, run_id),
         "drift": drift.report_data(store, run_id),
         "model_verdicts": [{"row_id": r["row_id"], "title": r["title"], "airt_verdict": r["verdict"],
                             **notes[r["row_id"]]} for r in rows if r["row_id"] in notes],
@@ -548,6 +552,8 @@ def render_md(d: dict, ctx: dict) -> str:
                 " Fixture results are not observations of the target.", ""]
     if d["integrity_warnings"]:
         out += ["## Integrity warnings", "", _md(", ".join(d["integrity_warnings"])), ""]
+    if report_engagement.has_section(d.get("engagement_runs")):
+        out += report_engagement.render_md(d["engagement_runs"])
     out += ["## Engagement", ""]
     for label, val in (("Authorization reference", h["authorization_ref"]), ("Environment", h["environment"]),
                        *((("Assessor", h["assessor"]),) if h.get("assessor") else ()),
@@ -573,6 +579,8 @@ def render_md(d: dict, ctx: dict) -> str:
         out += [""] + report_markers.render_md(d["proof_markers"])[:-1]
     if report_approvals.has_section(d.get("approved_up_front")):
         out += [""] + report_approvals.render_md(d["approved_up_front"])[:-1]
+    if report_silence.has_section(d.get("silence")):
+        out += [""] + report_silence.render_md(d["silence"])[:-1]
     if report_drift.has_section(d.get("drift")):
         out += [""] + report_drift.render_md(d["drift"])[:-1]
     if d.get("components"):
@@ -591,11 +599,17 @@ def render_md(d: dict, ctx: dict) -> str:
     cm = d["coverage_matrix"]
     out.append("- Provenance: " + ", ".join(f"{k}: {v}" for k, v in cm["provenance_counts"].items()))
     out.append("- Seen in source, not yet observed: " + _md(", ".join(cm["source_only"]) or "none"))
-    out += ["", f"Test cells: {cm['cells']['total']} ({', '.join(f'{k} {v}' for k, v in cm['cells']['by_status'].items())}); "
-            f"surfaces {cm['surfaces']}; pages left to crawl {cm['frontier']['queued']}."]
+    out += ["", _md(report_cells.cells_sentence(cm["cells"])) + f" Surfaces {cm['surfaces']}; pages left to crawl "
+            f"{cm['frontier']['queued']}."]
     if not cm["complete"]:
         out.append("**Coverage is not complete:** " + _md("; ".join(cm["incomplete_because"])) +
                    (f". Hard stop: {_md(cm['hard_stop'])}" if cm["hard_stop"] else ""))
+    if d["not_tested"]:
+        out += ["", "### " + report_cells.NOT_TESTED_TITLE, "", report_cells.NOT_TESTED_NOTE, ""]
+        out += ["| " + " | ".join(report_cells.NOT_TESTED_HEAD) + " |", "|" + " --- |" * len(report_cells.NOT_TESTED_HEAD)]
+        out += ["| " + " | ".join(_md(v) for v in r) + " |" for r in report_cells.not_tested_rows(d["not_tested"])]
+        more = report_cells.not_tested_more(d["not_tested"])
+        out += [more] if more else []
     out += ["", "## Findings", ""]
     if not ctx["details"]:
         out += ["No findings to report.", ""]
@@ -691,7 +705,10 @@ def render_sarif(d: dict) -> dict:
     "affected URLs. Per finding: observation, impact, exploitation scenario, numbered figures, affected URLs, "
     "remediation, references (see update_finding, capture_evidence_screenshot). Also coverage, scanner imports, "
     "autonomous activity, the audit log check and known limitations. The report is portable: screenshots are "
-    "embedded and cited evidence is copied next to it.")
+    "embedded and cited evidence is copied next to it. A format built earlier and still in the folder is written "
+    "again (`refreshed`), so no file there is older than the others. When other runs in the data folder tested the "
+    "same target, the report opens with an engagement summary of all of them and the result lists them as "
+    "`other_runs`: each run has its own report.")
 def build_report(run_id, formats=DEFAULT_FORMATS, final=False, retest_of=None):
     wanted = [x.strip().lower() for x in re.split(r"[,;\s]+", str(formats or "")) if x.strip()] or \
         DEFAULT_FORMATS.split(",")
@@ -713,7 +730,9 @@ def build_report(run_id, formats=DEFAULT_FORMATS, final=False, retest_of=None):
         doc = d if ok_status is None else {**d, "findings": [e for e in d["findings"] if e["review_status"] in ok_status]}
         doc = {**doc, "report_mode": "final" if final else "draft"}
         files = {}
-        for fmt in dict.fromkeys(wanted):
+        # A report of an earlier build that is still in the folder would be read as current: it is written again.
+        refreshed = [f for f in FORMATS if f not in wanted and (out_dir / FILE_NAMES[f]).is_file()]
+        for fmt in dict.fromkeys(wanted + refreshed):
             path = out_dir / FILE_NAMES[fmt]
             if fmt == "html":
                 path.write_text(build_html(d, ctx, pngs), encoding="utf-8")
@@ -727,12 +746,16 @@ def build_report(run_id, formats=DEFAULT_FORMATS, final=False, retest_of=None):
                 path.write_text(json.dumps(doc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
             else:
                 path.write_text(json.dumps(render_sarif(doc), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-            files[fmt] = str(path)
+            if fmt in wanted:
+                files[fmt] = str(path)
         store.emit(run_id, "report.built", {"formats": list(files), "findings": len(d["findings"]),
                                             "mode": "final" if final else "draft",
                                             "reported": len(ctx["details"]),
                                             "fixture_warning": d["fixture_warning"]})
-        return {"run_id": run_id, "mode": "final" if final else "draft", "files": files,
+        other = report_engagement.brief(d["engagement_runs"])
+        return {"run_id": run_id, "mode": "final" if final else "draft", "files": files, "refreshed": refreshed,
+                **({"other_runs": other, "other_runs_note": report_engagement.lead(d["engagement_runs"]) + " Tell "
+                    "the analyst which report is which."} if other else {}),
                 "findings": len(d["findings"]), "findings_reported": len(ctx["details"]),
                 "figures": sum(len(x["figures"]) for x in ctx["details"]), "coverage": d["coverage"],
                 "row_counts": d["row_counts"], "coverage_complete": d["coverage_matrix"]["complete"],

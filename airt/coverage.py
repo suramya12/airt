@@ -36,7 +36,10 @@ MAX_CELLS = 200
 ATTEMPT_EVIDENCE_MAX = 20           # evidence ids taken from a cell's own attempts when record_coverage names none
 REFUSALS = ("out_of_scope", "budget", "method_blocked", "header_blocked", "run_not_active", "out_of_window",
             "active_not_authorized", "secret_in_request", "blocked", "refused", "model_requests_disabled",
-            "target_unavailable", "recon_not_requested", "waf_blocked", "credential_change", "needs_session")
+            "target_unavailable", "recon_not_requested", "waf_blocked", "credential_change", "needs_session",
+            "power_not_granted", "autonomy_off", "isolation_unavailable", "tool_flag_forbidden",
+            "tool_file_outside_work", "hop_limit", "gained_session_disabled", "token_origin_mismatch",
+            "markers_not_enabled", "secret_checks_disabled", "trace_sharing_disabled")
 GATE_MAX_BLOCKS = 3
 ACTIVE_WITHIN = timedelta(hours=12)
 SKIP_HINTS = ("submit", "button", "image", "reset")
@@ -550,9 +553,10 @@ TECH_REASONS = {
     "oauth_oidc": "no OAuth or OpenID endpoint has been seen in this run",
 }
 # Injection, XSS, access control and authentication cells are never closed automatically.
-NEVER_AUTO = frozenset(("sqli", "xss_reflected", "xss_stored", "nosqli", "ldap_injection", "command_injection", "ssti",
-                        "crlf_injection", "idor", "access_control_matrix", "mass_assignment", "auth_session",
-                        "mfa_bypass", "password_reset", "account_takeover", "csrf", "business_logic"))
+NEVER_AUTO = frozenset(("sqli", "xss_reflected", "xss_stored", "nosqli", "ldap_injection", "xpath_injection",
+                        "command_injection", "ssti", "crlf_injection", "idor", "access_control_matrix",
+                        "mass_assignment", "auth_session", "mfa_bypass", "password_reset", "account_takeover", "csrf",
+                        "business_logic"))
 _JWT = re.compile(r"eyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*")
 _GQL_PATH = re.compile(r"(?i)(graphql|/gql\b)")
 _GQL_BODY = re.compile(r"(?i)(__schema|__typename|must provide (a )?query|graphql)")
@@ -833,6 +837,16 @@ def _run_scope(store: Store, run_id: str):
     return run, load_manifest(store.get_engagement(run["engagement_id"])["manifest_path"])
 
 
+def session_warning(store: Store, run_id: str) -> str | None:
+    """The run had a session and holds none now: every cell behind the sign-in waits on getting it back."""
+    from . import reopen, sessions
+    gone = reopen.lost(store, run_id)
+    if not gone or sessions.names(store, run_id):
+        return None
+    return (f"this run had a session ({', '.join(gone[:3])}) and holds none now: call session_reopen with its name "
+            "before working the cells behind the sign-in")
+
+
 def shell_warning(store: Store, run, scope) -> str | None:
     """Shell budget used up: a warning only (send_request still works), never a hard stop."""
     if not scope.autonomous:
@@ -953,6 +967,49 @@ def _hint_summary(store: Store, run_id: str, classes=None) -> dict:
     return {"hints_open": h["hints"], "hints_open_total": h["total"]}
 
 
+TESTED = ("tested_clean", "vulnerable")
+_GENERAL_REFUSALS = ("blocked", "refused", "budget")
+
+
+def refusal_of(note) -> str:
+    """The refusal a not-tested cell's note names, a specific code before a general word; `other` when it names
+    none (the refusal was in the cell's evidence)."""
+    low = str(note or "").lower()
+    named = [t for t in REFUSALS if t in low]
+    return next((t for t in named if t not in _GENERAL_REFUSALS), named[0] if named else "other")
+
+
+def honest_counts(by_status: dict) -> dict:
+    """The four states a reader needs. Tested: a request went out and its result is recorded. Not applicable: the
+    class does not apply there. Not tested: recorded `blocked`, the run could not test it. Open: nobody got to it.
+    A cell nobody tested never counts as tested. `applies` is every cell except the not applicable ones."""
+    tested = sum(by_status.get(s, 0) for s in TESTED)
+    applies = sum(by_status.values()) - by_status.get("not_applicable", 0)
+    return {"tested": tested, "not_applicable": by_status.get("not_applicable", 0),
+            "not_tested": by_status.get("blocked", 0), "open": by_status.get("open", 0),
+            "applies": applies, "tested_percent": round(100 * tested / applies) if applies else None}
+
+
+def not_tested(store: Store, run_id: str) -> dict:
+    """The cells recorded `blocked`: how many per refusal, and per refusal and surface for the report."""
+    by_reason: dict[str, int] = {}
+    groups: dict[tuple, dict] = {}
+    for r in store.conn.execute(
+            "SELECT c.vuln_class, c.note, s.method, s.path_template FROM coverage c JOIN surface s ON s.run_id=c.run_id "
+            "AND s.id=c.surface_id WHERE c.run_id=? AND c.status='blocked' ORDER BY s.path_template, s.method",
+            (run_id,)):
+        reason = refusal_of(r["note"])
+        by_reason[reason] = by_reason.get(reason, 0) + 1
+        g = groups.setdefault((reason, r["method"], r["path_template"]),
+                              {"reason": reason, "method": r["method"], "path_template": r["path_template"],
+                               "cells": 0, "classes": []})
+        g["cells"] += 1
+        if r["vuln_class"] not in g["classes"]:
+            g["classes"].append(r["vuln_class"])
+    ordered = sorted(groups.values(), key=lambda g: (-by_reason[g["reason"]], g["reason"], -g["cells"]))
+    return {"by_reason": dict(sorted(by_reason.items(), key=lambda kv: -kv[1])), "groups": ordered}
+
+
 def status_data(store: Store, run_id: str, limit: int = 30, classes=None) -> dict:
     run, scope = _run_scope(store, run_id)
     totals = {s: 0 for s in STATUSES}
@@ -1026,6 +1083,12 @@ def status_data(store: Store, run_id: str, limit: int = 30, classes=None) -> dic
     reasons = []
     if totals["open"]:
         reasons.append(f"{totals['open']} open test cells")
+    untested = not_tested(store, run_id)["by_reason"]
+    from . import sessions
+    had = sessions.ever(store, run_id)
+    if untested.get("needs_session") and had:
+        reasons.append(f"{untested['needs_session']} cells are recorded needs_session and this run has had a session "
+                       f"({', '.join(had[:3])}): test them with it and record what the response shows")
     if fr["queued"]:
         reasons.append(f"{fr['queued']} pages not crawled")
     if mt:
@@ -1050,9 +1113,11 @@ def status_data(store: Store, run_id: str, limit: int = 30, classes=None) -> dic
             reasons.append(f"{reflect['lenses_open_total']} reflection lens answers missing (record_lens; see "
                            "lenses_open)")
     return {"run_id": run_id, **reflect, "run_status": run["status"], "complete": not reasons, "incomplete_because": reasons,
-            "hard_stop": stop, "warnings": [w for w in [shell_warning(store, run, scope)] if w],
+            "hard_stop": stop, "warnings": [w for w in [shell_warning(store, run, scope),
+                                                         session_warning(store, run_id)] if w],
             "surfaces": surfaces, **provenance_summary(store.conn, run_id),
-            "cells": {"total": sum(totals.values()), "by_status": totals, "by_class": by_class,
+            "cells": {"total": sum(totals.values()), "by_status": totals, "summary": honest_counts(totals),
+                      "not_tested_by_reason": untested, "by_class": by_class,
                       "family_attempts": attempts,
                       "auto_not_applicable": store.conn.execute(
                           "SELECT COUNT(*) FROM coverage WHERE run_id=? AND status='not_applicable' AND note LIKE "
@@ -1260,8 +1325,35 @@ def _check_matrix(store: Store, run_id: str, s, raw, status: str, bad) -> tuple[
     "the class's min_families distinct families; the error lists the missing ones. vulnerable needs only one "
     "proving request. For class access_control_matrix, matrix is [{session ('anonymous' or a jar name), expected, "
     "observed, evidence_id}] with one entry for anonymous and each session of the run. "
-    "Nothing is saved when one cell is rejected (bad_coverage names its index).")
+    "With more than one cell, the valid cells are saved and each refused one comes back in rejected: "
+    "[{index, surface, param, vuln_class, code, error}]; when every cell is refused (or the call has one cell) "
+    "the first cell's error is raised and nothing is saved (bad_coverage names its index).")
 def record_coverage(run_id, cells):
+    if isinstance(cells, str):
+        try:
+            cells = json.loads(cells)
+        except ValueError:
+            pass                                    # the check below reports it
+    if not isinstance(cells, list) or len(cells) < 2 or len(cells) > MAX_CELLS:
+        return _record_cells(run_id, cells)
+    rejected, valid, errors = [], [], []
+    for i, c in enumerate(cells):
+        try:
+            _record_cells(run_id, [c], dry_run=True)
+        except OpError as e:
+            errors.append(e)
+            rejected.append({"index": i, "surface": str(c.get("surface_id") or "") if isinstance(c, dict) else "",
+                             "param": (str(c.get("param") or "*").strip() or "*") if isinstance(c, dict) else "",
+                             "vuln_class": str(c.get("vuln_class") or "") if isinstance(c, dict) else "",
+                             "code": e.code, "error": str(e).replace("cells[0]", f"cells[{i}]", 1)})
+        else:
+            valid.append(c)
+    if not valid:
+        raise errors[0]
+    return _record_cells(run_id, valid, rejected=rejected)
+
+
+def _record_cells(run_id, cells, dry_run=False, rejected=None):
     if isinstance(cells, str):
         try:
             cells = json.loads(cells)
@@ -1276,7 +1368,7 @@ def record_coverage(run_id, cells):
         store.get_run(run_id)
         from . import sessions
         plan = []
-        held = sessions.names(store, run_id)
+        held = sessions.ever(store, run_id)
         for i, c in enumerate(cells):
             def bad(msg, i=i):
                 return OpError(f"cells[{i}]: {msg}", "bad_coverage")
@@ -1367,9 +1459,13 @@ def record_coverage(run_id, cells):
                 if not note or not any(t in hay for t in REFUSALS):
                     raise bad("blocked needs a note naming the refusal, one of: " + ", ".join(REFUSALS))
                 if "needs_session" in note.lower() and held:
-                    raise bad(f"needs_session is for a run with no session; this run holds {', '.join(held[:5])}: "
-                              "test the cell with session=<name> and record what the response shows")
+                    raise bad(f"needs_session is for a run that never had a session; this run has had "
+                              f"{', '.join(held[:5])}: test the cell with session=<name> and record what the response "
+                              "shows. If that session is gone, open it again first (session_reopen); if the sign-in no "
+                              "longer answers, the code is target_unavailable")
             plan.append((s, param, cls, status, ids, fid, redact.scrub(note)[:1000], matched, depth, matrix))
+        if dry_run:
+            return None
         with store.tx():
             for s, param, cls, status, ids, fid, note, matched, depth, matrix in plan:
                 old = json.loads(store.conn.execute(
@@ -1393,6 +1489,8 @@ def record_coverage(run_id, cells):
         res = {"run_id": run_id, "recorded": len(plan), "open_remaining": st["cells"]["by_status"]["open"],
                "frontier_queued": st["frontier"]["queued"], "rows_closed_from_coverage": closed,
                "complete": st["complete"], "next": st["next"]}
+        if rejected:
+            res["rejected"] = rejected
         return hints.attach(res, hints.observe_cells(store, run_id, [(p[0]["id"], p[1]) for p in plan]))
     finally:
         store.close()

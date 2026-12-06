@@ -21,7 +21,7 @@ KIT = Path(__file__).resolve().parent.parent
 SCRIPT = KIT / "scripts" / "import_payloads.py"
 SOURCES = KIT / "scripts" / "payload_sources.yaml"
 REQUIRED = ("sqli", "xss_reflected", "xss_stored", "ssrf", "path_traversal", "open_redirect", "ssti", "xxe", "nosqli",
-            "ldap_injection", "command_injection", "crlf_injection")
+            "ldap_injection", "xpath_injection", "command_injection", "crlf_injection")
 
 
 def _load_script():

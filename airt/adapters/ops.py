@@ -206,11 +206,14 @@ def zap_import_report(run_id, report_path):
         store.close()
 
 
-@op(("run_id",), ("status", "severity", "source_kind"),
+@op(("run_id",), ("status", "severity", "source_kind", "finding_ids"),
     "List findings recorded for a run, with provenance, review status and row links. Filters: status "
     "(proposed, validated, model_false_positive, confirmed, false_positive, duplicate), severity, "
-    "source_kind (tool, model, analyst). Duplicates are listed under the finding they repeat.")
-def list_findings(run_id, status=None, severity=None, source_kind=None):
+    "source_kind (tool, model, analyst), finding_ids (a list or comma-separated ids: only those findings). "
+    "Duplicates are listed under the finding they repeat.")
+def list_findings(run_id, status=None, severity=None, source_kind=None, finding_ids=None):
+    from ..review import id_list
+    only = set(id_list(finding_ids, "finding_ids"))
     store = Store(data_root())
     try:
         store.get_run(run_id)
@@ -228,7 +231,8 @@ def list_findings(run_id, status=None, severity=None, source_kind=None):
             counts[v["review_status"]] = counts.get(v["review_status"], 0) + 1
         want = {k: str(v).strip().lower() for k, v in (("review_status", status), ("severity", severity),
                                                        ("source_kind", source_kind)) if v not in (None, "")}
-        keep = [v for v in views if all(str(v[k]).strip().lower() == w for k, w in want.items())]
+        keep = [v for v in views if all(str(v[k]).strip().lower() == w for k, w in want.items())
+                and (not only or v["finding_id"] in only)]
         if "review_status" in want:                                   # asked for a status: flat list
             return {"run_id": run_id, "count": len(keep), "counts_by_status": counts, "findings": keep}
         originals = [v for v in keep if v["review_status"] != "duplicate"]

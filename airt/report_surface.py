@@ -17,7 +17,7 @@ STATE_LABEL = {IN_SCOPE: "in scope", UNAPPROVED: "found, not approved", OUT_OF_S
 # Classes that one recon power fills. An open cell of such a class says so when the analyst left the power unticked.
 CLASS_POWER = {"default_credentials": "default_credentials", "cloud_storage_exposure": "cloud_checks",
                "exposed_files": "content_discovery"}
-CLOSED_UNTESTED = ("not_applicable", "blocked")
+UNTESTED = ("not_applicable", "blocked")      # cells that left the work list with no test
 
 
 def _port_text(p: dict) -> str:
@@ -156,9 +156,12 @@ def collect(store: Store, run_id: str, scope, run, entries: list[dict]) -> dict:
                    "why": _why_open(store, run_id, scope, c, gaps_of, not_granted)}
                   for c in cells if c["status"] == "open"]
     untested = [{"asset": c["path_template"], "vuln_class": c["vuln_class"], "status": c["status"],
-                 "why": c["note"] or "no reason recorded"} for c in cells if c["status"] in CLOSED_UNTESTED]
+                 "why": c["note"] or "no reason recorded"} for c in cells if c["status"] in UNTESTED]
     scanned = [r for r in rows if r["scanned"]]
     mapped = assets.recon_expected(scope)
+    # without recon nothing on a host counts as tested: only a proved finding does
+    tested = sum(1 for c in cells if c["status"] == "vulnerable" or (mapped and c["status"] == "tested_clean"))
+    not_applicable = sum(1 for c in cells if c["status"] == "not_applicable")
     return {
         "in_scope": True, "recon_requested": mapped,
         "network_scope": {"hosts": desc["hosts"], "addresses": desc["addresses"], "address_count": desc["address_count"],
@@ -171,12 +174,10 @@ def collect(store: Store, run_id: str, scope, run, entries: list[dict]) -> dict:
         "not_scanned": not_scanned[:MAX_ROWS], "not_scanned_total": len(not_scanned),
         "unapproved": unapproved[:MAX_ROWS], "unapproved_total": len(unapproved),
         "recon_complete": bool(inv["recon_complete"]) and not summary["open"], "recon_open": summary["open"],
-        # without recon nothing on a host counts as tested: only a proved finding closes a cell
-        "cells": {"total": len(cells), "closed": sum(1 for c in cells if c["status"] != "open"
-                                                      and (mapped or c["status"] == "vulnerable")),
+        "cells": {"total": len(cells), "tested": tested, "not_applicable": not_applicable,
+                  "not_tested": len(cells) - tested - not_applicable - len(open_cells),
                   "open": len(open_cells), "by_class": by_class},
-        "open_cells": open_cells[:MAX_ROWS], "closed_untested": untested[:MAX_ROWS],
-        "closed_untested_total": len(untested),
+        "open_cells": open_cells[:MAX_ROWS], "untested": untested[:MAX_ROWS], "untested_total": len(untested),
     }
 
 
@@ -191,12 +192,21 @@ def scope_lines(s: dict) -> list[tuple[str, str]]:
             ("Recon powers asked for and not granted", ", ".join(p["not_granted"]) or "none")]
 
 
+UNTESTED_TITLE = "Not applicable or not tested, with the recorded reason"
+
+
+def cells_text(c: dict) -> str:
+    return (f"Cells: {c['total']}. Tested: {c['tested']}. Not applicable: {c['not_applicable']}. Not tested: "
+            f"{c['not_tested']}. Open: {c['open']}.")
+
+
 def summary_text(s: dict) -> str:
     c, cells = s["counts"], s["cells"]
     return (f"Assets in the inventory: {c['assets']} ({c[IN_SCOPE]} in scope, {c[UNAPPROVED]} found and not "
             f"approved, {c[OUT_OF_SCOPE]} out of scope). Addresses port scanned: {c['addresses_scanned']}. Open ports "
             f"found: {c['open_ports']}, web services among them: {c['web_services']}. Infrastructure test cells: "
-            f"{cells['total']} ({cells['closed']} closed, {cells['open']} open).")
+            f"{cells['total']} ({cells['tested']} tested, {cells['not_applicable']} not applicable, "
+            f"{cells['not_tested']} not tested, {cells['open']} open).")
 
 
 NOT_TESTED = ("Infrastructure was NOT tested. The manifest does not ask for port scanning, so no host was mapped: "
@@ -252,13 +262,14 @@ def app_rows(s: dict) -> list[tuple]:
         c = a["cells"]
         if a["state"] != IN_SCOPE:
             return "not tested: it needs a scope amendment"
-        return f"{c['total']} ({c['closed']} closed, {c['open']} open) on {a['surfaces']} page(s)"
+        return (f"{c['total']} ({c['tested']} tested, {c['not_applicable']} not applicable, {c['not_tested']} not "
+                f"tested, {c['open']} open) on {a['surfaces']} page(s)")
     return [(a["origin"], "in scope" if a["state"] == IN_SCOPE else "found, needs approval",
              ", ".join(a["services"]) or "-",
              a["source"] + (f" ({', '.join(a['evidence'][:3])})" if a["evidence"] else ""), cells(a))
             for a in s.get("web_applications") or []]
 FINDING_HEAD = ("ID", "Title", "Layer", "Asset or URL", "Severity", "CVSS", "Status")
-CELL_HEAD = ("Class", "open", "tested clean", "vulnerable", "not applicable", "blocked")
+CELL_HEAD = ("Class", "open", "tested clean", "vulnerable", "not applicable", "not tested")
 STATUSES = ("open", "tested_clean", "vulnerable", "not_applicable", "blocked")
 
 
@@ -295,15 +306,15 @@ def render_md(s: dict, details: list[dict], entries: list[dict]) -> list[str]:
     out += _table(FINDING_HEAD, rows) if rows else ["No findings to report."]
     c = s["cells"]
     out += ["", "### Infrastructure coverage", "",
-            f"Cells: {c['total']}. Closed: {c['closed']}. Open: {c['open']}.", ""]
+            cells_text(c), ""]
     out += _table(CELL_HEAD, cell_rows(s)) if c["total"] else ["No infrastructure cells: recon found no asset to test."]
     if s["open_cells"]:
         out += ["", "Open cells and why:" + _more(len(s["open_cells"]), c["open"]), ""]
         out += [f"- {_cell(asset)} / {classes}: {_cell(why)}" for asset, classes, why in open_groups(s)]
-    if s["closed_untested"]:
-        out += ["", "Closed without a test:" + _more(len(s["closed_untested"]), s["closed_untested_total"]), ""]
+    if s["untested"]:
+        out += ["", UNTESTED_TITLE + ":" + _more(len(s["untested"]), s["untested_total"]), ""]
         out += [f"- {_cell(x['asset'])} / {x['vuln_class']} ({x['status'].replace('_', ' ')}): {_cell(x['why'])}"
-                for x in s["closed_untested"]]
+                for x in s["untested"]]
     return out + [""]
 
 
@@ -339,17 +350,16 @@ def render_html(s: dict, details: list[dict], entries: list[dict]) -> str:
          "<h3>Findings in both layers</h3>"]
     rows = finding_rows(details, entries)
     b.append(_html_table(FINDING_HEAD, rows) if rows else "<p>No findings to report.</p>")
-    b.append(f"<h3>Infrastructure coverage</h3><p>Cells: <b>{c['total']}</b>. Closed: <b>{c['closed']}</b>. "
-             f"Open: <b>{c['open']}</b>.</p>")
+    b.append(f"<h3>Infrastructure coverage</h3><p>{_e(cells_text(c))}</p>")
     b.append(_html_table(CELL_HEAD, cell_rows(s)) if c["total"]
              else "<p>No infrastructure cells: recon found no asset to test.</p>")
     if s["open_cells"]:
         b.append("<div class='gap'><b>Open cells and why.</b>" + _e(_more(len(s["open_cells"]), c["open"]))
                  + _html_list(f"{asset} / {classes}: {why}" for asset, classes, why in open_groups(s)) + "</div>")
-    if s["closed_untested"]:
-        b.append("<p><b>Closed without a test.</b>" + _e(_more(len(s["closed_untested"]), s["closed_untested_total"]))
+    if s["untested"]:
+        b.append(f"<p><b>{UNTESTED_TITLE}.</b>" + _e(_more(len(s["untested"]), s["untested_total"]))
                  + "</p>" + _html_list(f"{x['asset']} / {x['vuln_class']} ({x['status'].replace('_', ' ')}): {x['why']}"
-                                       for x in s["closed_untested"]))
+                                       for x in s["untested"]))
     return "".join(b)
 
 
@@ -379,12 +389,12 @@ def render_docx(doc, table, s: dict, details: list[dict], entries: list[dict]) -
     doc.add_heading("Findings in both layers", 2)
     table(doc, FINDING_HEAD, finding_rows(details, entries) or [("-", "No findings to report", "", "", "", "", "")])
     doc.add_heading("Infrastructure coverage", 2)
-    doc.add_paragraph(f"Cells: {c['total']}. Closed: {c['closed']}. Open: {c['open']}.")
+    doc.add_paragraph(cells_text(c))
     table(doc, CELL_HEAD, cell_rows(s) or [("No infrastructure cells", "", "", "", "", "")])
     if s["open_cells"]:
         doc.add_paragraph("Open cells and why." + _more(len(s["open_cells"]), c["open"])).runs[0].bold = True
         table(doc, ("Asset", "Classes", "Why they are open"), open_groups(s))
-    if s["closed_untested"]:
-        doc.add_paragraph("Closed without a test." + _more(len(s["closed_untested"]), s["closed_untested_total"])).runs[0].bold = True
+    if s["untested"]:
+        doc.add_paragraph(UNTESTED_TITLE + "." + _more(len(s["untested"]), s["untested_total"])).runs[0].bold = True
         table(doc, ("Asset", "Class", "Status", "Reason"),
-              [(x["asset"], x["vuln_class"], x["status"].replace("_", " "), x["why"]) for x in s["closed_untested"]])
+              [(x["asset"], x["vuln_class"], x["status"].replace("_", " "), x["why"]) for x in s["untested"]])
