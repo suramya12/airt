@@ -37,6 +37,14 @@ def _flag(v) -> bool:
     return v if isinstance(v, bool) else str(v).strip().lower() not in ("0", "false", "no", "off")
 
 
+def _seconds(v) -> int:
+    """`autonomy.progress_seconds`: a whole number of seconds from 0 (no notes) to 3600."""
+    if isinstance(v, bool) or not str(v).strip().lstrip("-").isdigit():
+        raise OpError("manifest autonomy.progress_seconds must be a whole number of seconds (0 turns the notes off)",
+                      "bad_manifest")
+    return max(0, min(int(str(v).strip()), 3600))
+
+
 def _ts(v) -> datetime:
     if isinstance(v, datetime):
         dt = v
@@ -130,6 +138,12 @@ class Scope:
                          # a sign-in flaw the run proved may be used to test what that sign-in protects (the
                          # jar `gained:<name>`); `gained_sessions: false` stops the run at the proof
                          "gained_sessions": _flag(au.get("gained_sessions", True)),
+                         # seconds between the progress notes AIRT hands the model to write in the chat (airt/progress.py);
+                         # a new task brings one at once; 0 turns them off
+                         "progress_seconds": _seconds(au.get("progress_seconds", 120)),
+                         # try a short capped list of vendor default sign-ins on sign-in forms; a power the approval
+                         # popup lists and the analyst ticks (airt/default_signin.py); false removes it
+                         "default_sign_ins": _flag(au.get("default_sign_ins", True)),
                          # the run may add records of its own where the application lets a user add content
                          # (a post, an upload, a sign-up); `test_records: false` makes every write ask first
                          "test_records": _flag(au.get("test_records", True)),

@@ -5,6 +5,27 @@ release keeps the same limits: scope from the manifest, a run-level approval for
 
 ## 2.6.4 (2026-12-06)
 
+- **Hypothesis ledger.** The model now writes down its own ideas about a target before testing them. `hypothesis`
+  records what it suspects, the signal, and `disprove_if`, what it will see if the idea is wrong; `hypothesis_verdict`
+  closes it as `confirmed` or `killed` (both need evidence of the run, a killed idea also a note of what the
+  evidence showed) or `deferred` (with the condition to look again), and `list_hypotheses` reads them. None of the
+  three sends traffic, and a confirmed idea is not a finding. The progress note's Done line adds `; <n> ideas open`,
+  and the report gains a section "Considered and ruled out" with the killed and deferred ideas and a count of the
+  confirmed ones.
+- **Default sign-ins on forms.** A new check, `check_default_sign_ins`, tries AIRT's short fixed catalog of vendor
+  default user/password pairs on sign-in forms and JSON sign-in endpoints — the companion of
+  `check_default_credentials`, which does the same for HTTP Basic pages. It needs its own power, `default_sign_ins`,
+  that the approval popup lists (offered only under `autonomy: full` with `model_requests` on) and the analyst
+  ticks; a run approved before the power existed is refused cleanly. Every request goes through the `send_request`
+  rules in its own fresh empty session, at most five pairs per form, two per user name, on at most three forms, a
+  pause apart, and the call stops at any lockout sign (423, 429, a lockout message or no answer) without touching
+  later forms. A pair whose user name matches one of the run's test accounts is skipped. A hit is proved with a
+  random-password control (a form that accepts any password is reported as open access, not a default sign-in), a
+  repeat in a fresh session, and a page the run saw refuse an anonymous caller; the result names the user and the
+  pair's index in the catalog and masks the accepted password in the result, the events, the stored evidence and
+  the report. A `confirmed` or `candidate` form becomes a finding through `propose_finding` and `validate_finding`
+  (which re-runs the check rather than replaying a request). The caps and the pair list live only in the catalog
+  and the model cannot raise them. `autonomy.default_sign_ins: false` removes the power.
 - **Master approval.** The run's approval popup has a switch at the top. General approval is what AIRT did before:
   a step that changes state asks you each time, or draws on a number you ticked. Master approval approves all of
   those steps when you click Approve, for the whole run and inside the scope: state-changing proofs and their undo
@@ -98,6 +119,38 @@ release keeps the same limits: scope from the manifest, a run-level approval for
   one at a time. The test request that began a stretch of silence is refused `preceded_outage` for the rest of the run (a plain
   page load or health check never is);
   `target_health` lists these `suspects` and the report section "Before the target stopped answering" names them.
+- **A GraphQL API is mapped operation by operation.** A run against a GraphQL application held the whole API as one
+  surface (`POST /graphql`), so the matrix could read "complete" after a handful of cells while every query and
+  mutation went untested one by one. The new `import_graphql` reads the schema (a saved introspection result, or one
+  introspection request) and adds a surface for each query and mutation, named by its operation in `coverage_status`,
+  with a valid request of its own and its arguments as parameters (input-object fields to the second level, each with
+  a type from the schema). The cells follow the parameter names as for any parameter; a mutation also lists the
+  authorization families as open work, and an operation that returns a secret-named field lists field-level exposure.
+  Sweeps, access replay and requests carrying an operation land on its surface. If the server refuses introspection
+  the result says so and sends nothing else. A mutation named like a removal or a move is never swept.
+- **A GraphQL endpoint's limits are checked with AIRT's own probes.** The new `graphql_limits` sends fixed, cheap
+  documents one after another (a few aliases, a small batch, a repeated field, one introspection type walked twelve
+  levels, one misspelled field to see whether the error names a real one, the usual IDE paths, and the same document
+  as a GET query string and as a form post) and records each as an attempt of its family on the endpoint's `graphql`
+  cell. An answer to a probe is a lead worded "no limit observed up to N"; a refusal counts as tested. It selects no
+  application data, sets no verdict and stops at the first probe that gets no answer. The `graphql` class has four
+  new families (depth, field suggestions, exposed IDE, GET and form transport), and the alias family now covers
+  repeats too.
+- **Live progress notes.** A long run could call tools for an hour and write nothing, so the analyst could not tell what it
+  was doing. AIRT now composes a three-line note from its own records (now, done, the next two steps) and puts it in a
+  tool result as `progress_due` at every new task and at least every `autonomy.progress_seconds` (default 120, 0 is off);
+  the model writes it in the chat and the built-in chat prints it itself. `progress(run_id)` gives it at any time; the
+  skill `airt-terse` sets the style.
+- **Token sessions are sessions.** `access_replay`, `access_matrix`, `record_coverage` (matrix) and the hints counted
+  only cookie jars, so a run holding two `token:` sessions was told it had none. They now count every session
+  `session_list` shows, and `access_replay` replays with a token as `send_request` does (injected, never recorded, never
+  sent to another origin).
+- **A refusal after an outage covers the probe's variants.** When the suspect's class makes the server work (SSRF, XXE,
+  command injection, file upload, deserialization), a later request of the same class and family to the same method and
+  path is refused `preceded_outage` whatever its body or query; any other suspect still needs the identical request.
+  `preceded_outage` is a blocked code of the cell and has its sentence in the report. `target_health` gives a target on a
+  loopback or private address restart advice for the analyst, not "check from another network", and `sweep_param` and
+  `sweep_surface` tell how stored XSS is tested instead of only refusing it.
 
 ## 2.6.3 (2026-12-06)
 

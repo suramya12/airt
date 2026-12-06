@@ -60,7 +60,14 @@ def require(store: Store, run_id: str, scope, kind: str, host: Any = None, addre
 def require_power(store: Store, run, scope, power: str) -> Any:
     """The manifest asked for this power and the analyst ticked it in the approval popup. Returns its settings."""
     from . import authz
-    setting = scope.net.recon.get(power)
+    if power in authz.WEB_POWERS:
+        setting = power in authz.web_powers(scope)
+        if not setting:
+            raise refuse(store, run["run_id"], f"the manifest does not allow {power} (autonomy.{power} is false, or "
+                         "model_requests is off); the analyst changes the manifest and approves a new run",
+                         "power_not_granted", power=power)
+    else:
+        setting = scope.net.recon.get(power)
     if not setting:
         raise refuse(store, run["run_id"], f"the manifest does not ask for {power} (network.recon.{power}); the "
                      "analyst adds it to the manifest and approves a new run", "power_not_granted", power=power)

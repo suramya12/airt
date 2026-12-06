@@ -1,16 +1,16 @@
 # AIRT features
 
-Everything AIRT does, by stage of an engagement, and the 38 application classes with their depth floors. The 13
+Everything AIRT does, by stage of an engagement, and the 39 application classes with their depth floors. The 13
 infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to the README](../README.md).
 
-![The autonomous loop: scope, one approval, map the surface, coverage matrix, test each cell with packets and hints, depth floor check, prove and reflect, report; a stop hook sends the model back while cells or lenses are open](img/airt-loop.svg)
+[Run and coverage diagrams](../README.md#a-run-from-scope-to-report)
 
 ## What AIRT is and isn't
 
 | | |
 |---|---|
 | **Is** | A guardrail and record-keeping layer around a model doing web testing: scope, approvals, budgets, evidence, findings, an audit log, and a report. |
-| **Isn't** | A scanner on its own. Detection comes from the model's payloads and from ZAP or Burp running beside it. AIRT makes that work safe, provable, and recorded. |
+| **Detection** | AIRT runs its own checks and sweep detectors, accepts evidence from model-written tests, and imports alerts from tools such as ZAP and Burp. |
 | **Best for** | Checklist-driven web assessments where an analyst must stay in control, and autonomous testing of a lab or staging target you're authorized to attack. |
 | **Not for** | Mobile apps, or a claim to replace an experienced tester. AIRT covers web assessments and the infrastructure classes in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). Run it alongside your usual tools. |
 
@@ -52,21 +52,20 @@ infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to t
 
 - **A coverage matrix.** While crawling, AIRT lists every page, form, endpoint and parameter, and the classes each
   one needs (SQL injection and XSS on every parameter, IDOR on ID-like ones, open redirect and SSRF on URL-like
-  ones, and more). A `tested_clean` or `vulnerable` cell needs matching evidence: a request the model sent there, or
-  for host and service cells the evidence of a recon operation. A `not_applicable` cell needs a recorded reason, and
+  ones, and more). A `tested_clean` or `vulnerable` cell needs evidence that matches the surface, including
+  recon evidence for host and service cells. A `not_applicable` cell needs a recorded reason, and
   a `blocked` cell needs a note naming the refusal. A `blocked` cell is reported as not tested, never as done: the report
   counts tested, not applicable, not tested and open cells, and lists the untested ones by reason.
-- **A payload sweep.** `sweep_param` and `sweep_surface` let AIRT take the first pass itself: it sends curated
-  payloads for nine injection and redirect classes at a parameter, reads each response with a deterministic
-  detector, repeats every hit and compares it with a fresh control. What survives is a candidate for the model to
-  prove; nothing becomes a finding without `validate_finding`. A response echoed inside JSON is never called XSS,
-  and a firewall block ends the family. In the lab it finds the six planted issues of its classes without a
-  model and raises nothing on five clean parameters.
+- **A payload sweep.** `sweep_param` and `sweep_surface` cover ten classes, including XPath injection. A
+  deterministic detector reads each response. A candidate needs a strong signal that repeats and differs from
+  the fresh control. The sweep records evidence for review. A firewall block ends the family. Browser checks
+  can provide script-execution evidence: `browser_xss_check` and `browser_xss_sweep` use a baseline, and
+  `browser_xss_watch` observes the page that displays stored content.
 - **Depth floors.** Each class has payload families and a minimum (for SQL injection: error-based, boolean blind,
   time blind, union, second order, ORM raw fragment; at least 4). `record_coverage` answers `depth_not_met` for
   `tested_clean` and names the missing families until enough were tried. Toolbelt runs count as the families their
   catalog entry declares.
-- **38 application classes with playbooks, and framework packs.** Every class has an `airt-pb-*` skill (reflected and stored XSS share one): fingerprint, families,
+- **39 application classes with playbooks, and framework packs.** Every class has an `airt-pb-*` skill (reflected and stored XSS share one): fingerprint, families,
   proof, traps, chain ideas and safe limits. When `browser_attack_surface` recognises Spring Boot, Next.js, Django,
   Laravel, ASP.NET, Express, WordPress, or Firebase/Supabase, `coverage_status` suggests the matching `airt-fw-*`
   skill.
@@ -74,8 +73,8 @@ infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to t
   can search the full body (`match`), page through it, follow redirects inside scope, and use a signed-in session
   whose cookie values the model never sees. Bearer tokens work the same way: `capture_token` keeps a token from a
   login response host-side and `session=token:<name>` sends it. A token jar belongs to the origin that issued it
-  and is never sent to another one. `send_requests` batches up to 100 and stops at the request budget instead of
-  running past it.
+  and is never sent to another one. `session_reopen` can restore account, gained and token sessions. `send_requests`
+  batches up to 100 within the request budget. After an unanswered item, items that have yet to start return `not_sent`.
 - **API descriptions as a map.** `import_openapi` turns an OpenAPI or Swagger file into surfaces with parameters and
   example bodies, and adds access-matrix cells when you have two or more sessions.
 - **A realistic matrix.** Static files collapse into one surface per folder, and classes whose technology never
@@ -84,7 +83,8 @@ infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to t
 - **Workflows and an access matrix.** `add_workflow` turns a multi-step flow (signup, checkout, refund) and the
   assumptions it relies on into business-logic test cells. With two or more sessions, `access_matrix` lists every
   signed-in page against every session and anonymous; a cell closes only with one request per session and an
-  expected-versus-observed outcome.
+  expected-versus-observed outcome. `access_replay` records observations from eligible signed-in requests as
+  anonymous and under other available sessions. Similar responses are leads for review.
 - **Shell and pentest tools** (autonomous mode). `run_shell` runs commands and the toolbelt (sqlmap, ffuf, nuclei,
   katana, dalfox, arjun, sslscan, jwt_tool, commix, wafw00f) in a per-run work folder. AIRT adds the proxy and a
   rate limit, checks every target URL against scope, and refuses dangerous flags (`--os-shell`, out-of-band
@@ -98,9 +98,12 @@ infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to t
   Each hint fires once per target, `coverage_status` lists the open ones, and the model tests or dismisses each
   with a reason (`ack_hint`). The `airt-method` skill teaches the thought process, and every playbook family says
   how to read the response (hit, miss, ambiguous).
-- **It reflects before it finishes.** With every cell closed, AIRT asks six reflection lenses per group of pages
-  (inputs and sinks, client state, channels, identities, business rules, exposure). `complete_run` waits until each
-  has evidence or a reason, and answering often opens new cells.
+- **It writes its ideas down.** The model records each suspicion with what would disprove it before testing
+  (`hypothesis`), then closes it with evidence (`hypothesis_verdict`). Open ideas show in the progress note; the
+  report lists the killed and deferred ones under "Considered and ruled out".
+- **It reflects before it finishes.** Once the other coverage requirements are met, AIRT asks six reflection
+  lenses per group of pages (inputs and sinks, client state, channels, identities, business rules, exposure).
+  The completion gate checks for evidence or a reason for each answer. A hard stop can end the run with gaps.
 - **Built for mid-tier models too.** `next_task` hands the model one focused work packet at a time (the cell, the
   parameter's role, families tried and missing, open hints, the playbook guidance, the baseline): small, sharp
   decisions that Sonnet-, Haiku- and open-model-class models handle well. Pilot prompts use the same packets.
@@ -113,12 +116,14 @@ infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to t
   [Pick your chat client](GUIDE.md#pick-your-chat-client).
 - **It backs off a struggling target.** After five network errors in a row AIRT holds model requests (30 seconds,
   doubling up to 10 minutes); `target_health` shows the hold. When nothing has answered for ten minutes the run
-  stops and names the last answer it has, so you can check whether the target is down.
+  reaches a hard stop. The report lists the requests and other active steps before the silence.
+  AIRT refuses repeats of suspect tests with `preceded_outage`.
 
 ### Prove what it finds
 
-- **Findings that hold up.** `propose_finding` records a finding with evidence IDs. `validate_finding` replays the
-  exact request plus a control that must not match. `recheck_scanner_findings` flags likely false positives among eligible high and critical scanner
+- **Findings that hold up.** `propose_finding` records a finding with evidence IDs. `validate_finding` supports
+  HTTP replay with an optional control, recon rechecks and replay of an executed browser XSS check.
+  `recheck_scanner_findings` flags likely false positives among eligible high and critical scanner
   findings, and `review_finding` records the analyst's verdict.
 - **Every affected URL.** The same weakness (same CWE, same endpoint, same parameter) on another URL joins the
   existing finding as another affected URL, each proved on its own; a near match becomes its own finding linked as
@@ -134,9 +139,9 @@ infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to t
   never validates or confirms a finding.
 - **Escalation.** `plan_escalation` takes a proved finding and returns a brief for what it opens up. New proof is
   linked with `propose_finding(chained_from=[...])`, and the report shows the chain.
-- **Master approval.** One switch in the run's popup approves every step that would ask you again, for the whole
-  run. Each step stays its own decision on record, and the report lists them. Scope changes and finding reviews
-  stay with you.
+- **Master approval.** The run popup can cover manifest-enabled state-changing proofs and their undo requests,
+  proof markers, consequential checklist steps and identity checks. AIRT records each decision and lists it in
+  the report. Scope changes, finding reviews and retest decisions still need the analyst.
 - **Approvals given once, at the start.** The manifest's `standing` section holds a number for each kind of step
   that asks every time: consequential checklist actions, state-changing proofs, proof markers and identity checks.
   The run's popup lists each one with its own tick box. AIRT approves a step under a ticked box until its number
@@ -155,8 +160,8 @@ infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to t
   AIRT runs its own checks; the model proposes verdicts for the rest, with evidence.
 - **Evidence you can check.** AIRT stores evidence under its SHA-256 and checks the hash when evidence is retrieved, verified or exported. A
   changed file raises `evidence_tampered`, and the report lists it under "Integrity warnings".
-- **A tamper-evident trail.** Every action lands in a hash-chained log. Secrets and cookie values stay out of chat,
-  logs and exports.
+- **A tamper-evident trail.** Every action lands in a hash-chained log. AIRT redacts registered secrets and
+  protects session jar contents. Short non-session cookie values can remain visible in page evidence.
 - **Retests that keep history.** Retest a fix in a new run with its own approval. The report keeps the original
   evidence next to each retest outcome, and `compare_runs` shows what changed between two engagements.
 - **A pack for the defence team.** `export_session_pack` writes one zip: the activity as JSONL, CSV, OCSF Detection
@@ -194,8 +199,8 @@ application: `airt-fw-cognito`, `airt-fw-gitlab`, `airt-fw-build-pipeline`, `air
   answered, it let an account in, it allowed a named operation), the assets that gave no answer and the steps
   left untaken. AIRT draws it from its own position.
 - **Measured reach from a declared position.** `measure_reach` sweeps addresses and ports inside the network
-  scope from a vantage the manifest declares, confirms every edge with a second pass, checks the position against
-  a control pair first, and tells answered, refused, no answer and unstable apart. Only a measured edge says
+  scope from a vantage the manifest declares, checks reach in two passes, and tells answered, refused, no answer
+  and unstable apart. It checks a control pair when it can measure one. Only a confirmed answer says
   reachable. The map, the report and the console carry the position each edge came from and the proof the client
   can check in their own logs: the correlation id of the probes that reached each asset, and any proof marker
   with the time it was removed.
@@ -207,7 +212,8 @@ application: `airt-fw-cognito`, `airt-fw-gitlab`, `airt-fw-build-pipeline`, `air
   approved destination, removed before the run can close.
 - **Detection scorecard.** `export_activity`, `import_detections`, `detection_scorecard`: every action has a
   correlation id, and the defenders' verdicts land in the report.
-- **Command view.** The console shows the scorecard, the attack paths, the credential queue and the markers live.
+- **Command view.** TSUBA shows the selected assessment and its live scorecard, attack paths, credential queue
+  and markers. It selects the most recently started run that is still running, or the newest run if none is running.
 
 - **Firewall awareness.** A response a firewall blocked is labelled `waf_block` and never counted as a test.
 - **Component inventory.** `list_components` and `import_sbom`: what the target runs, and which versions have a

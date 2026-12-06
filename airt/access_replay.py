@@ -13,7 +13,7 @@ import difflib
 import json
 from urllib.parse import urlsplit
 
-from . import coverage, evidence as evidence_store, findings, probe, review, waf
+from . import coverage, evidence as evidence_store, findings, graphql_import, probe, review, waf
 from .common import OpError, data_root, now_iso
 from .ops import op
 from .store import Store
@@ -52,12 +52,14 @@ def _owner_requests(store: Store, run_id: str, names: list[str]) -> tuple[dict, 
         key = _surface_key(p.get("method"), p.get("url")) if p.get("session") in names and p.get("url") else None
         if not key:
             continue
-        seen.add(key)
+        keys = [key, *([named] if (named := graphql_import.probe_key(store, run_id, p)) else [])]
+        seen.update(keys)
         ev, status = p.get("evidence"), p.get("status")
-        if (key in found or not ev or not isinstance(status, int) or not 200 <= status < 300 or ev in state
+        if (not ev or not isinstance(status, int) or not 200 <= status < 300 or ev in state
                 or ev in probes or str(p.get("purpose") or "").startswith(NOT_OWNER_PURPOSE)):
             continue
-        found[key] = p
+        for each in keys:
+            found.setdefault(each, p)
     return found, seen
 
 

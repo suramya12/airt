@@ -66,6 +66,16 @@ hints:
     scope: run
     skill: airt-pb-info-disclosure
 
+  - id: H-graphql-map
+    when: {observation: graphql_map}
+    say: >-
+      This endpoint takes GraphQL documents, and the matrix holds it as one surface. An API like this has an
+      operation for each query and mutation, each with its own arguments and its own access rule. Map them with
+      import_graphql (a schema file, or one introspection request) so each operation is worked on its own.
+    consider: [graphql, access_control_matrix, idor]
+    scope: surface
+    skill: airt-pb-graphql
+
   - id: H-cookie-data
     when: {observation: cookie_content}
     say: >-
@@ -225,6 +235,16 @@ hints:
     consider: [info_disclosure]
     scope: run
     skill: airt-pb-info-disclosure
+
+  - id: H-default-sign-in
+    when: {observation: default_sign_in}
+    say: >-
+      A sign-in form is on the map and the analyst granted the default sign-in power, but the check has not run on
+      it. Run check_default_sign_ins: AIRT tries its short fixed catalog of vendor defaults on the form, capped and
+      lockout-aware, and proves any accepted pair with a control. A confirmed or candidate form is a finding.
+    consider: [default_credentials]
+    scope: surface
+    skill: airt-pb-default-credentials
 
 # Reflection lenses: answered per surface group before complete_run. An answer cites evidence ids or gives a
 # reason of at least 20 characters. Answering may open new cells; that is the point.

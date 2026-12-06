@@ -32,6 +32,7 @@ OBSERVATIONS = {
     "channel_pair": None,
     "method_accepts": None,
     "body_format": ("json", "xml", "form", "multipart"),
+    "graphql_map": None,
     "class_hit": None,
     "class_tested_once": None,
     "auth_scheme": ("cookie", "bearer", "api_key", "mixed"),
@@ -41,6 +42,7 @@ OBSERVATIONS = {
     "transport": None,
     "component_lead": None,
     "secret_lead": None,
+    "default_sign_in": None,            # raised by a bespoke gate (default_sign_in_offer), never by generic fire
 }
 
 
@@ -205,6 +207,29 @@ def secret_lead(store: Store, run_id: str, lead: dict, url: str) -> dict | None:
     return _raise(store, run_id, {**cat, "say": say}, f"secret {lead['fingerprint']}")
 
 
+def default_sign_in_offer(store: Store, run_id: str) -> list[dict]:
+    """Offer check_default_sign_ins for each sign-in form on the map, once, when the analyst granted the power and
+    the check has not run on that surface yet. A nudge: it sends nothing and sets no verdict."""
+    from . import assets, authz, default_signin
+    try:
+        run, scope = coverage._run_scope(store, run_id)
+        if "default_sign_ins" not in authz.granted_powers(store, run, scope):
+            return []
+    except OpError:
+        return []
+    cat = assets.recon_catalog().get("default_credentials") or {}
+    done = {str(p.get("surface_id")) for _, p in store.events(run_id, "recon.check_default_sign_ins")}
+    hint = hint_by_id("H-default-sign-in")
+    got: list[dict] = []
+    for srf in default_signin._sign_in_surfaces(store, run_id, cat, int(cat.get("max_forms") or 3)):
+        if srf["id"] in done or hint is None:
+            continue
+        raised = _raise(store, run_id, hint, surface_key(srf["method"], srf["example_url"] or srf["path_template"]))
+        if raised:
+            got.append(raised)
+    return got
+
+
 def attach(out: dict, delivered: list[dict]) -> dict:
     """Put hints on an op result (at most MAX_DELIVERED; the rest are listed by coverage_status). The same hint
     raised for several parameters in one result is said once; the others name their target and point at it."""
@@ -271,6 +296,8 @@ def _jar_cookies(store: Store, run_id: str) -> tuple[list[tuple[str, str]], int]
     from . import sessions
     cookies = []
     for name in coverage.session_names(store, run_id):
+        if name.startswith(sessions.TOKEN_PREFIX):
+            continue
         try:
             cookies += [(c.name, c.value) for c in sessions.open_jar(store, run_id, name).jar]
         except Exception:
@@ -312,9 +339,18 @@ def observe_http(store: Store, run_id: str, method: str, url: str, body, request
             got += fire(store, run_id, "body_format", {fmt}, surface)
     if params and status and status < 400 and _other_method(store, run_id, method, template, params):
         got += fire(store, run_id, "method_accepts", None, template)
+    if status and status < 400 and method == "POST" and _unmapped_graphql(store, run_id, url, body):
+        got += fire(store, run_id, "graphql_map", None, surface)
     got += _channels(store, run_id, template)
     got += _session_signals(store, run_id, headers, text, url, surface)
     return got
+
+
+def _unmapped_graphql(store: Store, run_id: str, url: str, body) -> bool:
+    """A GraphQL document went to a path whose operations import_graphql has not mapped."""
+    from . import graphql_args, graphql_import
+    base = coverage.path_template(urlsplit(str(url)).path or "/")
+    return graphql_args.parse(body) is not None and not graphql_import.has_operations(store, run_id, base)
 
 
 def _channels(store: Store, run_id: str, template: str) -> list[dict]:

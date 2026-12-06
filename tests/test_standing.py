@@ -107,9 +107,10 @@ def test_the_popup_lists_each_entry_with_its_number_and_its_own_tick_box(workspa
         p = authz.popup_proposal(a, scope)
     finally:
         store.close()
-    assert p["options_title"] == "Steps approved up front (untick any you do not grant)"
+    assert p["options_title"] == "Recon powers and steps approved up front (untick any you do not grant)"
     labels = {o["id"]: o["label"] for o in p["options"]}
-    assert set(labels) == {"standing:proof_markers", "standing:state_changes", "approval:master"}
+    assert {i for i in labels if i.startswith(("standing:", "approval:"))} == {
+        "standing:proof_markers", "standing:state_changes", "approval:master"}
     assert labels["standing:proof_markers"].startswith("Up to 2 proof markers") and "without asking again" in labels["standing:proof_markers"]
     assert labels["standing:state_changes"].startswith("Up to 1 state-changing")
     assert "APPROVED UP FRONT" in p["action"] and "Past its number AIRT asks you again" in p["action"]
@@ -218,7 +219,8 @@ def test_an_approval_that_ran_out_is_renewed_in_the_popup_and_the_count_goes_on(
         renewed = authz.ensure_proposal(store, run, scope, "active", now=later)
         assert renewed["id"] != auth["auth_id"] and renewed["status"] == "pending"
         assert authz.latest_for_class(store, run_id, "active")["id"] == renewed["id"]
-        label = authz.popup_proposal(renewed, scope, standing.used_counts(store, run_id, scope))["options"][0]["label"]
+        options = authz.popup_proposal(renewed, scope, standing.used_counts(store, run_id, scope))["options"]
+        label = next(o["label"] for o in options if o["id"] == "standing:proof_markers")
         assert label.startswith("Up to 2 proof markers") and "(1 already used in this run)" in label
     finally:
         store.close()

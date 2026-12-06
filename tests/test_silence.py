@@ -116,7 +116,7 @@ def test_target_health_carries_before_silence_only_while_unavailable(workspace, 
     b = health["before_silence"]
     assert b["unanswered"] == probe.HEALTH_ERROR_THRESHOLD and b["classes_before"] == {"sqli": 7}
     assert [r["path"] for r in b["last_requests"]] == [f"/item/{i}" for i in range(2, 7)]
-    assert "outage from a block" in b["note"] and "another network" in b["note"]
+    assert "outage from a block" in b["note"] and "restart" in b["note"]             # the fixture's target is localhost
     assert SECRET_QUERY not in json.dumps(b)
     rig.clock += timedelta(seconds=probe.HEALTH_MAX_SECONDS)
     rig.fetch.side_effect = None
@@ -146,3 +146,18 @@ def test_a_request_with_a_class_and_no_family_still_shows_its_class(workspace, m
     rig.go_silent()
     (s,) = rig.streaks()
     assert s["before"][0]["test_class"] == "sqli" and s["before"][0]["test_family"] is None
+
+
+def test_a_target_on_a_loopback_or_private_address_gets_restart_advice_and_not_another_network(workspace, monkeypatch):
+    from types import SimpleNamespace
+    rig = Rig(workspace, monkeypatch)
+    rig.answered(4)
+    rig.go_silent()
+    for origin in ("http://127.0.0.1:8080", "https://[::1]", "http://10.1.2.3", "http://192.168.0.7:3000",
+                   "http://localhost:3000", "http://app.localhost"):
+        monkeypatch.setattr(probe, "load_manifest", lambda *a, _o=origin, **k: SimpleNamespace(origins=[_o]))
+        note = call("target_health", run_id=rig.run_id)["before_silence"]["note"]
+        assert "restart" in note and "analyst" in note and "another network" not in note, origin
+    for origin in ("http://93.184.216.34", "https://shop.example"):                      # public, or a name: not resolved
+        monkeypatch.setattr(probe, "load_manifest", lambda *a, _o=origin, **k: SimpleNamespace(origins=[_o]))
+        assert "another network" in call("target_health", run_id=rig.run_id)["before_silence"]["note"], origin

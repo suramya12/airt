@@ -134,15 +134,42 @@ def network_text(scope) -> str:
     return text
 
 
-def power_options(scope) -> list[dict]:
-    """[{id, label}] for each recon power the manifest asks for, with the numbers that power means."""
+WEB_POWERS = ("default_sign_ins",)     # powers of the web test itself: no network block needed, ticked like the rest
+
+
+def web_powers(scope) -> list[str]:
+    """Web-test powers this manifest offers: its autonomy flag is on and the model may send its own requests."""
+    au = getattr(scope, "autonomy", None) or {}
+    if not (getattr(scope, "model_requests", None) or {}).get("enabled"):
+        return []
+    return [p for p in WEB_POWERS if au.get(p, True)]
+
+
+def requested_powers(scope) -> list[str]:
+    """Every power the popup lists for this manifest: the network recon powers, then the web-test powers."""
     net = getattr(scope, "net", None)
-    if net is None or not net.requested_powers():
+    return (net.requested_powers() if net is not None else []) + web_powers(scope)
+
+
+def power_options(scope) -> list[dict]:
+    """[{id, label}] for each power the manifest asks for, with the numbers that power means."""
+    net = getattr(scope, "net", None)
+    asked = requested_powers(scope)
+    if not asked:
         return []
     from . import assets, recon
     cat = assets.recon_catalog()
-    d, out = net.describe(), []
-    for power in net.requested_powers():
+    d, out = (net.describe() if net is not None else {}), []
+    for power in asked:
+        if power == "default_sign_ins":
+            dc = cat.get("default_credentials") or {}
+            out.append({"id": power, "label":
+                        f"Default sign-ins on forms: try at most {dc.get('form_max_attempts', 5)} vendor default "
+                        f"user and password pairs on each sign-in form, at most {dc.get('per_user_max', 2)} per user "
+                        "name, with a pause between tries; stops at a lockout sign"})
+            continue
+        if net is None:                                 # every other power is a network recon power: net is set
+            continue
         if power == "passive_discovery":
             services = [str(s.get("service") or sid) for sid, s in (cat.get("passive_sources") or {}).items()]
             label = ("Passive host discovery: look up host names of the in-scope domains in public certificate "
@@ -203,8 +230,7 @@ def record_grants(store: Store, a: dict, requested: list[str], granted, via: str
 def granted_powers(store: Store, run, scope) -> list[str]:
     """Recon powers in force for this run: asked for by the manifest and ticked in the popup of the current
     approved authorization. Fail closed: no approval or no record of the ticks means none."""
-    net = getattr(scope, "net", None)
-    requested = net.requested_powers() if net is not None else []
+    requested = requested_powers(scope)
     if not requested:
         return []
     a = latest_for_class(store, run["run_id"], "active")

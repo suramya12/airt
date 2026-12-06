@@ -15,7 +15,7 @@ import re
 import uuid
 from pathlib import Path
 
-from . import __version__, auditlog, components, report_cells, report_engagement, coverage as coverage_engine, critique, drift, findings, paths, markers, reach, report_approvals, report_components, report_drift, report_markers, report_paths, report_reach, report_scorecard, report_silence, report_surface, scorecard, silence, standing
+from . import __version__, auditlog, components, report_cells, report_engagement, coverage as coverage_engine, critique, drift, findings, paths, markers, reach, report_approvals, report_components, report_drift, report_hypotheses, report_markers, report_paths, report_reach, report_scorecard, report_silence, report_surface, scorecard, silence, standing
 from .common import OpError, data_root, local_stamp, now_iso, time_display, truthy
 from .evidence import checked_bytes
 from .ops import op
@@ -86,6 +86,9 @@ SCHEMA_DOC = {
              "began, else null), blocked (the latest answer was a firewall block), http_status and evidence_id. A "
              "changed finding reproduced earlier and did not at the latest check: a fix, a block or an outage. "
              "Times in the data stay UTC.",
+    "hypotheses": "The model's hypothesis ledger: total, counts (active|confirmed|killed|deferred) and ruled_out[] "
+                  "(killed and deferred ideas: statement, disprove_if, verdict_note, revisit_when, evidence_ids). A "
+                  "confirmed idea is not a finding; it is counted only.",
     "findings[].severity": "critical|high|medium|low|info as given by the source; unrated when empty.",
     "findings[].source_kind": "tool (scanner import), model (propose_finding) or analyst.",
     "findings[].review_status": "proposed|validated|model_false_positive|confirmed|false_positive|duplicate. "
@@ -355,6 +358,7 @@ def collect(store: Store, run_id: str, out_dir: Path | None = None) -> dict:
         "not_tested": coverage_engine.not_tested(store, run_id)["groups"],
         "engagement_runs": report_engagement.data(store, run_id),
         "drift": drift.report_data(store, run_id),
+        "hypotheses": report_hypotheses.report_data(store, run_id),
         "model_verdicts": [{"row_id": r["row_id"], "title": r["title"], "airt_verdict": r["verdict"],
                             **notes[r["row_id"]]} for r in rows if r["row_id"] in notes],
         "findings": entries, "scanner_imports": scanner, "integrity_warnings": sorted(warnings),
@@ -583,6 +587,8 @@ def render_md(d: dict, ctx: dict) -> str:
         out += [""] + report_silence.render_md(d["silence"])[:-1]
     if report_drift.has_section(d.get("drift")):
         out += [""] + report_drift.render_md(d["drift"])[:-1]
+    if report_hypotheses.has_section(d.get("hypotheses")):
+        out += [""] + report_hypotheses.render_md(d["hypotheses"])[:-1]
     if d.get("components"):
         out += [""] + report_components.render_md(d["components"])[:-1]
     if d.get("secret_leads"):

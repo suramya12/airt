@@ -1,6 +1,8 @@
 # Tools for tests, lint and type checks (CI installs these on top of requirements.lock).
 pytest==9.0.3
 pytest-cov==6.0.0
+pytest-xdist==3.8.0
+execnet==2.1.2
 coverage==7.18.0
 ruff==0.17.6
 mypy==1.14.1

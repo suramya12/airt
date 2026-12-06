@@ -30,6 +30,7 @@ NOT_TESTED_MAX = 60
 REASON_TEXT = {
     "needs_session": "needs a signed-in session the run did not have",
     "target_unavailable": "the target stopped answering",
+    "preceded_outage": "an earlier request of the same kind on this page got no answer and the target went silent",
     "waf_blocked": "a firewall stopped the requests",
     "credential_change": "the test would have changed an account's password",
     "recon_not_requested": "the manifest did not ask for port scanning",

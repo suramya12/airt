@@ -383,6 +383,9 @@ RECON_GATED = {
     "session_from_account": "the hosts of the manifest's origins",
     "session_reopen": "the hosts of the manifest's origins",
     "access_replay": "the hosts of the manifest's origins",
+    "graphql_limits": "the hosts of the manifest's origins, and each probe as a send_request of its own",
+    "import_graphql": "the hosts of the manifest's origins, and its one introspection request as a send_request of its own",
+    "check_default_sign_ins": "the hosts of the manifest's origins, and each request it sends through the same checks as a send_request",
     "run_shell": "the hosts of the manifest's origins",
 }
 _MAPPING = "it is part of the recon the gate waits for; its own power, the noise limit and the budget hold it"

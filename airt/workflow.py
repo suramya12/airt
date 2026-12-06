@@ -14,7 +14,7 @@ import re
 import secrets
 from urllib.parse import urljoin, urlsplit
 
-from . import coverage, findings, redact
+from . import coverage, findings, graphql_import, redact
 from .common import OpError, data_root, now_iso
 from .ops import op
 from .scope import load_manifest
@@ -149,6 +149,9 @@ def _authenticated_surfaces(store: Store, run_id: str, names: list[str]) -> list
         if p.get("session") in names and p.get("url") and p.get("method"):
             try:
                 want.add((str(p["method"]).upper(), coverage.path_template(urlsplit(str(p["url"])).path)))
+                named = graphql_import.probe_key(store, run_id, p)
+                if named:
+                    want.add(named)
             except ValueError:
                 continue
     rows = store.conn.execute("SELECT * FROM surface WHERE run_id=? AND method!='WORKFLOW' ORDER BY first_seen, id",

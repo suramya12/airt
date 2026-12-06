@@ -9,9 +9,10 @@ from pathlib import Path
 
 
 class OpError(Exception):
-    def __init__(self, message: str, code: str = "error"):
+    def __init__(self, message: str, code: str = "error", next_step: str | None = None):
         super().__init__(message)
         self.code = code
+        self.next_step = next_step                  # what to do instead; the bridge returns it as `next`
 
 
 def kit_root() -> Path:

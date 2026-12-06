@@ -73,13 +73,27 @@ def clear() -> None:
     _secrets.clear()
 
 
-def contains(text) -> bool:
+def registered(values) -> set[str]:
+    """Which of these values are registered now."""
+    return {v for v in values if isinstance(v, str) and v in _secrets}
+
+
+def release(values) -> None:
+    """Take values (and their URL-encoded spellings) off the registry again: for a value registered for one request."""
+    for v in values:
+        if isinstance(v, str) and v:
+            _secrets.discard(v)
+            _secrets.discard(quote(v, safe=""))
+
+
+def contains(text, ignore=()) -> bool:
     """Does the text carry a registered secret? A plain word counts only as a value: after `=`, as a JSON value,
-    or as a whole line (a header value, a multipart field)."""
+    or as a whole line (a header value, a multipart field). `ignore` names values the caller sends on purpose."""
+    skip = {s for v in ignore if isinstance(v, str) and v for s in (v, quote(v, safe=""))}
     if not isinstance(text, str):
         return False
     for s in tuple(_secrets):                                                   # a snapshot: workers register too
-        if s not in text:
+        if s in skip or s not in text:
             continue
         if not plain(s) or _as_value(s).search(text) or s in (line.strip() for line in text.splitlines()):
             return True
