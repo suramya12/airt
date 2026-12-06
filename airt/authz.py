@@ -87,6 +87,7 @@ def popup_proposal(a: dict, scope=None, standing_used: dict | None = None) -> di
             title = ("Recon powers and steps approved up front (untick any you do not grant)" if options
                      else "Steps approved up front (untick any you do not grant)")
             options = options + upfront
+        options = options + [standing.master_option(scope)]     # the approval switch (the popup shows it first)
     if options:
         out["options"] = options
         out["options_title"] = title
@@ -258,7 +259,7 @@ def _optin_text(scope) -> str:
 def _standing_text(scope) -> str:
     """Standing approvals the manifest asks for, named in the popup (and so part of what is approved)."""
     from . import standing
-    return standing.popup_text(scope)
+    return standing.popup_text(scope) + standing.master_text(scope)
 
 
 def needs_popup(scope) -> bool:
@@ -267,7 +268,7 @@ def needs_popup(scope) -> bool:
     net = getattr(scope, "net", None)
     return (scope.active_testing != "auto" or bool((getattr(scope, "model_requests", None) or {}).get("enabled"))
             or getattr(scope, "autonomous", False) or bool(net is not None and net.requested_powers())
-            or bool(getattr(scope, "standing", None)))
+            or bool(getattr(scope, "standing", None)) or getattr(scope, "approval", "general") == "master")
 
 
 BUDGET_KEYS = (("max_requests", "requests"), ("max_minutes", "minutes"), ("max_concurrency", "concurrency"))

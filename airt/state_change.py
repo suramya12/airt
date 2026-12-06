@@ -34,7 +34,25 @@ def request_hash(method, url, headers, body, session) -> str:
     return hashlib.sha256(json.dumps(canon, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
-def _shape(value, name: str, scope, run_id: str) -> dict:
+NO_UNDO = "none"                                # undo: {"none": "<why nothing reverses it>"}, master approval only
+
+
+def _no_undo(value) -> str | None:
+    """The reason of an undo given as {"none": "<why>"}, or None when it is a request."""
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return None
+    if isinstance(value, dict) and set(value) == {NO_UNDO}:
+        why = " ".join(str(value[NO_UNDO] or "").split())
+        if len(why) < 12:
+            raise OpError('undo {"none": "..."} needs the reason nothing reverses this step, in a sentence', "bad_input")
+        return redact.scrub(why)[:300]
+    return None
+
+
+def _shape(value, name: str, scope, run_id: str, any_method: bool = False) -> dict:
     if isinstance(value, str):
         try:
             value = json.loads(value)
@@ -46,7 +64,7 @@ def _shape(value, name: str, scope, run_id: str) -> dict:
     if method not in STATE_METHODS:
         raise OpError(f"{name}.method must be one of {list(STATE_METHODS)}; use send_request for anything else",
                       "bad_input")
-    if method not in scope.model_requests["methods"]:
+    if method not in scope.model_requests["methods"] and not any_method:
         raise OpError(f"{name}.method {method} is not allowed by the manifest ({scope.model_requests['methods']})",
                       "method_blocked")
     ok, why = scope.check_url(url)
@@ -74,7 +92,10 @@ def _public(req: dict) -> dict:
     "that reverses the change. This records a pending decision and returns the exact `decide` command for the "
     "analyst; nothing is sent. After they approve, call send_request with the same method, url, headers, body and "
     "session plus state_changing true and finding_id: it is allowed exactly once. Cite a read you made before it as "
-    "before_evidence_id.")
+    "before_evidence_id. Send the undo afterwards with send_request and undo_of set to the decision_id. Under the "
+    "analyst's master approval (authz_status says approval: master) the answer is approved at once: send, and go "
+    "on; the undo may then use a method the manifest's list leaves out, and a step nothing reverses takes "
+    'undo {"none": "<why nothing reverses it>"}.')
 def request_state_change(run_id, finding_id, request, undo):
     return propose(run_id, finding_id, request, undo, "state_changes")
 
@@ -93,22 +114,33 @@ def propose(run_id, finding_id, request, undo, category):
             raise OpError(f"finding {finding_id} is not in this run", "finding_wrong_run")
         if f["review_status"] in ("duplicate", "false_positive", "model_false_positive"):
             raise OpError(f"finding {finding_id} is {f['review_status']}", "bad_input")
-        req, back = _shape(request, "request", scope, run_id), _shape(undo, "undo", scope, run_id)
+        from . import standing
+        whole_run = bool(standing.master(store, run))   # master approval: the undo rules below are wider
+        req = _shape(request, "request", scope, run_id)
+        nothing = _no_undo(undo)
+        if nothing and not whole_run:
+            raise OpError("a step with no undo needs the analyst's master approval for this run; without it, name "
+                          "the request that reverses the change", "undo_required")
+        # under master approval the undo may use a method the manifest left out: it only takes back AIRT's own step
+        back = None if nothing else _shape(undo, "undo", scope, run_id, any_method=whole_run)
         digest = request_hash(req["method"], req["url"], req["headers"], req["body"], req["session"])
+        undo_digest = (request_hash(back["method"], back["url"], back["headers"], back["body"], back["session"])
+                       if back else None)
         now = datetime.now(timezone.utc)
         expires = now + timedelta(minutes=TTL_MINUTES)
         if scope.window:
             expires = min(expires, scope.window[1])
-        pub, pub_undo = _public(req), _public(back)
+        pub = _public(req)
+        pub_undo = {**_public(back), "sha256": undo_digest} if back else {NO_UNDO: nothing}
         def shown(p):                                   # the analyst approves what they can read
             text = " ".join(p["body"].split())
             return f"body {p['body_bytes']} bytes" + ((": " + text[:240] + ("..." if len(text) > 240 else ""))
                                                       if text else "")
+        undo_text = (f"Recorded undo: {back['method']} {pub_undo['url']} ({shown(pub_undo)})" if back
+                     else f"No undo: {nothing}")
         action = (f"Send ONE state-changing request as proof for finding {finding_id}: {req['method']} {pub['url']} "
-                  f"({shown(pub)}; session {pub['session'] or 'none'}; request sha256 {digest}). Recorded undo: "
-                  f"{back['method']} {pub_undo['url']} ({shown(pub_undo)}). The approval covers this exact request "
-                  "and is used up by one send.")
-        from . import standing
+                  f"({shown(pub)}; session {pub['session'] or 'none'}; request sha256 {digest}). {undo_text}. "
+                  "The approval covers this exact request and is used up by one send.")
         prior = standing.reuse(store, run, scope, KIND, str(finding_id), action, category) if category else None
         if prior:                                       # the same request, approved already and not sent yet
             return {"run_id": run_id, "decision_id": prior[0]["id"], "finding_id": str(finding_id),
@@ -143,6 +175,25 @@ def propose(run_id, finding_id, request, undo, category):
                         "one send_request with state_changing true and this finding_id is allowed."}
     finally:
         store.close()
+
+
+def consume_undo(store: Store, run_id: str, decision_id: str, digest: str) -> dict:
+    """The recorded undo of a state change that was sent, matched to this exact request and marked sent. One send.
+    Returns {decision_id, method}: the caller may send that method even where the manifest's list leaves it out."""
+    req = _requested(store, str(decision_id))
+    sent = store.conn.execute("SELECT 1 FROM events WHERE run_id=? AND type='state_change.sent' AND "
+                              "json_extract(payload_json,'$.decision_id')=?", (run_id, str(decision_id))).fetchone()
+    if not req or not sent:
+        raise OpError(f"{decision_id} is not a state change this run sent; undo_of names the decision_id of one",
+                      "undo_not_recorded")
+    undo = req.get("undo") or {}
+    if not undo.get("sha256") or undo["sha256"] != digest:
+        raise OpError("this is not the undo recorded with that state change (method, url, headers, body and session "
+                      "must be the same)", "undo_mismatch")
+    if store.conn.execute("SELECT 1 FROM events WHERE run_id=? AND type='state_change.undo_sent' AND "
+                          "json_extract(payload_json,'$.decision_id')=?", (run_id, str(decision_id))).fetchone():
+        raise OpError("the undo of that state change was already sent", "already_used")
+    return {"decision_id": str(decision_id), "method": undo["method"]}
 
 
 def _requested(store: Store, decision_id: str) -> dict | None:

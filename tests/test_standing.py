@@ -26,7 +26,8 @@ class Unticking(FakeProvider):
         self.untick = set(untick)
 
     def confirm_options(self, proposal):
-        return "approved", [o["id"] for o in proposal.get("options") or [] if o["id"] not in self.untick]
+        return "approved", [o["id"] for o in proposal.get("options") or []
+                            if o["id"] not in self.untick and o.get("default") is not False]
 
 
 def scope_with(section, **more):
@@ -108,7 +109,7 @@ def test_the_popup_lists_each_entry_with_its_number_and_its_own_tick_box(workspa
         store.close()
     assert p["options_title"] == "Steps approved up front (untick any you do not grant)"
     labels = {o["id"]: o["label"] for o in p["options"]}
-    assert set(labels) == {"standing:proof_markers", "standing:state_changes"}
+    assert set(labels) == {"standing:proof_markers", "standing:state_changes", "approval:master"}
     assert labels["standing:proof_markers"].startswith("Up to 2 proof markers") and "without asking again" in labels["standing:proof_markers"]
     assert labels["standing:state_changes"].startswith("Up to 1 state-changing")
     assert "APPROVED UP FRONT" in p["action"] and "Past its number AIRT asks you again" in p["action"]

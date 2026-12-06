@@ -3,6 +3,24 @@
 What changed for the analyst in each release, newest first. AIRT only tests targets you are authorized to test; every
 release keeps the same limits: scope from the manifest, a run-level approval for active work, secrets never in results or logs.
 
+## 2.6.4 (2026-12-06)
+
+- **Master approval.** The run's approval popup has a switch at the top. General approval is what AIRT did before:
+  a step that changes state asks you each time, or draws on a number you ticked. Master approval approves all of
+  those steps when you click Approve, for the whole run and inside the scope: state-changing proofs and their undo
+  requests, proof markers, consequential checklist steps and identity checks of leaked credentials, each only where
+  the manifest switches that kind of step on. The run no longer stops to wait for a second popup. Each step is
+  still a decision on record (`approved_via: master`, with your authorization's id), and the report has a new
+  section, "Steps approved up front", that lists them with what became of each undo. `approval: master` in the
+  manifest, or the Master approval box on the console's New engagement page, sets where the switch starts; your
+  click in the popup decides. `authz_status` shows `approval: master` or `general`. Master approval does not widen
+  the scope, lift a budget or the engagement window, confirm a finding or decide a retest. On a production
+  manifest the popup says so in capitals.
+- **The undo of a state change has its own send.** `send_request` takes `undo_of` (the decision id of a state
+  change the run sent): it sends that step's recorded undo, once, and refuses any other request. Under master
+  approval the undo may use a method the manifest's list leaves out (a `DELETE` that removes AIRT's own record),
+  and a step nothing reverses is recorded with `undo: {"none": "<why>"}` and its reason.
+
 ## 2.6.3 (2026-12-06)
 
 - **Sweeps reach path ids, JSON fields and GraphQL arguments.** `sweep_param` and `sweep_surface` could only vary a

@@ -219,8 +219,8 @@ def _apply(store: Store, run, eng, request: dict, ref: str) -> dict:
             rebound = again["id"]
             if new_scope.net.requested_powers():        # the ticks carry over: an amendment grants no new power
                 authz.record_grants(store, again, new_scope.net.requested_powers(), old_powers, via="amend_scope")
-            if standing.requested(new_scope):           # so do the steps approved up front, with their count
-                standing.carry(store, old_auth["id"], again, new_scope)
+            # so do the steps approved up front, with their count, and the approval switch
+            standing.carry(store, old_auth["id"], again, new_scope)
         store.emit(run["run_id"], "scope.amended", {
             "id": request["id"], "old_digest": old_digest, "new_digest": new_digest,
             "added_origins": request["origins"], "added_paths": request["paths"],

@@ -5,7 +5,7 @@
 **A guarded harness for AI-driven web penetration testing.**
 The model does the testing. AIRT enforces scope, depth and proof. You approve what matters.
 
-![version](https://img.shields.io/badge/version-2.6.3-1E3A5F)
+![version](https://img.shields.io/badge/version-2.6.4-1E3A5F)
 ![license](https://img.shields.io/badge/license-MIT-2DA44E)
 ![python](https://img.shields.io/badge/python-3.11%2B-0969DA)
 ![ci](https://img.shields.io/github/actions/workflow/status/suramya12/airt/ci.yml?label=ci)

@@ -11,7 +11,7 @@ import html
 import io
 import re
 
-from . import report_components, report_drift, report_markers, report_paths, report_reach, report_scorecard, report_surface
+from . import report_approvals, report_components, report_drift, report_markers, report_paths, report_reach, report_scorecard, report_surface
 from .common import OpError, local_stamp, time_display
 
 BLUE, DARK, BORDER, INK = "1F4E79", "1F4E79", "2E75B6", "1A1A1A"
@@ -276,6 +276,8 @@ def build_html(d: dict, ctx: dict, pngs: dict) -> str:
         b.append(report_scorecard.render_html(d["detection_scorecard"]))
     if report_markers.has_section(d.get("proof_markers")):
         b.append(report_markers.render_html(d["proof_markers"]))
+    if report_approvals.has_section(d.get("approved_up_front")):
+        b.append(report_approvals.render_html(d["approved_up_front"]))
     if report_drift.has_section(d.get("drift")):
         b.append(report_drift.render_html(d["drift"]))
     if d.get("components"):
@@ -618,6 +620,8 @@ def build_docx(d: dict, ctx: dict, pngs: dict, path) -> None:
         report_scorecard.render_docx(doc, _docx_table, d["detection_scorecard"])
     if report_markers.has_section(d.get("proof_markers")):
         report_markers.render_docx(doc, _docx_table, d["proof_markers"])
+    if report_approvals.has_section(d.get("approved_up_front")):
+        report_approvals.render_docx(doc, _docx_table, d["approved_up_front"])
     if report_drift.has_section(d.get("drift")):
         report_drift.render_docx(doc, _docx_table, d["drift"])
     if d.get("components"):

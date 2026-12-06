@@ -423,7 +423,7 @@ def _prime(store: Store, run_id: str, session: str, url: str, prime_url) -> dict
 
 def perform(store: Store, run_id, method, url, headers=None, body=None, row_id=None, purpose=None, match=None,
             body_offset=None, body_length=None, follow_redirects=False, session=None, save_body=False,
-            capture_token=None, prime_url=None):
+            capture_token=None, prime_url=None, undo_method=None):
     """Send one model-written request under every send_request rule (op authorization, scope, window,
     budget, pause, method and header rules, redirect handling) and store it as evidence. Returns
     (the send_request result, detail) where detail also carries the unscrubbed body text for
@@ -449,7 +449,7 @@ def perform(store: Store, run_id, method, url, headers=None, body=None, row_id=N
     if run["status"] in ("paused", "stopping", "stopped"):
         raise OpError(f"run {run_id} is {run['status']}; nothing is sent until it is resumed", "run_not_active")
     method = str(method).upper().strip()
-    if method not in mr["methods"]:
+    if method not in mr["methods"] and method != undo_method:      # undo_method: the recorded undo of a sent step
         raise OpError(f"method {method} is not allowed; manifest allows {mr['methods']}", "method_blocked")
     url = str(url).strip()
     if len(url) > MAX_URL:
@@ -689,7 +689,7 @@ def _save_body(store: Store, run_id: str, evidence_id: str, text: str, capture_t
 @op(("run_id", "method", "url"),
     ("headers", "body", "row_id", "purpose", "match", "body_offset", "body_length", "follow_redirects", "session",
      "test_class", "test_param", "test_family", "save_body", "capture_token", "prime_url",
-     "state_changing", "finding_id", "before_evidence_id"),
+     "state_changing", "finding_id", "before_evidence_id", "undo_of"),
     "Send ONE HTTP request you wrote (your own payload) to an in-scope URL and get the response. "
     "Only on manifests with model_requests enabled, after the analyst's run approval. Redirects are "
     "not followed unless follow_redirects is true (up to 5 hops, each checked against scope; the first "
@@ -720,12 +720,14 @@ def _save_body(store: Store, run_id: str, evidence_id: str, text: str, capture_t
     "in the result says when a failing POST may still have signed in. state_changing true (with finding_id) marks "
     "a transfer or account or user change: it needs the analyst's approved decision for that exact request "
     "(request_state_change first), is allowed once, and records the undo request; before_evidence_id cites your "
-    "earlier read. state_changing and follow_redirects cannot be used together.",
+    "earlier read. state_changing and follow_redirects cannot be used together. undo_of (the decision_id of a "
+    "state change this run sent) sends that step's recorded undo, once: the request must be the recorded one, "
+    "and its method is let through even where the manifest's list leaves it out.",
     exposure="active")
 def send_request(run_id, method, url, headers=None, body=None, row_id=None, purpose=None, match=None,
                  body_offset=None, body_length=None, follow_redirects=False, session=None,
                  test_class=None, test_param=None, test_family=None, save_body=False, capture_token=None,
-                 prime_url=None, state_changing=False, finding_id=None, before_evidence_id=None):
+                 prime_url=None, state_changing=False, finding_id=None, before_evidence_id=None, undo_of=None):
     from . import coverage, state_change
     if test_class not in (None, "") and str(test_class).strip() not in coverage.class_order():
         raise OpError(f"test_class must be one of {coverage.class_order()}", "bad_input")
@@ -747,9 +749,20 @@ def send_request(run_id, method, url, headers=None, body=None, row_id=None, purp
                 str(method), str(url), _headers(headers), body, session))
         elif finding_id not in (None, "") or before_evidence_id not in (None, ""):
             raise OpError("finding_id and before_evidence_id apply only with state_changing true", "bad_input")
+        undone = None
+        if undo_of not in (None, ""):
+            if approved or truthy(follow_redirects):
+                raise OpError("undo_of cannot be used with state_changing or follow_redirects", "bad_input")
+            undone = state_change.consume_undo(store, run_id, str(undo_of).strip(), state_change.request_hash(
+                str(method), str(url), _headers(headers), body, session))
         out, detail = perform(store, run_id, method, url, headers, body, row_id, purpose, match,
                               body_offset, body_length, follow_redirects, session, save_body, capture_token,
-                              prime_url)
+                              prime_url, undo_method=undone["method"] if undone else None)
+        if undone:
+            store.emit(run_id, "state_change.undo_sent", {"decision_id": undone["decision_id"],
+                                                          "evidence_id": out["evidence_id"], "status": out["status"]})
+            out["undo_of"] = {"decision_id": undone["decision_id"], "evidence_id": out["evidence_id"],
+                              "note": "the recorded undo is sent; it cannot be sent again"}
         if approved:
             note = {"decision_id": approved["decision"]["id"], "finding_id": str(finding_id).strip(),
                     "evidence_id": out["evidence_id"], "status": out["status"],
@@ -757,7 +770,9 @@ def send_request(run_id, method, url, headers=None, body=None, row_id=None, purp
                     "undo": approved["requested"]["undo"], "request_sha256": approved["requested"]["request_sha256"]}
             store.emit(run_id, "state_change.sent", note)
             out["state_change"] = {**note, "note": "this approval is used up. Cite the evidence ids as before and "
-                                   "after proof; the recorded undo is yours to send with a normal send_request."}
+                                   "after proof; the recorded undo is yours to send: the same send_request with "
+                                   "undo_of set to this decision_id (that also lets a method through that the "
+                                   "manifest's list leaves out)."}
         from . import waf                       # a firewall block is labelled and kept out of the depth count
         blocked = waf.observe(store, run_id, str(method), str(url).strip(), detail, out, test_class, test_param, test_family)
         try:                                    # a secret the target leaked reaches the model masked, never whole
