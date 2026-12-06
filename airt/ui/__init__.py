@@ -832,6 +832,13 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(401, {"error": "Local chat token required."})
         return False
 
+    def drain(self):
+        """Read the body of a request that was refused (bounded). Closing with it unread resets the connection on
+        Windows, and the sender may never see the refusal."""
+        length = self.headers.get("Content-Length", "")
+        if self.command == "POST" and length.isdigit():
+            self.rfile.read(min(int(length), MAX_BODY))
+
     def do_GET(self):
         self.handle_api(False)
 
@@ -840,6 +847,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def handle_api(self, post):
         if not self.permitted():
+            self.drain()
             return
         try:
             if not post:

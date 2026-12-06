@@ -5,6 +5,15 @@ release keeps the same limits: scope from the manifest, a run-level approval for
 
 ## 2.6.3 (2026-12-06)
 
+- **Sweeps reach path ids, JSON fields and GraphQL arguments.** `sweep_param` and `sweep_surface` could only vary a
+  query or form field or a top-level JSON key. They now vary the last `{id}` segment of a path (`GET /item/{id}`, one
+  segment, so the path keeps its shape), nested JSON fields by dotted name (`user.email`, up to three levels), and
+  the string arguments of a GraphQL operation (a literal in the query text, or a value in `variables`; numbers are
+  left to the access-control cells). A sweep starts from the newest request of the run that went to the surface,
+  was answered below 400 and carries the parameter, so a surface with both form and JSON fields, or a `/graphql`
+  endpoint with many operations, is swept with a request the application accepts. A hand-written probe whose id
+  segment is the payload counts for the surface's `{id}` cell instead of starting a surface of its own. A cell whose
+  parameter has no place in any request AIRT can build is skipped and counted in `cells_skipped`, never counted as swept.
 - **An autonomous run goes on behind a sign-in it gets past.** A black-box run with no account used to prove a
   sign-in flaw and stop there, so nothing the sign-in protects was tested. In autonomous mode the model now sends
   that sign-in request once more with `session=gained:<name>`. AIRT keeps the cookies the application sets,

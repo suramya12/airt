@@ -17,12 +17,13 @@ import secrets
 import sys
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
+from itertools import islice
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
 import yaml
 
-from . import findings, redact
+from . import findings, graphql_args, redact
 from .common import OpError, data_root, now_iso
 from .ops import op
 from .scope import load_manifest
@@ -218,7 +219,7 @@ def _clean_params(params) -> list[dict]:
             continue
         loc = str(p.get("location") or "query").lower()
         out.append({"name": redact.scrub(str(p["name"]).strip())[:80],
-                    "location": loc if loc in ("query", "body", "path", "json", "header") else "query",
+                    "location": loc if loc in ("query", "body", "path", "json", "header", "graphql") else "query",
                     "type_hint": str(p.get("type_hint") or "text").lower()[:20]})
     return out[:100]
 
@@ -242,6 +243,9 @@ def cells_for(method: str, template: str, params: list[dict]) -> list[tuple[str,
     for p in params:
         n, low, loc, hint = p["name"], p["name"].lower(), p["location"], p.get("type_hint") or "text"
         if loc == "header" or hint in SKIP_HINTS or hint == "file":
+            continue
+        if loc == "graphql" and hint == "numeric":      # a typed Int argument cannot carry text: access control only
+            cells += [(n, c) for c in R.get("idor_cells", [])]
             continue
         cells += [(n, c) for c in R.get("every_param", [])]
         if loc == "body" and m in ("POST", "PUT", "PATCH"):
@@ -352,6 +356,53 @@ def provenance_summary(conn, run_id: str) -> dict:
     return {"provenance_counts": counts, "source_only": redact.scrub(source_only)}
 
 
+MAX_JSON_DEPTH = 3          # levels of nested objects whose fields become parameters (user.address.city)
+
+
+def json_path(doc, name: str) -> list[str] | None:
+    """The key path of a parameter name in a parsed JSON object. A name may be dotted (user.email) for a field of a
+    nested object; a key that itself holds a dot is tried first. None when the object has no such field."""
+    if not isinstance(doc, dict):
+        return None
+    if name in doc:
+        return [name]
+    for i, ch in enumerate(name):
+        if ch == "." and isinstance(doc.get(name[:i]), dict):
+            rest = json_path(doc[name[:i]], name[i + 1:])
+            if rest:
+                return [name[:i], *rest]
+    return None
+
+
+def json_set(doc: dict, name: str, value) -> None:
+    """Set the field a parameter name stands for. A dotted name no key spells out creates the nested objects."""
+    path = json_path(doc, name)
+    if path is not None:
+        node = doc
+        for key in path[:-1]:
+            node = node[key]
+        node[path[-1]] = value
+        return
+    parts, node = name.split("."), doc
+    for i, key in enumerate(parts[:-1]):
+        child = node.setdefault(key, {})
+        if not isinstance(child, dict):
+            node[".".join(parts[i:])] = value
+            return
+        node = child
+    node[parts[-1]] = value
+
+
+def _json_fields(doc: dict, prefix: str = "", depth: int = 1):
+    """The fields of a JSON object as parameters: nested objects give dotted names (a list stays one parameter)."""
+    for k, v in doc.items():
+        if isinstance(v, dict) and v and depth < MAX_JSON_DEPTH:
+            yield from _json_fields(v, f"{prefix}{k}.", depth + 1)
+        else:
+            yield {"name": redact.scrub(f"{prefix}{k}")[:80], "location": "json",
+                   "type_hint": "numeric" if isinstance(v, (int, float)) and not isinstance(v, bool) else "text"}
+
+
 def _body_params(body) -> list[dict]:
     if body in (None, ""):
         return []
@@ -359,9 +410,10 @@ def _body_params(body) -> list[dict]:
     try:
         doc = json.loads(text)
         if isinstance(doc, dict):
-            return [{"name": redact.scrub(str(k))[:80], "location": "json",
-                     "type_hint": "numeric" if isinstance(v, (int, float)) and not isinstance(v, bool) else "text"}
-                    for k, v in list(doc.items())[:60]]
+            if graphql_args.parse(doc) is not None:       # the arguments of the operation, not its envelope
+                return [{"name": redact.scrub(a["name"])[:80], "location": "graphql",
+                         "type_hint": "numeric" if a["numeric"] else "text"} for a in graphql_args.arguments(doc)]
+            return list(islice(_json_fields(doc), 60))
     except ValueError:
         pass
     return [{"name": redact.scrub(k)[:80], "location": "body", "type_hint": _hint(v)}
@@ -380,6 +432,19 @@ def _template_of(url: str) -> str:
         return path_template(urlsplit(url).path or "/")
     except ValueError:
         return ""
+
+
+def _id_twin(store: Store, run_id: str, method: str, url: str) -> str | None:
+    """The id of the one surface of this run and method that a probe with a made-up id segment stands for: same number
+    of path segments, at least one {id}, and every other segment equal to the URL's. None when none or several fit."""
+    segs = urlsplit(url).path.split("/")
+    fits = []
+    for r in store.conn.execute("SELECT id, path_template FROM surface WHERE run_id=? AND method=?",
+                                (run_id, method.upper())):
+        tpl = r["path_template"].split("/")
+        if len(tpl) == len(segs) and "{id}" in tpl and all(t == "{id}" or t == s for t, s in zip(tpl, segs)):
+            fits.append(r["id"])
+    return fits[0] if len(fits) == 1 else None
 
 
 def note_request(store: Store, scope, run_id: str, method: str, url: str, body, evidence_id: str,
@@ -403,6 +468,8 @@ def note_request(store: Store, scope, run_id: str, method: str, url: str, body, 
     if tp and tp != "*" and not wf and not any(p["name"] == tp for p in params):
         params.append({"name": redact.scrub(tp)[:80], "location": "query" if method.upper() in ("GET", "HEAD", "DELETE")
                        else "body", "type_hint": "text"})
+    if tp == "{id}":
+        params = [{**p, "location": "path"} if p["name"] == tp else p for p in params]
     asked = None
     if method.upper() in ASKING_METHODS and not wf and not store.conn.execute(
             "SELECT 1 FROM surface WHERE run_id=? AND method=? AND path_template=?",
@@ -425,14 +492,18 @@ def note_request(store: Store, scope, run_id: str, method: str, url: str, body, 
         # target did not serve starts no surface.
         known = store.conn.execute("SELECT 1 FROM surface WHERE run_id=? AND method=? AND path_template=?",
                                    (run_id, method.upper(), _template_of(url))).fetchone()
-        if not known and status in PROBE_MISS:
+        twin = None if known or tp != "{id}" else _id_twin(store, run_id, method, url)
+        if not known and not twin and status in PROBE_MISS:
             return {"surface_id": None, "new_cells": 0,
                     "note": "the path of this probe is not a known surface and the target did not serve it: nothing "
                             "was added to the matrix. To count the request for a cell, send it to that surface's path; add a "
                             "real path with add_surface or a plain request first."}
-        params = [p for p in params if p["name"] == tp]
-        sid, new = register_surface(store, scope, run_id, method, url, params, "send_request",
-                                    example=blank_query(url), only_named=True)
+        if twin:
+            sid, new = twin, 0                  # the probe's id segment is the payload: it tests this surface's {id}
+        else:
+            params = [p for p in params if p["name"] == tp]
+            sid, new = register_surface(store, scope, run_id, method, url, params, "send_request",
+                                        example=blank_query(url), only_named=True)
     else:
         sid, new = register_surface(store, scope, run_id, method, url, params, "send_request",
                                     example=blank_query(url))
