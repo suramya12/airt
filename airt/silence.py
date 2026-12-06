@@ -67,8 +67,25 @@ def _other_activity(store: Store, run_id: str, event_id: int, began: str) -> dic
     return dict(sorted(counts.items()))
 
 
-def streaks(store: Store, run_id: str) -> list[dict]:
-    """The latest (at most KEEP_STREAKS) stretches in which requests stopped being answered, oldest first."""
+MAX_UNANSWERED = 10          # unanswered requests listed per stretch in the report
+KEEP_UNANSWERED = 200        # unanswered requests kept per stretch while reading the events
+
+
+def _bare(url) -> str:
+    """The URL without its query string and fragment."""
+    p = urllib.parse.urlsplit(str(url or ""))
+    return urllib.parse.urlunsplit((p.scheme, p.netloc, p.path, "", ""))
+
+
+def _unanswered(row, p: dict) -> dict:
+    return {"fingerprint": p.get("fingerprint") or None, "method": str(p.get("method") or ""), "url": _bare(p.get("url")),
+            "purpose": str(p.get("purpose") or "")[:200], "test_class": p.get("test_class") or None,
+            "test_family": p.get("test_family") or None, "evidence_id": p.get("evidence_id") or None,
+            "at": row["ts_utc"]}
+
+
+def _stretches(store: Store, run_id: str) -> list[dict]:
+    """Every stretch of the run in which requests stopped being answered, oldest first."""
     found: list[dict] = []
     answered: deque = deque(maxlen=BEFORE)
     cur: dict | None = None
@@ -82,8 +99,11 @@ def streaks(store: Store, run_id: str) -> list[dict]:
             continue
         if p.get("error"):
             if cur is None:
-                cur = {"began": row["ts_utc"], "event": row["id"], "unanswered": 0, "before": list(answered)}
+                cur = {"began": row["ts_utc"], "event": row["id"], "unanswered": 0, "before": list(answered),
+                       "requests": []}
             cur["unanswered"] += 1
+            if len(cur["requests"]) < KEEP_UNANSWERED:
+                cur["requests"].append(_unanswered(row, p))
         elif p.get("evidence"):
             if cur is not None and cur["unanswered"] >= HEALTH_ERROR_THRESHOLD:
                 found.append({**cur, "ended": row["ts_utc"]})
@@ -93,7 +113,26 @@ def streaks(store: Store, run_id: str) -> list[dict]:
                              "evidence_id": p["evidence"]})
     if cur is not None and cur["unanswered"] >= HEALTH_ERROR_THRESHOLD:
         found.append({**cur, "ended": None})
-    found = found[-KEEP_STREAKS:]
+    return found
+
+
+def suspects(store: Store, run_id: str) -> list[dict]:
+    """The requests a stretch of silence may owe its start to: the first unanswered request of every stretch that
+    reached HEALTH_ERROR_THRESHOLD when it was a test (it carries a class), and every other unanswered request of it
+    whose class makes the server do work for the request (batch.SERVER_WORK_CLASSES). A plain request (a page load, a
+    health canary) is never a suspect: a target that went down for its own reasons must not close the run's ordinary
+    traffic. Several requests in flight at once make the first one a guess."""
+    from .batch import SERVER_WORK_CLASSES
+    out: list[dict] = []
+    for s in _stretches(store, run_id):
+        out += [r for i, r in enumerate(s["requests"])
+                if (i == 0 and r["test_class"]) or r["test_class"] in SERVER_WORK_CLASSES]
+    return out
+
+
+def streaks(store: Store, run_id: str) -> list[dict]:
+    """The latest (at most KEEP_STREAKS) stretches in which requests stopped being answered, oldest first."""
+    found = _stretches(store, run_id)[-KEEP_STREAKS:]
     classes = _attempts(store, run_id, {r["evidence_id"] for s in found for r in s["before"]})
     out = []
     for s in found:
@@ -102,6 +141,7 @@ def streaks(store: Store, run_id: str) -> list[dict]:
                    "test_family": classes.get(r["evidence_id"], (None, None))[1],
                    "session": r["session"], "evidence_id": r["evidence_id"]} for r in s["before"]]
         out.append({"began": s["began"], "ended": s["ended"], "unanswered": s["unanswered"], "before": before,
+                    "unanswered_requests": s["requests"][:MAX_UNANSWERED],
                     "classes_before": dict(Counter(r["test_class"] or "none" for r in before)),
                     "other_activity": _other_activity(store, run_id, s["event"], s["began"])})
     return out

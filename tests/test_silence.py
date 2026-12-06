@@ -16,6 +16,7 @@ class Rig:
     def __init__(self, workspace, monkeypatch):
         self.ws, self.run_id = make_run(workspace)
         self.clock = datetime(2026, 12, 3, tzinfo=timezone.utc)
+        self.lost = 0
         monkeypatch.setattr(auditlog, "now_iso", self.now)
         monkeypatch.setattr(probe, "now_iso", self.now)
         self.fetch = Mock(return_value=(200, Message(), b"local response", 1))
@@ -38,7 +39,8 @@ class Rig:
     def go_silent(self):
         self.fetch.side_effect = OSError("offline fixture")
         for _ in range(probe.HEALTH_ERROR_THRESHOLD):
-            assert not self.send("/lost?" + SECRET_QUERY)[0]
+            self.lost += 1
+            assert not self.send(f"/lost/{self.lost}?" + SECRET_QUERY)[0]
 
     def streaks(self):
         store = Store(self.ws.data)

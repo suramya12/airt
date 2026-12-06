@@ -13,6 +13,7 @@ import threading
 import time
 import unicodedata
 import webbrowser
+from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -462,6 +463,41 @@ def _event_summary(type_, payload_json):
     return " ".join(parts) or type_
 
 
+_NAMES: dict = {}
+
+
+def _scope_label(path, scope_id):
+    """(name, target) of a manifest: its optional name, else its engagement id, else the scope id; the target is the
+    first in-scope origin (scheme, host and port only). Read-only; cached until the file changes."""
+    try:
+        stamp = Path(path).stat().st_mtime_ns
+        if _NAMES.get(path, (None,))[0] == stamp:
+            return _NAMES[path][1]
+        scope = load_manifest(path)
+        name = scope.data.get("name")
+        label = (" ".join(name.split()) if isinstance(name, str) and name.strip() else scope.engagement_id,
+                 scope.origins[0] if scope.origins else "")
+        _NAMES[path] = (stamp, label)
+        return label
+    except (OpError, OSError, TypeError):
+        return scope_id or "", ""
+
+
+def run_details():
+    """One entry per run, newest first: id, the engagement's name, the first in-scope origin, status and start time.
+    Read-only; the console shows which assessment a tab is on."""
+    with closing(Store(data_root())) as store:
+        rows = store.conn.execute(
+            "SELECT r.run_id, r.status, r.created_at, e.scope_id, e.manifest_path FROM runs r "
+            "LEFT JOIN engagements e ON e.id=r.engagement_id ORDER BY r.rowid DESC").fetchall()
+    out = []
+    for run_id, status, started, scope_id, path in rows:
+        name, target = _scope_label(path, scope_id) if path else (scope_id or "", "")
+        out.append({"run_id": run_id, "engagement_name": name or scope_id or run_id, "target": target,
+                    "status": status, "started_at": started})
+    return out
+
+
 def run_events(run_id, after, limit):
     """Read-only view of a run's event log for the activity viewer. Never returns payload_json or hashes."""
     uri = (data_root() / "airt.db").resolve().as_uri() + "?mode=ro"
@@ -865,7 +901,7 @@ class Handler(BaseHTTPRequestHandler):
                 if self.path == "/state":
                     with self.server.lock:
                         self.respond(200, {"chat": _public_settings(), "presets": PRESETS, "runs": chat.runs(),
-                                           "chats": chat.list_chats(), "keychain": _backend() is not None,
+                                           "run_details": run_details(), "chats": chat.list_chats(), "keychain": _backend() is not None,
                                            "efforts": _efforts(), "recon_presets": _recon_presets(),
                                            "check_providers": secretcheck.provider_ids()})
                     return

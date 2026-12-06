@@ -169,7 +169,7 @@ When a step is GUI-only (Burp Repeater, ZAP report export, a human-like browser 
 ## Hard stops (never work around them)
 
 - `out_of_scope`, `out_of_window`, `budget_exhausted`, `method_blocked`, `header_blocked`,
-  `run_not_active`, `active_not_authorized`, a 403 with `X-AIRT-Blocked`, or a refused tunnel are
+  `run_not_active`, `active_not_authorized`, `preceded_outage`, `not_sent`, a 403 with `X-AIRT-Blocked`, or a refused tunnel are
   final. Do not retry with other flags, other hosts, `--noproxy`, raw sockets, or your own shell.
   Record the affected cells as `blocked` with the refusal code.
 - Pause and stop from the analyst end your work at once.

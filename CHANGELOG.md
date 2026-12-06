@@ -88,6 +88,16 @@ release keeps the same limits: scope from the manifest, a run-level approval for
   opens the page that shows a stored value and says whether script ran. `validate_finding` accepts an executed browser
   check as the replay. The model never writes the value, and every page load passes the scope router and the request
   budget.
+- **The console says which assessment it shows.** The header names the engagement and the target's host and port,
+  the browser tab is titled the same way, and the console opens on the run that is running (else the newest run), so
+  telemetry shows without a click. A run you pick yourself is never replaced.
+- **An outage one of AIRT's own requests caused is contained.** A request that gets no answer is now kept as evidence
+  (status empty, "no answer") with its purpose, class, family and a fingerprint. A batch of `send_requests` stops at its
+  first unanswered request (the rest come back `not_sent`, with `stopped_at`), and a batch holding a request that makes
+  the server work (SSRF, XXE, command injection, file upload, deserialization, a timing family, a multipart body) goes
+  one at a time. The test request that began a stretch of silence is refused `preceded_outage` for the rest of the run (a plain
+  page load or health check never is);
+  `target_health` lists these `suspects` and the report section "Before the target stopped answering" names them.
 
 ## 2.6.3 (2026-12-06)
 

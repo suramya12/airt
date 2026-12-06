@@ -79,7 +79,7 @@ evidence shows.
   `follow_redirects`, each hop scope-checked), the method allowlist, a request budget, no Cookie or Authorization header (a `Host` header may carry a name nobody
   owns, such as `check.invalid`, or a host of this scope), size caps, and nothing while
   the run is paused. A refusal (`out_of_scope`, `method_blocked`, `header_blocked`,
-  `budget_exhausted`) is final: do not retry around it.
+  `budget_exhausted`, `preceded_outage`) is final: do not retry around it.
 - Requests go out without a session unless you pass `session=<name>`. To test as a signed-in user,
   call `session_from_account` (it signs in with AIRT's own browser journey and keeps the cookies in
   the jar `account:<alias>`); `session_list` shows names and flags, never cookie values. Keep payloads proportionate: prove the issue with a minimal,
@@ -334,6 +334,13 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   it is no test of the application and does not count toward depth. Never reshape a request to get past the
   firewall. When only blocked requests reached a cell, close it as `blocked` with the code `waf_blocked` and say
   what the firewall stopped; `coverage_status.waf` counts the blocks.
+- **Requests that get no answer.** `send_requests` stops at the first request that gets no answer: the items not yet
+  started come back `not_sent`, and `stopped_at` names the first one. A batch with an item that makes the server work
+  (ssrf, xxe, command_injection, file_upload, deserialization, a timing family, a multipart body) goes one at a time
+  (`sequential: server_work`). After any request with no answer call `target_health` before anything else: its
+  `suspects` list the requests that may have caused it. A test request that began a stretch of silence is refused
+  `preceded_outage` in this run. Record the outage once as an availability observation with the evidence id of the
+  request that got no answer; never send it again and never alter it to get past the refusal.
 - **Components and leaked secrets.** `list_components` lists what the target runs and each known-vulnerable version
   as a lead with a harmless confirmation step. `secrets_seen` on a result and `list_secrets` list keys and tokens the
   target leaked, masked. Both are leads: confirm, report (the masked form only), and never use a found value.
