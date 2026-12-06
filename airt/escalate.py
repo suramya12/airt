@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import secrets
 
-from . import coverage, findings, paths, redact
+from . import coverage, findings, impact_step, paths, redact
 from .common import OpError, data_root, now_iso
 from .ops import op
 from .store import Store
@@ -58,6 +58,9 @@ def plan_escalation(finding_id):
                  "affected": insts, "related_findings": related[:MAX_RELATED],
                  "shared_notes": notes, "chained_from": view["chained_from"], "stack_skills": stack,
                  "stop_lines": [s for s in paths.stop_lines(store, run_id) if s.get("finding_id") == f["id"]]}
+        step = impact_step.catalog().get(cls or "")
+        if step:
+            brief["impact_step"] = {"ask": " ".join(str(step["ask"]).split()), "step": " ".join(str(step["step"]).split())}
         brief["prompt"] = (
             f"Escalation pass for {f['id']} '{f['title']}' ({f['severity']}, class {cls or 'unknown'}). Read "
             f"{skill or 'the airt-playbooks index'} (read_skill with run_id, section 'Chain ideas'). For each idea "
@@ -65,6 +68,8 @@ def plan_escalation(finding_id):
                 "the recon operations or send_request on in-scope hosts and URLs only, minimal and non-destructive. "
                 if cls in coverage.infra_classes() else
                 "send_request on in-scope URLs only, minimal and non-destructive, on your own test accounts. ")
+            + ("Take the impact step first (impact_step: what the flaw gives an attacker, and the harmless way to show "
+               "it), then record_impact with its evidence. " if step else "")
             + (f"The target's stack packs ({', '.join(stack)}) say under 'Misconfig classes' what a flaw opens on "
                "this stack and where the stop line is: read them too. " if stack else "")
             + "When an idea gives new proof, record it with "

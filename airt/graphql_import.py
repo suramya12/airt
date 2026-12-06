@@ -533,8 +533,38 @@ FAMILY_FOR = {"alias": "alias_batch_limits", "batch": "alias_batch_limits", "dup
 STOP_CODES = RUN_LEVEL | {"network_error", "preceded_outage"}
 
 
-def _plan(url: str, cat: dict) -> list[dict]:
-    """The fixed probes, in order. Each selects `__typename` or walks the `ofType` chain of one introspection type."""
+def misspelled(name: str) -> str | None:
+    """`name` with one inner letter dropped (the middle one), or None when the name is too short to keep its ends."""
+    if not re.fullmatch(r"[_A-Za-z]\w{2,}", name or ""):
+        return None
+    cut = len(name) // 2
+    return name[:cut] + name[cut + 1:]
+
+
+def suggestion_word(store: Store, run_id: str, url: str, cat: dict) -> str:
+    """The word the field_suggestions probe sends: a real root query field of this endpoint, misspelled by dropping one
+    inner letter (the first by name that gives a word no operation uses), else the catalog's fallback word."""
+    base = coverage.path_template(urlsplit(url).path or "/")
+    queries: set[str] = set()
+    taken: set[str] = set()
+    for r in store.conn.execute("SELECT path_template FROM surface WHERE run_id=? AND source=? AND path_template LIKE ?",
+                                (run_id, SOURCE, "%#%")):
+        head, _, rest = str(r["path_template"]).partition("#")
+        m = re.fullmatch(r"(query|mutation):([_A-Za-z]\w*)", rest)
+        if head == base and m:
+            taken.add(m.group(2))
+            if m.group(1) == "query":
+                queries.add(m.group(2))
+    for name in sorted(queries):
+        word = misspelled(name)
+        if word and word not in taken:
+            return word
+    return str(cat["probes"]["suggestion_field"])
+
+
+def _plan(url: str, cat: dict, word: str | None = None) -> list[dict]:
+    """The fixed probes, in order. Each selects `__typename` or walks the `ofType` chain of one introspection type;
+    the suggestion probe sends `word` (the catalog's fallback word when none is given)."""
     p = cat["probes"]
     n_alias, n_batch, n_dup, depth = (int(p[k]) for k in ("alias_count", "batch_count", "duplicate_count", "depth"))
     plain = str(p["query_text"])
@@ -550,7 +580,7 @@ def _plan(url: str, cat: dict) -> list[dict]:
         post("batch", [{"query": plain}] * n_batch, n_batch),
         post("duplicate", {"query": "{ " + " ".join(["__typename"] * n_dup) + " }"}, n_dup),
         post("depth", {"query": chain}, depth),
-        post("suggestion", {"query": "{ " + str(p["suggestion_field"]) + " }"}, 1),
+        post("suggestion", {"query": "{ " + str(word or p["suggestion_field"]) + " }"}, 1),
         {"kind": "transport_get", "method": "GET", "url": f"{url}?{urlencode({'query': plain})}", "headers": {},
          "body": None, "count": 1},
         {"kind": "transport_form", "method": "POST", "url": url,
@@ -658,7 +688,8 @@ def _record_attempt(store: Store, run_id: str, sid: str, family: str, evidence_i
     "Check a GraphQL endpoint's limits with AIRT's own fixed, harmless probes, one request at a time: a document of "
     "N aliases of __typename, a JSON array of N such documents, __typename repeated N times (family "
     "alias_batch_limits), one introspection type walked N levels down its ofType chain (depth_limit), one "
-    "misspelled root field to see whether the error names a real one (field_suggestions), GET on the endpoint and on "
+    "misspelled root field (a mapped query field with one inner letter dropped, else the catalog word) to see "
+    "whether the error names a real one (field_suggestions), GET on the endpoint and on "
     "the usual IDE paths in its folder (ide_exposed), and the same document as a GET query string and as a form post "
     "(transport). The numbers and markers are in catalog/graphql.yaml. Each probe records an attempt with its family "
     "on the endpoint's graphql cell and returns an outcome: accepted (the server ran it, or the marker showed: a "
@@ -689,7 +720,7 @@ def graphql_limits(run_id, url=None, session=None):
         probes: list[dict] = []
         stopped = None
         marked = False
-        for plan in _plan(target, cat):
+        for plan in _plan(target, cat, suggestion_word(store, run_id, target, cat)):
             try:
                 out, detail = probe.perform(store, run_id, plan["method"], plan["url"], plan["headers"] or None,
                                             plan["body"], None, f"graphql_limits: {plan['kind']}",

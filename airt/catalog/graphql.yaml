@@ -42,7 +42,7 @@ probes:
   depth: 12              # ofType nesting of one __type query
   depth_type: String     # the introspection type that is walked
   query_text: "{ __typename }"
-  suggestion_field: usrs # one misspelled root field; no schema is read to choose it
+  suggestion_field: usrs # fallback misspelled root field, used only when the run maps no query field of the endpoint
 
 # A hit for field_suggestions: the error text names another field.
 suggestion_markers: ['(?i)did you mean', '(?i)suggestions?:']

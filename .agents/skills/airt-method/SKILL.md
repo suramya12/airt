@@ -66,6 +66,9 @@ it.
 - Sweep: a weakness on one page usually exists on its siblings. Test the class on every surface built the same way
   and attach each hit as an affected URL.
 - Escalate: a proved finding opens new questions (`plan_escalation`). What does this read, write or impersonate?
+- After validate_finding, do the impact step for the class (coverage_status.impact_open): take the harmless step it
+  names, then `record_impact` with the evidence, or record why it stops (`record_stop_line`, or `record_impact` with
+  `not_reachable` / `not_permitted` and a reason).
 - Re-open the parameter: a parameter weak in one class is worth testing for the others that apply.
 
 ## 7. Reflect before finishing

@@ -26,6 +26,21 @@ release keeps the same limits: scope from the manifest, a run-level approval for
   the report. A `confirmed` or `candidate` form becomes a finding through `propose_finding` and `validate_finding`
   (which re-runs the check rather than replaying a request). The caps and the pair list live only in the catalog
   and the model cannot raise them. `autonomy.default_sign_ins: false` removes the power.
+- **A proved flaw must show what it gives an attacker.** In two measured runs AIRT proved a sign-in bypass, a forged
+  token and an injection and never used them. Now a validated finding of a class that leads somewhere (injection,
+  tokens, sign-in and session flaws, access control, file handling, server-side requests; the list is
+  `catalog/impact-steps.yaml`) keeps the run open until its impact step is on record. `coverage_status` lists
+  `impact_open` (up to 10, each with the question and the harmless step: a gained session and one page that needs
+  sign-in, a token answering an identity page, the names of tables or one record, one file; never a password,
+  e-mail or profile change). A gained session that answered a later request, a finding chained from it, a stop line,
+  or the new passive operation `record_impact` closes it: `shown` with evidence ids beyond the proof's own, or
+  `not_reachable` / `not_permitted` with a reason of 20+ characters. `complete_run` refuses with `impact_open`
+  (a hard stop still ends the run), critique gate G12 fails until then, `plan_escalation` carries the question and
+  the step under `impact_step`, and the report adds one line per finding: `Impact shown: yes (evidence ids)` or
+  `Impact shown: not taken: <reason>`.
+- **The field-suggestion probe uses a real field.** `graphql_limits` misspells one query field the run has mapped
+  (one inner letter dropped) instead of a fixed word, so the probe fits the application; the catalog word stays as
+  the fallback for a run that knows no field.
 - **Master approval.** The run's approval popup has a switch at the top. General approval is what AIRT did before:
   a step that changes state asks you each time, or draws on a number you ticked. Master approval approves all of
   those steps when you click Approve, for the whole run and inside the scope: state-changing proofs and their undo
