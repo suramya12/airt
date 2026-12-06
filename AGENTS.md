@@ -47,7 +47,9 @@ evidence shows.
 
 - `authz_status` shows `autonomy: full` when the analyst turned it on. After the run's one popup
   approval, work like a pentester without asking again: look at the UI (`browser_screenshot`,
-  then open the PNG), map the attack surface (`browser_attack_surface`, `browser_crawl`), pick
+  then open the PNG), map the attack surface (`browser_attack_surface`, `browser_crawl`; signed out first,
+  then again with `session` set to each jar from `session_from_account`, so the pages behind the sign-in are
+  mapped too), pick
   the points of attack, send your own payloads (`send_request`), and run shell commands or
   pentest tools (`run_shell`, PowerShell on Windows). Report what you found, with evidence IDs.
 - `run_shell` traffic goes through AIRT's scope proxy (HTTP_PROXY/HTTPS_PROXY are set for you).
@@ -204,9 +206,13 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
 
 - In an autonomous run, AIRT keeps a **coverage matrix**: each page (surface) x parameter x vulnerability class that
   applies is a test cell. `browser_crawl` (call it until `frontier_remaining` is 0), `browser_attack_surface`,
-  `add_surface` and your own `send_request` calls fill it. `coverage_status` lists what is open and the `next` cells.
+  `add_surface` and your own plain `send_request` calls fill it (a request with `test_class` joins the surface it
+  tests and adds nothing it made up). `coverage_status` lists what is open and the `next` cells. It and six other
+  heavy operations answer in a brief view; pass `view: "full"` when you need the detail the result says it cut
+  (with the launcher, `--view brief` gives the same brief view).
 - Work every cell: `send_request` with `test_class` and `test_param`, then `record_coverage` (`tested_clean`,
-  `vulnerable`, `not_applicable` with a reason, `blocked` with the refusal code). `tested_clean` and `vulnerable`
+  `vulnerable`, `not_applicable` with a reason, `blocked` with the refusal code; a surface that only answers a
+  session the run does not have is `blocked` with `needs_session`, never `tested_clean`). `tested_clean` and `vulnerable`
   need evidence from a request to that surface.
 - **Sweep rule**: a hit on one surface is not the end of the class. Test the same class on every other surface in the
   matrix, and list every affected URL on the finding.
@@ -231,8 +237,10 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   fresh control. A `candidate` is not a finding yet: `propose_finding` with its evidence ids, then
   `validate_finding`. A `lead` needs your own follow-up request. `no_signal` counts toward the depth floor and
   proves nothing: where the parameter matters, go deeper by hand (`lookup_payloads` returns more entries to
-  adapt). `needs_session` means the surface wants a signed-in session: pass `session`. A sweep never varies a
-  request to get past a firewall; a blocked family says `blocked`.
+  adapt). `needs_session` means the surface wants a signed-in session: pass `session`. With a session, a form
+  that sets a password is refused with `credential_change`: a sweep there would change the signed-in account's
+  password. Test it with single requests that cannot change the password, or record its cells `blocked` with that
+  code. A sweep never varies a request to get past a firewall; a blocked family says `blocked`.
 - **Workflows and the access matrix.** `add_workflow` records a multi-step flow and its assumptions as
   `business_logic` cells (param `WF1.A1`); break each one with `test_family` requests on your own test accounts.
   With two or more sessions call `access_matrix`, send one request per session and anonymous for each cell, and

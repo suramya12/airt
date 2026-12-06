@@ -1,6 +1,14 @@
 # AIRT operations
 
-Every operation AIRT registers, generated from the code by `scripts/gen_docs.py` (do not edit the table by hand). The model calls these as MCP tools; you can run any of them with the launcher, for example `.irt.ps1 status --run-id <RUN>`. [Back to the README](../README.md).
+Every operation AIRT registers, generated from the code by `scripts/gen_docs.py` (do not edit the table by hand). The model calls these as MCP tools; you can run any of them with the launcher, for example `.\airt.ps1 status --run-id <RUN>`. [Back to the README](../README.md).
+
+## Brief and full results
+
+Seven operations return far more than a model needs on most calls: `coverage_status`, `list_findings`,
+`critique_findings`, `doctor`, `sweep_surface`, `sweep_param` and `record_coverage`. As MCP tools they answer in a
+brief view by default: counts in place of lists, ids in place of whole records, the next 12 open cells. The result
+says `"view": "brief"` and names what it left out in `omitted`. Pass `view: "full"` to the tool for everything. The
+launcher prints the full result; `--view brief` gives it the same brief view.
 
 ## What each operation really does
 

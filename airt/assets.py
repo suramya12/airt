@@ -329,13 +329,29 @@ def require_recon_requested(scope, action: str) -> None:
                       "the analyst add port scanning to the manifest", "recon_not_requested")
 
 
+def recon_blocker(store: Store, run_id: str, scope) -> str | None:
+    """Set when the manifest asks for a port scan, a host still waits for one and this workstation cannot run it:
+    every gated operation would wait for a scan that never comes. coverage_status reports it as the hard stop."""
+    if not recon_expected(scope):
+        return None
+    from . import recon
+    why = recon.runner_problem()
+    if not why or not recon_summary(store, run_id, scope)["open_total"]:
+        return None
+    return (f"recon cannot run: {why}. The manifest asks for a port scan before anything is tested "
+            "(network.recon.port_scan), so every active operation waits. The analyst sets up the runner and "
+            "resumes the run, or starts a run on a manifest without network recon")
+
+
 def require_recon_complete(store: Store, run_id: str, scope, host: str, action: str) -> None:
     if not recon_expected(scope):
         return
     gaps = recon_gaps(store, run_id, scope, host)
     if gaps:
+        blocker = recon_blocker(store, run_id, scope)
         raise OpError(f"recon_incomplete: {action} must wait until recon of {host} is complete. Missing: "
-                      + "; ".join(gaps[:8]) + ("" if len(gaps) <= 8 else f" (+{len(gaps) - 8} more)"),
+                      + "; ".join(gaps[:8]) + ("" if len(gaps) <= 8 else f" (+{len(gaps) - 8} more)")
+                      + (f". This will not clear by itself: {blocker}. Stop and tell the analyst" if blocker else ""),
                       "recon_incomplete")
 
 

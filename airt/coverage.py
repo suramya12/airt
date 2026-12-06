@@ -32,9 +32,10 @@ CATALOG = Path(__file__).resolve().parent / "catalog"
 STATUSES = ("open", "tested_clean", "vulnerable", "not_applicable", "blocked")
 VARIANT_CAP = 25
 MAX_CELLS = 200
+ATTEMPT_EVIDENCE_MAX = 20           # evidence ids taken from a cell's own attempts when record_coverage names none
 REFUSALS = ("out_of_scope", "budget", "method_blocked", "header_blocked", "run_not_active", "out_of_window",
             "active_not_authorized", "secret_in_request", "blocked", "refused", "model_requests_disabled",
-            "target_unavailable", "recon_not_requested", "waf_blocked")
+            "target_unavailable", "recon_not_requested", "waf_blocked", "credential_change", "needs_session")
 GATE_MAX_BLOCKS = 3
 ACTIVE_WITHIN = timedelta(hours=12)
 SKIP_HINTS = ("submit", "button", "image", "reset")
@@ -284,16 +285,16 @@ def ensure_cells(store: Store, run_id: str, sid: str, method: str, template: str
 # ------------------------------------------------------------------ surface
 def register_surface(store: Store, scope, run_id: str, method: str, url: str, params=(), source: str = "crawl",
                      page_evidence_id: str | None = None, example: str | None = None,
-                     provenance: str | None = None) -> tuple[str | None, int]:
+                     provenance: str | None = None, only_named: bool = False) -> tuple[str | None, int]:
     """Add (or merge into) the surface entry for METHOD + path template. Out-of-scope URLs are dropped.
-    Returns (surface_id or None, new cells)."""
+    Returns (surface_id or None, new cells). only_named leaves the URL's own query out: `params` is the whole list."""
     ok, _ = scope.check_url(url)
     if not ok:
         return None, 0
     method = str(method or "GET").upper().strip()[:10]
     sp = urlsplit(url)
     template = path_template(sp.path or "/")
-    plist = _merge_params([], _clean_params(list(params)) + query_params(url))
+    plist = _merge_params([], _clean_params(list(params)) + ([] if only_named else query_params(url)))
     if template.rsplit("/", 1)[-1] == STATIC_SEGMENT:
         plist = []                                      # cache-busting query strings are not test inputs
     if "{id}" in template and not any(p["location"] == "path" for p in plist):
@@ -370,9 +371,20 @@ def _body_params(body) -> list[dict]:
 _WF_PARAM = re.compile(r"(WF\d+)\.A\d+\Z")
 
 
+PROBE_MISS = (400, 404, 405, 410, 500, 501, 502, 503)     # answers that do not show a new path exists
+ASKING_METHODS = ("OPTIONS", "HEAD")                       # they ask about an endpoint that another method serves
+
+
+def _template_of(url: str) -> str:
+    try:
+        return path_template(urlsplit(url).path or "/")
+    except ValueError:
+        return ""
+
+
 def note_request(store: Store, scope, run_id: str, method: str, url: str, body, evidence_id: str,
                  test_class: str | None = None, test_param: str | None = None, test_family: str | None = None,
-                 session: str | None = None, waf_blocked: bool = False) -> dict:
+                 session: str | None = None, waf_blocked: bool = False, status: int | None = None) -> dict:
     """Called after every send_request: the URL joins the surface; test_class/test_param attach the
     request's evidence to that cell (the status stays open until record_coverage). test_family also records
     which payload family the request tried (the depth floor of record_coverage counts them). A business_logic
@@ -391,8 +403,39 @@ def note_request(store: Store, scope, run_id: str, method: str, url: str, body, 
     if tp and tp != "*" and not wf and not any(p["name"] == tp for p in params):
         params.append({"name": redact.scrub(tp)[:80], "location": "query" if method.upper() in ("GET", "HEAD", "DELETE")
                        else "body", "type_hint": "text"})
-    sid, new = register_surface(store, scope, run_id, method, url, params, "send_request",
-                                example=blank_query(url))
+    asked = None
+    if method.upper() in ASKING_METHODS and not wf and not store.conn.execute(
+            "SELECT 1 FROM surface WHERE run_id=? AND method=? AND path_template=?",
+            (run_id, method.upper(), _template_of(url))).fetchone():
+        # A preflight or a HEAD request is a question about the endpoint, not an endpoint of its own: it counts for
+        # the surface another method has at that path and starts none.
+        asked = store.conn.execute(
+            "SELECT id FROM surface WHERE run_id=? AND path_template=? AND method NOT IN ('OPTIONS','HEAD') "
+            "ORDER BY CASE method WHEN 'GET' THEN 0 ELSE 1 END, rowid LIMIT 1", (run_id, _template_of(url))).fetchone()
+        if not asked:
+            return {"surface_id": None, "new_cells": 0,
+                    "note": f"a {method.upper()} request starts no surface, and no other method has one at this "
+                            "path: nothing was added to the matrix. Map the path with a plain GET or POST or with "
+                            "add_surface first."}
+    if asked:
+        sid, new = asked["id"], 0
+    elif cls and not wf:
+        # A probe varies a request on purpose: the fields and path segments it made up are not inputs of the
+        # application. It joins the surface it tests with the parameter it names and nothing else, and a path the
+        # target did not serve starts no surface.
+        known = store.conn.execute("SELECT 1 FROM surface WHERE run_id=? AND method=? AND path_template=?",
+                                   (run_id, method.upper(), _template_of(url))).fetchone()
+        if not known and status in PROBE_MISS:
+            return {"surface_id": None, "new_cells": 0,
+                    "note": "the path of this probe is not a known surface and the target did not serve it: nothing "
+                            "was added to the matrix. To count the request for a cell, send it to that surface's path; add a "
+                            "real path with add_surface or a plain request first."}
+        params = [p for p in params if p["name"] == tp]
+        sid, new = register_surface(store, scope, run_id, method, url, params, "send_request",
+                                    example=blank_query(url), only_named=True)
+    else:
+        sid, new = register_surface(store, scope, run_id, method, url, params, "send_request",
+                                    example=blank_query(url))
     out = {"surface_id": sid, "new_cells": new}
     if sid and cls:
         cell_sid = wf["surface_id"] if wf else sid
@@ -733,7 +776,7 @@ def shell_warning(store: Store, run, scope) -> str | None:
 
 
 def hard_stop(store: Store, run, scope) -> str | None:
-    from . import authz
+    from . import assets, authz
     if run["status"] in ("paused", "stopping", "stopped"):
         return f"run is {run['status']}"
     ok, why = scope.check_window()
@@ -750,7 +793,8 @@ def hard_stop(store: Store, run, scope) -> str | None:
     ok, why, _ = authz.is_authorized(store, run, "active")
     if not ok and authz.needs_popup(scope):
         return f"authorization {why}"
-    return None
+    from . import probe
+    return probe.target_down(store, run["run_id"]) or assets.recon_blocker(store, run["run_id"], scope)
 
 
 def wstg_id(row: dict) -> str | None:
@@ -889,7 +933,10 @@ def status_data(store: Store, run_id: str, limit: int = 30, classes=None) -> dic
         lambda x: (x[1].get("depth_met", True), x[0]["first_seen"] or "", x[0]["surface_id"],
                    order.get(x[0]["vuln_class"], 99), x[0]["param"]))
     pace = impact.pace(store, run, scope, open_rows) if by_impact else None
+    wanted = set(classes) if classes else None       # `classes` narrows `next` as well as the hints
     for r, depth in sorted(open_rows, key=sort_key):
+        if wanted is not None and r["vuln_class"] not in wanted:
+            continue
         if left <= 0:
             break
         left -= 1
@@ -962,7 +1009,7 @@ def _class_list(value) -> list | None:
     "findings whose class still has open cells, `next` (the next `limit` open cells grouped by surface, "
     "default 30, with the playbook to follow), `hard_stop` (why testing cannot continue, or null), "
     "`hints_open` (up to 10 open hints from AIRT, newest first; answer each with ack_hint), `classes` (a list of "
-    "class ids: only hints for those classes and run-wide ones are shown), "
+    "class ids: `next`, the packet and the hints are narrowed to those classes; the counts stay run-wide), "
     "`lenses_open` (reflection questions per surface group, listed once everything else is done; answer them "
     "with record_lens), `chat_spend` (the built-in chat's tokens and USD spent on this run against its per-run caps, when it has "
     "any) and `complete` (true only when nothing is left). Never end your turn while complete is false unless "
@@ -1131,9 +1178,12 @@ def _check_matrix(store: Store, run_id: str, s, raw, status: str, bad) -> tuple[
     "Close test cells. cells is a JSON list (max 200) of {surface_id, param ('*' for the endpoint), vuln_class, "
     "status (tested_clean|vulnerable|not_applicable|blocked|open), evidence_ids, finding_id, note, matrix}. "
     "tested_clean and vulnerable need at least one evidence id from this run whose request URL path matches "
-    "the surface (run_shell evidence is accepted when the note names the tool and the URL); vulnerable also "
+    "the surface (run_shell evidence is accepted when the note names the tool and the URL; tested_clean without "
+    "evidence_ids takes the requests AIRT counted for that cell, such as a sweep's); vulnerable also "
     "needs finding_id (the affected URL is added to that finding); not_applicable needs a note of at least "
-    "15 characters saying why; blocked needs a note naming the refusal (out_of_scope, budget_exhausted, ...). "
+    "15 characters saying why; blocked needs a note naming the refusal (out_of_scope, budget_exhausted, ...; "
+    "needs_session when the surface only answers a signed-in session the run does not have: such a cell was not "
+    "tested, so never record it tested_clean). "
     "tested_clean is refused with depth_not_met until requests to that surface, parameter and class (send_request "
     "with test_family; imported toolbelt runs count as the families their catalog entry declares) cover at least "
     "the class's min_families distinct families; the error lists the missing ones. vulnerable needs only one "
@@ -1174,6 +1224,13 @@ def record_coverage(run_id, cells):
             if not cell:
                 raise bad(f"no cell for surface {sid}, param '{param}', class {cls}; add_surface it first")
             ids = _ev_ids(c, i)
+            if not ids and status == "tested_clean":
+                # The requests AIRT counted for this cell, when none is named. A cell of a host or a service is
+                # closed with the recon result that covered it, and that one is always named.
+                ids = [r[0] for r in store.conn.execute(
+                    "SELECT DISTINCT evidence_id FROM coverage_attempts WHERE run_id=? AND surface_id=? AND param=? "
+                    "AND vuln_class=? AND source='send_request' ORDER BY id LIMIT ?",
+                    (run_id, sid, param, cls, ATTEMPT_EVIDENCE_MAX))]
             matrix = None
             if cls == "access_control_matrix" and status in ("tested_clean", "vulnerable"):
                 matrix, mids = _check_matrix(store, run_id, s, c.get("matrix"), status, bad)
@@ -1236,7 +1293,7 @@ def record_coverage(run_id, cells):
                 hay = (note + " " + " ".join(json.dumps(findings.evidence_request(store, e) or {}) for e in ids)).lower()
                 if not note or not any(t in hay for t in REFUSALS):
                     raise bad("blocked needs a note naming the refusal (out_of_scope, budget_exhausted, "
-                              "run_not_active, ...)")
+                              "run_not_active, needs_session, credential_change, ...)")
             plan.append((s, param, cls, status, ids, fid, redact.scrub(note)[:1000], matched, depth, matrix))
         with store.tx():
             for s, param, cls, status, ids, fid, note, matched, depth, matrix in plan:

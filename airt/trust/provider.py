@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import os
 import sys
+import time
 
 POPUP_TIMEOUT_S = 600
+WINDOW_RETRY_S = 0.3              # pause before the one second try at opening the window
 POPUP_TITLE = "AIRT approval"      # fixed: handoff instructions tell computer control never to touch it
 
 
@@ -39,6 +41,18 @@ class UnavailableProvider(TrustProvider):
 
     def confirm(self, proposal: dict) -> str:
         raise PresenceUnavailable("no confirmation popup is available on this machine")
+
+
+def _open_window(tk):
+    """A new top-level window. Tcl now and then fails to start on the first call (seen on Windows build machines);
+    one more try a moment later settles that, and a display that is really missing fails both."""
+    for attempt in (1, 2):
+        try:
+            return tk.Tk()
+        except tk.TclError as e:
+            if attempt == 2:
+                raise PresenceUnavailable(f"cannot open a display: {e}")
+            time.sleep(WINDOW_RETRY_S)
 
 
 class PopupProvider(TrustProvider):
@@ -71,10 +85,7 @@ class PopupProvider(TrustProvider):
             import tkinter as tk
         except ImportError:
             raise PresenceUnavailable("tkinter is not installed")
-        try:
-            root = tk.Tk()
-        except tk.TclError as e:
-            raise PresenceUnavailable(f"cannot open a display: {e}")
+        root = _open_window(tk)
         answer = {"v": "no_answer"}
         root.title(POPUP_TITLE)
         root.attributes("-topmost", True)

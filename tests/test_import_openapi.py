@@ -202,3 +202,29 @@ def test_swagger2_host_without_schemes_and_a_relative_server(workspace, site):
     (folder / "rel.json").write_text(json.dumps(dict(SPEC3, servers=[{"url": "inner/v9"}])), encoding="utf-8")
     rel = ops.call("import_openapi", {"run_id": run_id, "path": "rel.json"})
     assert rel["operations"] == 4 and all(o["path_template"].startswith("/inner/v9/") for o in rel["surfaces"])
+
+
+def test_hints_name_each_imported_path_once_with_its_server_prefix(workspace, site):
+    ws, run_id = start(workspace, site)
+    ops.call("import_openapi", {"run_id": run_id, "url": site + "/openapi.json"})
+    store = Store()
+    try:
+        raised = [json.loads(r[0]) for r in store.conn.execute(
+            "SELECT payload_json FROM events WHERE run_id=? AND type='hint.raised'", (run_id,))]
+    finally:
+        store.close()
+    targets = [str(h.get("target", "")) for h in raised]
+    assert any("/api/v1/users" in t for t in targets), raised
+    assert not any("/api/v1/api/v1" in t for t in targets), targets
+
+
+def test_the_class_filter_narrows_next_and_the_packet_to_those_classes(workspace, site):
+    ws, run_id = start(workspace, site)
+    ops.call("import_openapi", {"run_id": run_id, "url": site + "/openapi.json"})
+    first = ops.call("coverage_status", {"run_id": run_id, "limit": 1})
+    shown = first["next"][0]["cells"][0]["vuln_class"]
+    other = next(c for c, n in first["cells"]["by_class"].items() if c != shown and n.get("open"))
+    out = ops.call("coverage_status", {"run_id": run_id, "limit": 1, "classes": [other]})
+    assert [c["vuln_class"] for g in out["next"] for c in g["cells"]] == [other]
+    assert out["packet"]["cell"]["vuln_class"] == other
+    assert out["cells"]["by_status"] == first["cells"]["by_status"]            # the counts stay run-wide

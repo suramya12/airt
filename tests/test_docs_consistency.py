@@ -88,3 +88,21 @@ def test_versions_agree():
     status = (KIT / "docs" / "STATUS.md").read_text(encoding="utf-8").splitlines()[2]
     assert py == init == badge, (py, init, badge)
     assert re.match(rf"Updated \d{{4}}-\d{{2}}-\d{{2}}\. v{re.escape(py)} \(", status), status
+
+
+def test_no_tracked_text_file_holds_a_control_character():
+    """A patch script once turned the backslash-a of a Windows path into a bell character in a document."""
+    import subprocess
+    root = Path(__file__).resolve().parents[1]
+    names = subprocess.run(["git", "ls-files"], cwd=root, capture_output=True, text=True).stdout.split()
+    kinds = (".py", ".md", ".yaml", ".yml", ".toml", ".ps1", ".sh", ".json", ".html", ".js", ".css", ".txt")
+    stray = re.compile("[" + "".join(chr(c) for c in range(32) if c not in (9, 10, 13)) + "]")
+    found = []
+    for name in names:
+        if not name.endswith(kinds) or not (root / name).is_file():
+            continue
+        text = (root / name).read_text(encoding="utf-8", errors="replace")
+        hit = stray.search(text)
+        if hit:
+            found.append(f"{name}:{text.count(chr(10), 0, hit.start()) + 1}")
+    assert not found, found

@@ -3,6 +3,68 @@
 What changed for the analyst in each release, newest first. AIRT only tests targets you are authorized to test; every
 release keeps the same limits: scope from the manifest, a run-level approval for active work, secrets never in results or logs.
 
+## 2.6.2 (2026-12-06)
+
+- **A run that cannot do its recon says so at the start.** A manifest that asks for a port scan needs the sealed
+  runner. On a workstation without it, 2.6.1 started the run, refused every recon tool with
+  `isolation_unavailable`, then refused every request with `recon_incomplete`, and the model had no way out.
+  `start_engagement` now returns a `recon_unavailable` warning that names the missing set-up, `recon_incomplete`
+  says it will not clear by itself, and `coverage_status` reports it as a hard stop, so an autonomous run ends
+  and tells you instead of going round.
+- **A target that stops answering ends the run and names the last answer.** In a 2.6.1 test run a practice
+  target hung and the model waited out one back-off hold after another for twenty minutes. When every request has
+  failed for ten minutes, `coverage_status` now reports a hard stop with the time the failures began and the
+  evidence id of the last answer, and `target_unavailable` says the same. `target_health` returns
+  `failing_since`, `failing_seconds` and `last_answer`. One completed response clears the stop.
+- **Brief results for the seven heaviest operations.** In test runs the model ran out of context before the
+  matrix was done: one `coverage_status` call returned about 25,000 characters, `list_findings` 28,000 and
+  `critique_findings` 21,000. As MCP tools, `coverage_status`, `list_findings`, `critique_findings`, `doctor`,
+  `sweep_surface`, `sweep_param` and `record_coverage` now answer in a brief view (on that run's data: 10,300,
+  6,000 and 6,000 characters). The result says `"view": "brief"` and names what it left out; `view: "full"`
+  returns everything. The console still gets the full result, and so does the launcher unless you pass
+  `--view brief`.
+- **A probe no longer grows the matrix with things it made up.** Every `send_request` used to add its query and
+  body fields to the coverage matrix, so the odd fields and path segments of an attack request became parameters
+  and surfaces with cells of their own; one test run closed about 250 such cells by hand. A request sent with
+  `test_class` now joins the surface it tests with the parameter it names and nothing else, and a probe path the
+  target answers with 404 (or 400, 405, 410, 5xx) starts no surface. An `OPTIONS` or `HEAD` request counts
+  for the surface another method has at that path and starts none: in a test run twelve CORS preflights had each
+  become a surface with cells of its own. A plain `GET` or `POST` maps as before.
+- **`record_coverage` finds a clean cell's evidence itself.** For `tested_clean` without `evidence_ids`, AIRT
+  attaches the requests it already counted for that cell (from `sweep_surface`, `sweep_param` or `send_request`
+  with a test family). You no longer copy ids out of sweep results. A host or service cell still names the
+  recon result that covered it.
+- **Sweeps run on sign-in forms.** `sweep_surface` and `sweep_param` answered `needs_session` on a form that takes
+  a password or a one-time code, since a made-up one is refused with 401. Such a surface is now swept as it is.
+- **The crawl and the page readers work signed in.** `browser_crawl`, `browser_attack_surface`,
+  `browser_extract` and `browser_navigate` take `session`, as `browser_screenshot` did: the jar's cookies are
+  loaded and the page opens signed in. In a test run against an application that is all behind its sign-in the
+  crawl found the login page and nothing else, and the model added more than twenty pages by hand. The first
+  crawl with a session visits again every page an earlier crawl saw without it. A link that signs out or
+  deletes is never followed. A token session (`token:<name>`) carries a header and cannot be loaded into the
+  browser.
+- **A sweep no longer changes the password of the account it is signed in as.** In a test run `sweep_surface`,
+  signed in as the run's own account, worked through a change-password form and a second form of the same kind.
+  The form accepted one of the requests, the account's password changed, and every later sign-in of the run
+  failed. With a session, `sweep_surface` and `sweep_param` now refuse a form that sets a password (two password
+  fields, or one named as the new or the repeated one) with `credential_change` and send nothing. Test such a
+  form with single requests you built so they cannot change the password, or record its cells `blocked` with a
+  note naming `credential_change`; the report then lists them as not tested. A sign-in form is still swept.
+- **A cell behind a sign-in the run does not have is recorded `blocked`, not clean.** `record_coverage` takes
+  `blocked` with a note naming `needs_session`. Before, the only choices for a surface that answered 401 to
+  every request were `not_applicable` and `tested_clean`, and a clean mark there read as tested when the handler
+  was never reached. The report counts such cells as not tested.
+- **`coverage_status` with `classes` narrows `next` and the packet.** It narrowed only the hints, and the packet
+  could say "no open cell for these classes" while cells of those classes were open.
+- **`send_requests` items take `body_offset` and `body_length`,** as `send_request` does.
+- **`docs/OPERATIONS.md` shows the launcher command again.** A control character had replaced part of
+  `.\airt.ps1` in its first paragraph. A test now fails on any control character in a tracked text file.
+- **The approval popup opens on the second try.** When the window fails to start, AIRT tries once more before it
+  reports that no popup can be shown. On Windows the first try now and then failed and the approval stayed
+  `pending`.
+- **Hints after `import_openapi` name the right path.** For a description with a server prefix (`/api`), the hints
+  named `/api/api/...`. They now name each imported path as the surface list has it.
+
 ## 2.6.1 (2026-12-06)
 
 - **A page that opens a WebSocket no longer stops the run.** In 2.6.0 the first browser operation on such a page

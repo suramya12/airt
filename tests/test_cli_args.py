@@ -161,3 +161,15 @@ def test_shell_cmd_and_powershell_modes(workspace):
     assert out["exit_code"] == 0 and '"a & b"' in out["output"] and "done" in out["output"]
     out = ops.call("run_shell", {"run_id": run_id, "shell": "powershell", "command": "Write-Output 'x & y'"})
     assert (out["exit_code"], out["timed_out"], out["output"].strip()) == (0, False, "x & y")
+
+
+def test_the_launcher_prints_the_full_result_and_the_brief_one_on_request(workspace, capsys):
+    workspace()
+    assert cli.main(["doctor"]) == 0
+    full = capsys.readouterr().out
+    assert "view" not in json.loads(full)
+    assert cli.main(["doctor", "--view", "brief"]) == 0
+    short = capsys.readouterr().out
+    assert json.loads(short)["view"] == "brief" and len(short) < len(full)
+    assert cli.main(["doctor", "--view", "tiny"]) == 2
+    assert json.loads(capsys.readouterr().out)["code"] == "bad_input"

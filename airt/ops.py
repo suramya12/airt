@@ -252,7 +252,12 @@ def start_engagement(target_url, scope_id, credential_profile, checklist_path, c
     next_action = f"run_worker --run-id {run_id} to execute the {n} executable check(s)"
     if authz.needs_popup(scope):
         next_action = f"Analyst approval: {approval_command(run_id)}, then {next_action}"
+    from . import assets, recon
+    no_recon = recon.runner_problem() if assets.recon_expected(scope) else None
     return {
+        **({"warnings": [f"recon_unavailable: this manifest asks for a port scan before anything is tested, and "
+                         f"{no_recon}. Until then no active operation runs in this run. Tell the analyst now"]}
+           if no_recon else {}),
         "engagement": scope.engagement_id, "scope_id": scope_id, "environment": scope.environment,
         "target": target_url, "account_alias": p["alias"], "open_target": p["open_target"],
         "checklist": {"name": p["path"].name, "sha256": p["sha"]}, "run_id": run_id,

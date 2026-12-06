@@ -96,7 +96,7 @@ def test_refusals_offline_matching_and_other_events_are_not_actions(run):
 def test_a_failed_send_is_kept_as_an_error_and_a_state_change_borrows_its_request(run):
     ws, run_id, base, ev = run
     emit(ws, run_id, "probe.sent", {"method": "POST", "url": base + "/gone?a=b", "error": "URLError", "via_burp": False})
-    emit(ws, run_id, "probe.sent", {"method": "POST", "url": base + "/change?token=abc", "status": 200,
+    emit(ws, run_id, "probe.sent", {"method": "POST", "url": base + "/change?token=zqtokenzq", "status": 200,
                                     "evidence": "EV-change", "via_burp": False})
     emit(ws, run_id, "state_change.sent", {"decision_id": "D1", "finding_id": "F-1", "evidence_id": "EV-change",
                                            "status": 200})
@@ -105,7 +105,7 @@ def test_a_failed_send_is_kept_as_an_error_and_a_state_change_borrows_its_reques
     assert err["outcome"] == "error" and err["status"] is None and err["method"] == "POST"
     (change,) = by_kind(acts, "state_change.sent")
     assert change["method"] == "POST" and change["target"] == base + "/change?token=" and change["status"] == 200
-    assert change["attack_id"] == "T1190" and "abc" not in json.dumps(acts)
+    assert change["attack_id"] == "T1190" and "zqtokenzq" not in json.dumps(acts)   # no hex id can hold it
     assert [a["kind"] for a in acts if a["evidence_id"] == "EV-change"] == ["state_change.sent"]   # one write, one id
 
 

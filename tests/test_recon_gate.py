@@ -4,15 +4,18 @@ import json
 
 import pytest
 
-from airt import assets, ops
+from airt import assets, coverage, ops, recon
 from airt.common import OpError
+from airt.store import Store
 
 from . import netlab
+from .conftest import start_args
 from .netlab import ADDRESS, HOST
 from .test_recon_inventory import cells, close, refused
 from .test_report_attack_surface import report
 
 pytestmark = pytest.mark.unit
+RUNNER_PROBLEM = recon.runner_problem          # the real one: netlab.start swaps in a stand-in
 
 
 def active_ops() -> set[str]:
@@ -70,6 +73,30 @@ def test_a_gated_operation_waits_for_the_recon_of_its_host(workspace, monkeypatc
     except OpError as later:
         code = later.code
     assert code != "recon_incomplete"                         # whatever it does now, the gate is behind it
+
+
+def test_a_workstation_without_the_runner_says_so_at_the_start_and_as_the_hard_stop(workspace, monkeypatch):
+    """The manifest asks for a port scan and nothing here can run one: the run says so when it starts, the gate's
+    refusal says it will not clear, and coverage_status names it as the hard stop so the model stops and reports."""
+    ws, run_id, _ = netlab.start(workspace, monkeypatch, extra="model_requests: {enabled: true, max_requests: 50}\n")
+    assert ops.call("coverage_status", {"run_id": run_id})["hard_stop"] is None
+    monkeypatch.setattr(recon, "runner_problem", RUNNER_PROBLEM)                # as on a workstation: mode host
+    stop = ops.call("coverage_status", {"run_id": run_id})["hard_stop"]
+    assert "recon cannot run" in stop and "runner.mode: docker" in stop and "port_scan" in stop
+    e = refused(lambda: ops.call("send_request", inputs("send_request", run_id, ws.target)))
+    assert e.code == "recon_incomplete" and "will not clear by itself" in str(e) and "analyst" in str(e)
+    started = ops.call("start_engagement", start_args(ws))
+    assert "recon_unavailable" in started["warnings"][0] and "setup.ps1 -Runner" in started["warnings"][0]
+    monkeypatch.setenv("AIRT_RUNNER_MODE", "docker")                            # set up: nothing to report
+    assert ops.call("coverage_status", {"run_id": run_id})["hard_stop"] is None
+    assert "warnings" not in ops.call("start_engagement", start_args(ws))
+
+
+def test_a_manifest_without_network_recon_has_no_such_stop(workspace):
+    ws = workspace()
+    started = ops.call("start_engagement", start_args(ws))
+    assert "warnings" not in started and recon.runner_problem() is not None     # a plain workstation
+    assert assets.recon_blocker(Store(ws.data), started["run_id"], coverage._run_scope(Store(ws.data), started["run_id"])[1]) is None
 
 
 def test_the_recon_operations_run_before_the_host_is_mapped(workspace, monkeypatch):
