@@ -123,6 +123,7 @@ def open_jar(store: Store, run_id: str, name) -> Jar:
 
 # ------------------------------------------------------------------ token jars (G1)
 TOKEN_PREFIX = "token:"  # noqa: S105
+GAINED_PREFIX = "gained:"           # a session the application gave through a sign-in flaw the run proved
 TOKEN_REFUSED_HEADERS = {"cookie", "host", "content-length", "transfer-encoding", "connection", "upgrade", "te",
                          "trailer", "keep-alive"}
 
@@ -195,6 +196,27 @@ class TokenJar:
                 "captured_at": self.data.get("captured_at"), "cookies": []}
 
 
+def check_gained(scope, name: str) -> None:
+    """A `gained:` jar holds a session nobody handed to the run, so only an autonomous run may keep one, and a
+    manifest can switch it off."""
+    if not str(name).startswith(GAINED_PREFIX):
+        return
+    if not getattr(scope, "autonomous", False):
+        raise OpError("a gained: session needs autonomous mode (manifest autonomy: full). Nothing was sent",
+                      "gained_session_disabled")
+    if not scope.autonomy.get("gained_sessions", True):
+        raise OpError("the manifest sets autonomy.gained_sessions: false: a sign-in flaw is proved and reported, "
+                      "and the run does not go on behind it. Nothing was sent", "gained_session_disabled")
+
+
+def gained_by(store: Store, run_id: str) -> dict[str, str]:
+    """Jar name -> the evidence id of the request that first put a cookie in it."""
+    out: dict[str, str] = {}
+    for _, payload in store.events(run_id, "session.gained"):
+        out.setdefault(str(payload.get("session")), str(payload.get("evidence_id")))
+    return out
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -241,8 +263,16 @@ def _in_scope_host(scope, domain: str) -> bool:
     return any(h == d or h.endswith("." + d) for h in hosts)
 
 
+def names(store: Store, run_id: str) -> list[str]:
+    """Every session this run holds: cookie jars and token jars."""
+    folder = store.data_root / "sessions" / run_id
+    jars = [_name_from_file(p) for p in sorted(folder.glob("s_*.json"))] if folder.is_dir() else []
+    return jars + list(token_names(store, run_id))
+
+
 @op(("run_id",), (), "List this run's session jars: names, cookie names, domains, flags and expiry. "
-                     "Cookie values are never shown.")
+                     "Cookie values are never shown. gained_by is the evidence id of the request that gave a "
+                     "gained: session its first cookie.")
 def session_list(run_id):
     store = Store(data_root())
     try:
@@ -251,6 +281,10 @@ def session_list(run_id):
         sessions = [Jar(store, run_id, _name_from_file(p)).describe()
                     for p in sorted(folder.glob("s_*.json"))] if folder.is_dir() else []
         sessions += [open_token(store, run_id, n).describe() for n in token_names(store, run_id)]
+        origin = gained_by(store, run_id)
+        for s in sessions:
+            if s["session"] in origin:
+                s["gained_by"] = origin[s["session"]]
         return {"run_id": run_id, "sessions": sessions,
                 "how_to_use": "pass session=<name> to send_request or validate_finding"}
     finally:

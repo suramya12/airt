@@ -76,13 +76,23 @@ evidence shows.
   It needs the same run approval (the analyst runs `authorize_active`) and the popup names this capability; under
   `active_testing: auto` it still needs that approval. After approval, send without asking again.
 - AIRT enforces the limits: in-scope URLs only, redirects reported (followed only with
-  `follow_redirects`, each hop scope-checked), the method allowlist, a request budget, no Cookie/Authorization/Host headers, size caps, and nothing while
+  `follow_redirects`, each hop scope-checked), the method allowlist, a request budget, no Cookie or Authorization header (a `Host` header may carry a name nobody
+  owns, such as `check.invalid`, or a host of this scope), size caps, and nothing while
   the run is paused. A refusal (`out_of_scope`, `method_blocked`, `header_blocked`,
   `budget_exhausted`) is final: do not retry around it.
 - Requests go out without a session unless you pass `session=<name>`. To test as a signed-in user,
   call `session_from_account` (it signs in with AIRT's own browser journey and keeps the cookies in
   the jar `account:<alias>`); `session_list` shows names and flags, never cookie values. Keep payloads proportionate: prove the issue with a minimal,
   non-destructive request (no data deletion, no denial of service, no mass enumeration).
+- **Behind a sign-in you got past** (`authz_status` shows `gained_sessions: true`): when a sign-in flaw validates
+  as a finding, do not stop at the proof. Send that sign-in request once more with `session=gained:<name>`; AIRT
+  keeps the cookies the application sets (`session_gained`), and `capture_token` does the same for a bearer token.
+  Check one page that needs sign-in with that session. If it is signed in, it is the run's signed-in session:
+  crawl and map again with it, and work the cells of what the sign-in protects (sweeps, access control, session
+  handling, the business functions). Two identities gained this way give an access matrix. Limits: the manifest's
+  origins only; minimal, non-destructive requests; never change a password, an e-mail address or profile data;
+  one record proves access to other people's data; every finding made in a gained session names the finding that
+  gave it. `gained_session_disabled` is final: this run stops at the proof.
 - A login you cannot script (SSO, MFA, CAPTCHA): call `request_browser_login` (run_id, name, url, reason). It opens
   nothing: it records a waiting item (`waiting` lists it under `login_requests`) and returns the command the analyst
   runs themselves (`.\airt.ps1 browser_login ...`, a visible browser window; you do not have that tool). Once
@@ -91,6 +101,11 @@ evidence shows.
   in-scope cookies in the host-side jar `captured:<name>`, only when the manifest sets `autonomy.import_sessions` and
   the run is approved (otherwise the result says `session_import: disabled`). Use the jar by name with
   `send_request` or `browser_screenshot`; you never see the values. `session_drop` deletes a jar.
+- A response that sets a cookie comes with `set_cookie_facts`: the value's length and alphabet, whether it equals
+  the last one this run was given under that name, its step from the last one, and whether it follows a counter or
+  the clock. That is the proof of a weak session id; the value stays hidden. `match` reads the response headers
+  too (`header_matches`). `secret_in_request` means the request carried a value AIRT holds as a secret; a field
+  that is only named `password` is not one.
 - Tie each request to its coverage cell with `test_class` and `test_param`. `match` (a regex) already returns up to
   120 characters of context either side of each hit, so it needs no `.{0,60}` padding. A long body comes back as an
   excerpt (`body_truncated`): use `get_evidence` for the stored body, or `save_body: true` to write the full body to
@@ -101,6 +116,13 @@ evidence shows.
   the result's `hint` before concluding a login failed.
 - `send_requests` takes up to 100 `send_request` items with the same checks per item; inspect every result line.
   `import_openapi` adds every operation of an in-scope API description as a surface; it tests nothing by itself.
+- **Test records** (`authz_status` shows `test_records: true`): where the application lets a user add content (a
+  post, a comment, a paste, a basket item, an upload, a sign-up with a made-up name), add a record of your own and
+  test what handles it: stored XSS, upload handling, mass assignment, the workflows. Put `AIRT` and the run id in a
+  text field where there is one, list what you created in the finding or your summary, and delete it afterwards
+  when the application lets its owner do that. This needs no further approval. It never covers a record somebody
+  else owns, money or anything of value, a password, an e-mail address, a role, or a setting of the application:
+  those are state changes (next item). With `test_records: false` every write asks first.
 - A request that changes state for real (a transfer, an account or user change) needs approval first:
   `request_state_change(run_id, finding_id, request, undo)` returns the analyst's `decide` command; after they
   approve, send it once with `state_changing: true` and `finding_id`, citing the before evidence. One approval, one
@@ -212,7 +234,8 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   (with the launcher, `--view brief` gives the same brief view).
 - Work every cell: `send_request` with `test_class` and `test_param`, then `record_coverage` (`tested_clean`,
   `vulnerable`, `not_applicable` with a reason, `blocked` with the refusal code; a surface that only answers a
-  session the run does not have is `blocked` with `needs_session`, never `tested_clean`). `tested_clean` and `vulnerable`
+  session the run does not have and cannot gain is `blocked` with `needs_session`, never `tested_clean`; once the
+  run holds a session, `needs_session` is refused and the cell is tested with it). `tested_clean` and `vulnerable`
   need evidence from a request to that surface.
 - **Sweep rule**: a hit on one surface is not the end of the class. Test the same class on every other surface in the
   matrix, and list every affected URL on the finding.

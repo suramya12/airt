@@ -183,6 +183,10 @@ def test_a_session_that_goes_around_airt_is_blocked_by_the_harness(workspace, mo
     assert allowed(call("TodoWrite", todos=[])) and allowed(call("WebSearch", query="x"))
     assert allowed(call("Agent", prompt="summarise the notes"))
     assert allowed(call("Write", file_path=str(ws.data.parent / "notes.md"), content="x"))
+    # the desktop app's own task list, closing summary and chapter mark reach nothing outside the app
+    for tool in ("mcp__ccd_turn__update_plan", "mcp__ccd_turn__wrap_up", "mcp__ccd_session__mark_chapter"):
+        assert allowed(call(tool, items=[]))
+    assert "other MCP servers" in refused(call("mcp__ccd_session__start_session", title="x"))
 
 
 def test_airts_own_files_cannot_be_changed_during_a_run(workspace, monkeypatch):

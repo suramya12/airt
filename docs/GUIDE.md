@@ -314,6 +314,17 @@ it: run `authorize_active` again. Until the run is approved they do nothing.
 autonomy: {mode: full, import_sessions: true, share_traces: true}
 ```
 
+- `gained_sessions` (on in autonomous mode; `gained_sessions: false` switches it off): when the model proves a
+  sign-in flaw, it keeps the session the application gives it in the jar `gained:<name>` and tests the pages
+  behind that sign-in, inside the manifest's origins and with the limits of any signed-in testing. The popup
+  names this. `session_list` shows `gained_by`, the evidence id of the request that gave the session. Switch it
+  off when the rules of engagement say a sign-in flaw is proved and reported, and no account is entered.
+- `test_records` (on in autonomous mode; `test_records: false` switches it off): the model may add records of
+  its own where the application lets a user add content (a post, a comment, an upload, a sign-up with a made-up
+  name) and test what handles them. It marks them as AIRT's and removes them where the application lets their
+  owner do that. Records other people own, money, passwords, e-mail addresses, roles and settings still go
+  through `request_state_change`. The popup names this. Switch it off for a system where nothing may be written.
+
 - `import_sessions`: `import_har` and `burp_import_items` take `session=<name>`. The in-scope cookies of the capture
   (a domain matching a manifest origin or `login_hosts`; the latest value per name, domain and path; expired and
   cleared ones dropped) go into the session jar `captured:<name>`, and the model uses `session="captured:<name>"`

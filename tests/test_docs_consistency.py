@@ -21,7 +21,7 @@ NOT_OPS = {
     "target_unavailable", "run_not_active", "zap_auth_failed", "burp_chain_note", "guard_missing",                # error codes, notes
     "test_class", "test_param", "test_family",                                                      # send_request fields
     "check_docs", "check_release",                                                                  # scripts in scripts/
-    "send_this",                                                                                    # plan_marker result field
+    "send_this", "session_gained",                                                                  # result fields
 }
 
 

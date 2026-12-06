@@ -22,6 +22,7 @@ run is finished or stopped, the hook decides like this:
 | Any tool of another MCP server: browser, fetch, terminal, desktop control, SSH, and servers the guard has never heard of | Refused |
 | Writing AIRT's source, skills, manifests, launcher, guard configuration or data folder | Refused |
 | Reading files, searching, task lists, subagents, web search, writing notes elsewhere | Runs |
+| The Claude desktop app's own task list, closing summary and chapter mark (`mcp__ccd_turn__update_plan`, `mcp__ccd_turn__wrap_up`, `mcp__ccd_session__mark_chapter`) | Runs |
 | Any other tool, including one a later client version adds | Refused |
 
 Both rules are allowlists. For the shell, the hook does not try to recognise network tools; it lets one command

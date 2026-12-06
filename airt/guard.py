@@ -37,6 +37,9 @@ HARMLESS_TOOLS = {"read", "glob", "grep", "ls", "notebookread", "read_file", "li
                   "todowrite", "todoread", "taskcreate", "taskupdate", "tasklist", "taskget", "update_plan",
                   "task", "agent", "askuserquestion", "enterplanmode", "exitplanmode", "skill", "toolsearch",
                   "websearch", "web_search", "killshell"}
+# The desktop app's own bookkeeping: the task list under a reply, the closing summary, a chapter mark. They reach
+# nothing outside the app, so a run does not close them.
+APP_TOOLS = {"mcp__ccd_turn__update_plan", "mcp__ccd_turn__wrap_up", "mcp__ccd_session__mark_chapter"}
 # Names of MCP servers that are a second route to a target. Used only to report them in a Codex configuration.
 BROWSER = re.compile(r"(?i)browser|chrome|playwright|puppeteer|selenium|webdriver|fetch|curl|http")
 LAUNCHERS = ("airt.sh", "airt.ps1", "airt.cmd")
@@ -346,7 +349,7 @@ def decide(event: dict, host: str, env=None) -> tuple[bool, str]:
             if why:
                 return no(f"{target} cannot be changed during a run: {why}.")
         return True, "a write outside AIRT's own files"
-    if low in HARMLESS_TOOLS:
+    if low in HARMLESS_TOOLS or low in APP_TOOLS:
         return True, "not a route to the target"
     if _allowed_by_analyst(tool, env):
         return True, "allowed by the analyst (AIRT_GUARD_TOOL_ALLOW)"

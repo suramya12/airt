@@ -36,7 +36,11 @@ say which and what the analyst can change.**
    run's frontier; pass `--url` for a first page with a query) until `frontier_remaining` is 0, and
    run `browser_attack_surface` on every page with forms or scripts. Then sign in (`session_from_account`)
    and do both again with `--session <jar>`: the first signed-in crawl visits every known page again and maps
-   what the sign-in protects (it never follows a sign-out or delete link). Both return an `evidence_id`
+   what the sign-in protects (it never follows a sign-out or delete link). With no account, the way in is a
+   sign-in flaw you prove: send that request again with `session=gained:<name>` and map with that jar. Where a user
+   can add content and `authz_status` shows `test_records: true`, add a record of your own and test what handles
+   it (AGENTS.md, Test records); a run that sends no write leaves stored XSS, uploads and mass assignment
+   untested. Both return an `evidence_id`
    you can cite. Look at key pages with `browser_screenshot` (open the PNG). If the analyst saved a
    Burp "Save items" file, `burp_import_items`. Register endpoints you learn elsewhere (JS, API
    docs) with `add_surface`. Sign in as a manifest account with `session_from_account` (jar

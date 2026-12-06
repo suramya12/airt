@@ -99,6 +99,10 @@ What AIRT does not do, and what is not verified yet. [Back to the README](../REA
 A review of AIRT's own checks found seventeen gaps. Fourteen are closed, each with regression tests
 (`tests/test_hardening.py`, `tests/test_hardening_budget.py`, see the changelog). Three are open:
 
+- **A password that is an everyday word.** A secret that is one short word or number (under 16 characters, only
+  letters or only digits) is withheld and refused only where it stands as a value: after `=`, as a JSON value, as
+  a whole header or form-field value. The same word in a field name, a title or running text is left alone, so a
+  page that prints such a password in a sentence shows it. Give test accounts a password no page prints by chance.
 - **Redirects in the browser.** AIRT walks a redirect chain with its own requests, then lets Chromium follow it. A
   hop AIRT cannot check is refused. A server that answers Chromium differently from AIRT's own request can still
   lead it to a hop AIRT did not check.

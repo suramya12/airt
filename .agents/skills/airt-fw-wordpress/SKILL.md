@@ -24,5 +24,5 @@ description: Framework pack for WordPress sites in AIRT runs. Use when you see w
 - `auth_session` and `rate_limit_bypass` as reviews of login and XML-RPC, without any brute force.
 
 ## Safe limits
-- Every state-changing test (registration, upload, password, plugin action) needs explicit approval right before it, synthetic records, and cleanup evidence. No default-credential attempts, spraying or lockout-prone login loops.
+- Registration and upload follow `test_records` (synthetic records, cleanup evidence). A password or plugin action needs explicit approval right before it. No default-credential attempts, spraying or lockout-prone login loops.
 - XML-RPC multicall amplification and brute-force methods are out of bounds. Sample a few records, not whole collections; do not download full backups or logs when a sample proves the exposure.

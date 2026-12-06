@@ -17,8 +17,8 @@ from .netscope import NetScope
 REQUIRED = ["engagement_id", "authorization_ref", "environment", "origins", "path_allow",
             "accounts", "journeys_allowed", "policies"]
 _DEFAULT_PORTS = {"http": 80, "https": 443}
-ALL_METHODS = {"GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"}
-MODEL_REQUEST_METHODS = ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH"]   # DELETE only if listed
+ALL_METHODS = {"GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE", "TRACE"}
+MODEL_REQUEST_METHODS = ["GET", "HEAD", "OPTIONS", "TRACE", "POST", "PUT", "PATCH"]   # DELETE only if listed
 
 
 def origin_of(url: str) -> str | None:
@@ -127,6 +127,12 @@ class Scope:
                          # opt-in extras of autonomous mode: named in the approval popup, inert until approved
                          "import_sessions": _flag(au.get("import_sessions", False)),
                          "share_traces": _flag(au.get("share_traces", False)),
+                         # a sign-in flaw the run proved may be used to test what that sign-in protects (the
+                         # jar `gained:<name>`); `gained_sessions: false` stops the run at the proof
+                         "gained_sessions": _flag(au.get("gained_sessions", True)),
+                         # the run may add records of its own where the application lets a user add content
+                         # (a post, an upload, a sign-up); `test_records: false` makes every write ask first
+                         "test_records": _flag(au.get("test_records", True)),
                          # the order of open test cells: by surface (default) or impact first (airt/impact.py)
                          "order": "impact" if str(au.get("order") or "").lower() == "impact" else "surface",
                          # `required`: run_shell runs only in the sealed container runner (config runner.mode: docker)

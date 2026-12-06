@@ -1,6 +1,6 @@
 # AIRT build status
 
-Updated 2026-12-06. v2.6.2 (what each release added is in the [changelog](../CHANGELOG.md); this page says how each part was tested).
+Updated 2026-12-06. v2.6.3 (what each release added is in the [changelog](../CHANGELOG.md); this page says how each part was tested).
 
 Tested on: Windows 11 Home (build 26300), Python 3.12.10, Playwright 1.49.1 (Chromium 1148),
 Codex CLI 0.172.0. Linux: lint, type check, release checks, 703 unit tests and 109 live tests pass in a Debian 12
@@ -82,6 +82,11 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 | Proxy traffic as `traffic` surfaces: query names become cells, values never stored, dedupe and 500-entry cap, CONNECT counted by origin, `proxy_traffic` | live (local HTTP test server) / unit | tests/test_chat_budget_and_workers.py |
 | Parallel chat workers (2 to 4): disjoint classes, foreign `record_coverage` refused, concurrent ops without database errors, pause stops all, interrupted workers resume | fake provider server | tests/test_chat_budget_and_workers.py |
 | Opt-in flags `import_sessions` / `share_traces`: change the digest and the popup text, inert before approval and when off; captured jar from HAR and Burp items (scope and domain filter, latest value wins, expired dropped), no cookie value in any file outside the session store, jar used by `send_request`, `session_drop` | live (local HTTP test server) | tests/test_optin_sessions_and_traces.py |
+| Gained sessions (2.6.3): a `gained:` jar keeps the session a sign-in request is answered with, `session_gained` and `gained_by` name the request, the jar reaches the page behind the sign-in, no cookie value in any output; refused with `gained_session_disabled` before anything is sent when the run is not autonomous or the manifest sets `gained_sessions: false`; the approval text names it only when on | live (demo app) | tests/test_gained_session.py |
+| Plain-word secrets (2.6.3): a registered secret that is one short word or number is refused in a request and withheld in output only where it stands as a value; field names, titles, attributes and dict names keep it; a value split across stream chunks is held back | live (demo app) | tests/test_plain_word_secret.py |
+| Cookie facts, header match, Host, TRACE (2.6.3): `set_cookie_facts` (length, alphabet, same as last, step, counter or clock) in the result and the evidence with no value; `header_matches`; a `Host` header only with a reserved name or a scope host and never with `follow_redirects`; TRACE in the default methods, DELETE still not | live (demo app) | tests/test_cookie_facts_host_trace.py |
+| Test records and the session check (2.6.3): the approval names `test_records` only when on, `authz_status` shows it; `needs_session` is refused once the run holds a session; the guard lets the desktop app's task-list tools run and still closes its session tools | live (demo app) | tests/test_gained_session.py, tests/test_harness_guard.py |
+| Effort level in the approval (2.6.3): `Effort: Minimal / Medium / Maximum` from the run budgets, `Custom` when they match no level; the stored approval text and `authz_status` carry it | unit | tests/test_effort_in_approval.py |
 | `worker_traces` / `share_note`: other workers' calls redacted and capped, `since` / `worker` / `limit`, notes visible to all workers, audit events, `trace_sharing_disabled`; two fake workers exchange leads and ownership still holds | fake provider server | tests/test_optin_sessions_and_traces.py |
 | **Sealed runner** (`runner.mode: docker`): every docker call from one argv builder; `--internal` network, relay to the scope proxy port only, `--cap-drop ALL` / `no-new-privileges` / read-only / tmpfs / uid 1000 / limits, one `/work` mount, no ports, minimal env, `--pull never`; toolbelt `container_path`; `isolation_unavailable` fail closed (no docker, daemon down, image missing, non-internal network, host mode); `isolation: required` + `runner_selftest` within 24 h and same image; docker kill on timeout; cleanup at `complete_run`, `stop`, `runner_cleanup`; doctor; report states the mode | fake `docker` executable, and **live on Docker Desktop 29.9 / Windows 11** (self-test, IP and name leaks blocked, in-scope via proxy, out-of-scope 403, read-only root, uid 1000, cleanup) | tests/test_sealed_runner.py, tests/test_sealed_runner_docker.py |
 | **Depth floors** (1.1.0): `test_family` validated and stored, `depth_not_met` names missing families, toolbelt imports count their declared families, legacy `tested_clean` rows migrate as `depth: legacy`, `next` cells with gaps first | live (local HTTP test server) | tests/test_depth_floors_and_critique.py |
@@ -139,4 +144,4 @@ recorded responses (no tool, no network); **awaiting** = not yet verified end to
 
 ## Next
 
-[ROADMAP.md](ROADMAP.md) lists what comes after 2.6.2, in order.
+[ROADMAP.md](ROADMAP.md) lists what comes after 2.6.3, in order.

@@ -26,7 +26,7 @@ Closes: `default_credentials` on SERVICE surfaces (see `inventory` for the surfa
 - A 200 with a sign-in form in the body is not a success on its own; look at the status the evidence records.
 
 ## Chain ideas
-- After a hit, stop. What the account can do is for the analyst to decide (`request_state_change` for anything that changes state).
+- After a hit in an autonomous run with `gained_sessions` on, keep the session (`session=gained:<name>`) and test what the sign-in protects. Changing what the account can change still needs `request_state_change`. In any other run, stop at the hit.
 - The same vendor panel on other hosts: sweep the inventory for the same product.
 
 ## Safe limits

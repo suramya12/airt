@@ -15,7 +15,7 @@ description: Framework pack for self-managed GitLab servers in AIRT runs. Use wh
 - Service routes: `/-/health`, `/-/readiness`, `/-/liveness`, `/-/metrics`, `/oauth/authorize`, `/.well-known/openid-configuration`, a container registry on `/v2/`.
 
 ## Misconfig classes
-- Open sign-up without approval. A new account reads every project marked internal. Creating the account is a state change: ask first.
+- Open sign-up without approval. A new account reads every project marked internal. Creating the account adds a test record: allowed with `test_records` on, otherwise ask first.
 - Public or internal projects that hold secrets: keys in files or history, CI configuration that names protected systems, variables printed in job logs, artifacts with configuration files. Record the place, the kind of secret and a masked form. What it opens: write it as the next step, inferred, not performed. Never use a found token or key.
 - Public pipelines, job logs and artifacts on a project whose code is private.
 - User listing through the API or through numbered profile addresses.
