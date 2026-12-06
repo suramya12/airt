@@ -474,7 +474,10 @@ def _stored_request(store: Store, run_id: str, evidence_id: str, name: str) -> t
     "(scan_ports, identify_service, audit_tls, resolve_dns, probe_web, discover_content, ...), AIRT instead runs "
     "that operation again on the same target and expect_regex must match one of the fresh fact lines (for example "
     "`port 10.0.0.5 6379/tcp open redis`, `tls issue weak_protocol`, `content hit /.git/HEAD`) and must not match "
-    "the control; target (address:port) picks one port of a scan.", exposure="active")
+    "the control; target (address:port) picks one port of a scan. When evidence_id is a browser_xss_check that "
+    "executed, AIRT loads the page again in its browser with the same library entry and a baseline load of its "
+    "own; the replay must execute again (no expect_regex or expect_status is needed, and a control_evidence_id is "
+    "not used).", exposure="active")
 def validate_finding(run_id, finding_id, evidence_id, expect_regex=None, expect_status=None,
                      control_evidence_id=None, session=None, instance_id=None, control_session=None, target=None):
     from . import infra_validate
@@ -498,13 +501,18 @@ def validate_finding(run_id, finding_id, evidence_id, expect_regex=None, expect_
                 raise OpError(f"finding {f['id']} has no affected URL '{instance_id}'", "instance_not_found")
         if not (inst and f["review_status"] == "confirmed"):      # a confirmed finding may still gain proved URLs
             _editable(f)
+        from .browser import xss
+        browser = xss.stored_check(store, run_id, evidence_id)       # a browser check that ran script
         rx = probe._pattern(expect_regex)
         status = None if expect_status in (None, "") else probe._int(expect_status, "expect_status", 0, 100, 599)
-        if rx is None and status is None:
+        if rx is None and status is None and browser is None:
             raise OpError("give expect_regex and/or expect_status", "bad_input")
-        req, ev_row = _stored_request(store, run_id, evidence_id, "evidence_id")
+        if browser is not None:
+            req, ev_row = {"url": browser["url"]}, ""
+        else:
+            req, ev_row = _stored_request(store, run_id, evidence_id, "evidence_id")
         control = None
-        if control_evidence_id not in (None, ""):
+        if control_evidence_id not in (None, "") and browser is None:
             control = _stored_request(store, run_id, control_evidence_id, "control_evidence_id")[0]
         row_id = f["row_id"] or ev_row or None
         purpose = f"validate_finding {f['id']}"
@@ -522,12 +530,20 @@ def validate_finding(run_id, finding_id, evidence_id, expect_regex=None, expect_
         if control_session not in (None, ""):
             ctl_session = "" if str(control_session).strip().lower() == "anonymous" else str(control_session).strip()
 
-        _, main = replay(req)
-        new_ids, checks = [main["evidence_id"]], {"expectation": _expectation(main, rx, status)}
-        passed, why = checks["expectation"]["all"], ""
-        if not passed:
-            why = f"expectation not met on the replay (status {main['status']}): {checks['expectation']}"
-        elif control is not None:
+        if browser is not None:       # the browser loads the page again; its own baseline load is the control
+            again = xss.replay(run_id, browser, session)
+            new_ids = [i for i in (again["evidence_id"], again["baseline_evidence_id"]) if i]
+            checks = {"browser": {"executed": again["executed"], "signal": again["signal"],
+                                  "entry_id": again["entry_id"]}}
+            passed = bool(again["executed"])
+            why = "" if passed else "the page did not run script when the browser loaded it again"
+        else:
+            _, main = replay(req)
+            new_ids, checks = [main["evidence_id"]], {"expectation": _expectation(main, rx, status)}
+            passed, why = checks["expectation"]["all"], ""
+            if not passed:
+                why = f"expectation not met on the replay (status {main['status']}): {checks['expectation']}"
+        if browser is None and passed and control is not None:
             _, ctl = replay(control, ctl_session)
             new_ids.append(ctl["evidence_id"])
             checks["control"] = _expectation(ctl, rx, status)

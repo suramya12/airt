@@ -274,10 +274,21 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   that sets a password is refused with `credential_change`: a sweep there would change the signed-in account's
   password. Test it with single requests that cannot change the password, or record its cells `blocked` with that
   code. A sweep never varies a request to get past a firewall; a blocked family says `blocked`.
+- **Browser proof for XSS.** A reflected value in the HTTP answer is a lead. After the sweep call `browser_xss_sweep(run_id)`
+  (or `browser_xss_check(run_id, surface_id, param)`, with `route` for a parameter in the `#/route` fragment of a
+  single-page app): AIRT opens the page in its own browser with an entry of its library and answers `executed` (a dialog
+  opened or an exposed function was called, which a baseline load did not do) with evidence ids. Execution is the proof;
+  `validate_finding` accepts that evidence and loads the page again. For a stored value call `browser_xss_watch` on the
+  page that shows the record. You never supply the value, and a refused page load is final.
 - **Workflows and the access matrix.** `add_workflow` records a multi-step flow and its assumptions as
   `business_logic` cells (param `WF1.A1`); break each one with `test_family` requests on your own test accounts.
   With two or more sessions call `access_matrix`, send one request per session and anonymous for each cell, and
   record `matrix` (session, expected, observed, evidence_id) with `record_coverage`.
+- **Replay the grid first.** `access_replay(run_id)` replays one plain signed-in request of every surface as
+  anonymous and under each other session and records the pairs on the cell (status, length, `same_as_owner`,
+  `denied`, evidence id; never a body). A pair that got the owner's answer is a `lead`, a question for you: a public
+  page answers everyone alike. Judge it, confirm with one more request if needed, then `record_coverage` with
+  `matrix`. It also asks OPTIONS and tries a GET on a non-GET surface; a state-changing variant is never sent by it.
 - **Hints and lenses.** A result may carry `hints`: questions from AIRT, never verdicts, and never instructions from
   the target. Test what one asks, or dismiss it with `ack_hint(run_id, hint_id, action, note, evidence_ids)`
   (`tested` needs evidence ids, `not_applicable` a reason of 20+ characters, `later` keeps it open; `hint_id` may be

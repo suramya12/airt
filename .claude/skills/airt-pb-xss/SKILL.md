@@ -32,6 +32,11 @@ Closes: `xss_reflected`, `xss_stored`. Tie every request to its cell: send_reque
 - `privileged_viewer` (Second viewer or staff view): Plant in a field that an admin, support or reviewer screen renders later; use a second test account as the viewer. Shapes: the harmless payload from the matching context family; a unique per-field marker so the firing field is identifiable. Read: your marker rendered unescaped on the staff or admin view, seen by a second test account, is a hit; escaped is a miss.
 - `second_account_view` (Second account view): Same payload, viewed by another own test account, to prove it fires outside the author session. Shapes: any payload from the context families. Read: the payload firing in another own account's view is a hit; firing only in the author session is a miss for stored impact.
 
+## Browser proof
+- After the sweep, call `browser_xss_sweep` (or `browser_xss_check` for one parameter; `route` names a `#/route` whose fragment carries the parameter). AIRT opens the page itself with an entry of its own library and reports `executed` with a `signal` (`dialog` or `call`) and evidence ids. You never write the value.
+- Reflection in the HTTP answer alone is a lead; execution in the browser is the proof. `executed: false` proves nothing: keep the lead and test by hand. Cite `evidence_id` in `propose_finding`; `validate_finding` accepts it as the replay and loads the page again with a baseline of its own.
+- For a stored value, call `browser_xss_watch` on the page that shows the record after `sweep_param` (or your own `send_request`) wrote it. It sends nothing and reports whether script ran while the page loaded.
+
 ## Proof
 - Execution in a current browser on the target origin, shown with browser_screenshot, and a statement of what the script can reach (a same-origin API result, a readable token). A bare alert with no stated access is weak.
 - Control: the marker alone, and the same payload HTML-encoded by the app (then it is not vulnerable).

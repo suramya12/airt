@@ -371,6 +371,8 @@ RECON_GATED = {
     "sweep_param": "the hosts of the manifest's origins, and each request it sends as a send_request of its own",
     "sweep_surface": "the hosts of the manifest's origins, and each request it sends as a send_request of its own",
     "validate_finding": "the hosts of the manifest's origins, when the evidence is a request (not recon evidence)",
+    "browser_xss_check": "the hosts of the manifest's origins, and each page load as a browser_navigate of its own",
+    "browser_xss_sweep": "the hosts of the manifest's origins, and each page load as a browser_navigate of its own",
     "recheck_scanner_findings": "the hosts of the manifest's origins",
     "recheck_findings": "the hosts of the manifest's origins",
     "retest_replay": "the hosts of the manifest's origins",
@@ -380,6 +382,7 @@ RECON_GATED = {
     "browser_interact": "the hosts of the manifest's origins",
     "session_from_account": "the hosts of the manifest's origins",
     "session_reopen": "the hosts of the manifest's origins",
+    "access_replay": "the hosts of the manifest's origins",
     "run_shell": "the hosts of the manifest's origins",
 }
 _MAPPING = "it is part of the recon the gate waits for; its own power, the noise limit and the budget hold it"
