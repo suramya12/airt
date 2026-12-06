@@ -11,7 +11,7 @@ import inspect
 import json
 import sys
 
-from . import brief, ops, redact
+from . import brief, ops, progress, redact
 from .common import OpError
 
 _OBJECT_KEYS = {"column_map", "headers"}           # JSON objects
@@ -78,9 +78,11 @@ def invoke(name: str, args: dict | None) -> tuple[bool, dict]:
     try:
         with contextlib.redirect_stdout(sys.stderr):      # stdout may be a protocol channel
             result = ops.call(name, call_args)
-        return True, result if view == "full" else brief.shape(name, result)
+        shaped = result if view == "full" else brief.shape(name, result)
+        return True, progress.attach(name, call_args, shaped)         # a due progress note rides on the result
     except OpError as e:
-        return False, {"error": redact.scrub(str(e)), "code": e.code}
+        return False, {"error": redact.scrub(str(e)), "code": e.code,
+                       **({"next": redact.scrub(e.next_step)} if e.next_step else {})}
     except Exception as e:  # never leak a traceback with possible secrets
         return False, {"error": redact.scrub(f"{type(e).__name__}: {e}"), "code": "internal_error"}
 

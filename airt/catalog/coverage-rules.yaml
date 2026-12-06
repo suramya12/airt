@@ -172,9 +172,13 @@ classes:
       - {id: node_id_swap, name: "Node and relay ids"}
       - {id: field_level_exposure, name: "Field-level exposure"}
       - {id: mutation_authz_audit, name: "Mutation decorators"}
-      - {id: alias_batch_limits, name: "Alias and batch"}
+      - {id: alias_batch_limits, name: "Alias, repeat and batch"}
       - {id: url_argument, name: "URL-typed arguments"}
       - {id: rest_graphql_desync, name: "REST and GraphQL state"}
+      - {id: depth_limit, name: "Query depth"}
+      - {id: field_suggestions, name: "Field suggestions"}
+      - {id: ide_exposed, name: "Exposed IDE"}
+      - {id: transport, name: "GET and form transport"}
   oauth_oidc:
     name: "OAuth 2.0 and OpenID Connect"
     min_families: 4

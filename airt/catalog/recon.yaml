@@ -220,9 +220,23 @@ service_classes:
 default_credentials:
   max_attempts: 5
   lockout_signals: ["(?i)locked", "(?i)too many", "(?i)temporarily (blocked|disabled)", "(?i)captcha"]
-  http_basic:
+  http_basic: &basic
     - ["admin", "admin"]
     - ["admin", "password"]
     - ["root", "root"]
     - ["tomcat", "tomcat"]
     - ["admin", ""]
+  # Sign-in forms (check_default_sign_ins): the same pairs, in the same order. The caps are the code's and the
+  # popup's: a form gets at most form_max_attempts tries, at most per_user_max for one user name, pause_seconds
+  # apart, on at most max_forms forms per call.
+  form: *basic
+  form_max_attempts: 5
+  per_user_max: 2
+  pause_seconds: 1.5
+  max_forms: 3
+  # lower-case name fragments of a form's fields
+  identity_fields: ["user", "login", "email", "mail", "account", "name", "uid"]
+  password_fields: ["pass", "pwd", "secret"]
+  token_fields: ["token", "jwt", "session", "sid", "auth", "access"]
+  # a path with one of these words is no sign-in form for this check (a sign-up, a reset, a change)
+  skip_words: ["register", "signup", "sign-up", "reset", "forgot", "recover", "change", "verify", "invite"]

@@ -134,6 +134,11 @@ CREATE TABLE IF NOT EXISTS hints(
 CREATE TABLE IF NOT EXISTS lens_answers(
   run_id TEXT NOT NULL, grp TEXT NOT NULL, lens TEXT NOT NULL, answer TEXT, evidence_ids TEXT NOT NULL DEFAULT '[]',
   reason TEXT, updated_at TEXT, PRIMARY KEY(run_id, grp, lens));
+CREATE TABLE IF NOT EXISTS hypotheses(
+  run_id TEXT NOT NULL, id TEXT NOT NULL, statement TEXT NOT NULL, signal TEXT, disprove_if TEXT NOT NULL,
+  vuln_class TEXT, surface_id TEXT, origin TEXT NOT NULL DEFAULT 'model', status TEXT NOT NULL DEFAULT 'active',
+  verdict_note TEXT, evidence_ids TEXT NOT NULL DEFAULT '[]', revisit_when TEXT, created_at TEXT, updated_at TEXT,
+  PRIMARY KEY(run_id, id));
 CREATE TRIGGER IF NOT EXISTS events_no_update BEFORE UPDATE ON events
   BEGIN SELECT RAISE(ABORT, 'events are append-only'); END;
 CREATE TRIGGER IF NOT EXISTS events_no_delete BEFORE DELETE ON events

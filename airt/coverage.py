@@ -39,7 +39,7 @@ REFUSALS = ("out_of_scope", "budget", "method_blocked", "header_blocked", "run_n
             "target_unavailable", "recon_not_requested", "waf_blocked", "credential_change", "needs_session",
             "power_not_granted", "autonomy_off", "isolation_unavailable", "tool_flag_forbidden",
             "tool_file_outside_work", "hop_limit", "gained_session_disabled", "token_origin_mismatch",
-            "markers_not_enabled", "secret_checks_disabled", "trace_sharing_disabled")
+            "markers_not_enabled", "secret_checks_disabled", "trace_sharing_disabled", "preceded_outage")
 GATE_MAX_BLOCKS = 3
 ACTIVE_WITHIN = timedelta(hours=12)
 SKIP_HINTS = ("submit", "button", "image", "reset")
@@ -473,6 +473,8 @@ def note_request(store: Store, scope, run_id: str, method: str, url: str, body, 
                        else "body", "type_hint": "text"})
     if tp == "{id}":
         params = [{**p, "location": "path"} if p["name"] == tp else p for p in params]
+    from . import graphql_import
+    operation = graphql_import.surface_of(store, run_id, method, url, body) if not wf else None
     asked = None
     if method.upper() in ASKING_METHODS and not wf and not store.conn.execute(
             "SELECT 1 FROM surface WHERE run_id=? AND method=? AND path_template=?",
@@ -487,7 +489,9 @@ def note_request(store: Store, scope, run_id: str, method: str, url: str, body, 
                     "note": f"a {method.upper()} request starts no surface, and no other method has one at this "
                             "path: nothing was added to the matrix. Map the path with a plain GET or POST or with "
                             "add_surface first."}
-    if asked:
+    if operation:
+        sid, new = operation, 0                     # a GraphQL document names one operation of an imported API
+    elif asked:
         sid, new = asked["id"], 0
     elif cls and not wf:
         # A probe varies a request on purpose: the fields and path segments it made up are not inputs of the
@@ -757,13 +761,11 @@ def depth_state(store: Store, run_id: str, surface_id: str, param: str, vuln_cla
 
 # ------------------------------------------------------------------ sessions
 def session_names(store: Store, run_id: str) -> list[str]:
-    """Names of the run's session jars (account:, manual:, captured:), never their values."""
+    """Names of every session the run holds, the ones `session_list` shows: cookie jars (account:, manual:, captured:,
+    gained:) and token sessions (token:). Never their values."""
     from . import sessions
-    folder = store.data_root / "sessions" / run_id
-    if not folder.is_dir():
-        return []
     try:
-        return sorted(sessions._name_from_file(p) for p in folder.glob("s_*.json"))
+        return sessions.names(store, run_id)
     except Exception:
         return []
 
@@ -1178,6 +1180,11 @@ def coverage_status(run_id, limit=30, classes=None):
             spend = review_chat.run_spend_view(run_id)
             if spend:
                 out["chat_spend"] = spend
+        except Exception:
+            pass
+        try:                         # offer the default sign-in check on a form when the power is granted
+            from . import hints
+            out = hints.attach(out, hints.default_sign_in_offer(store, run_id))
         except Exception:
             pass
         return out

@@ -27,6 +27,7 @@ powershell -ExecutionPolicy Bypass -File .\setup.ps1
 macOS / Linux:
 
 ```sh
+chmod +x airt.sh
 sh ./setup.sh
 ```
 
@@ -54,7 +55,8 @@ line that `integrate` prints, remove it with `codex mcp remove airt`.
 Run `.\airt.ps1` in PowerShell (or `./airt.sh`) with no arguments. From **cmd**, or when PowerShell's execution
 policy blocks scripts, use `.\airt.cmd` instead: it takes the same arguments. (In cmd, `.\airt.ps1` opens the file in
 Notepad instead of running it.) It lists Claude Code, Codex, and the
-built-in chat, marks which are installed, remembers your pick, and starts it.
+built-in chat, marks which external clients are installed, and remembers your pick. It starts the built-in
+chat or prints the command for the external client you chose.
 `.\airt.ps1 start --menu` asks again; `.\airt.ps1 start --builtin` (or `ui`) goes straight to the
 built-in chat.
 
@@ -101,7 +103,7 @@ response, write the prose for one finding. Each call carries no tools and a prom
 1. **New engagement** form: target, authorization reference, credentials or none, active testing (approve or
    auto), autonomy, budgets. It creates the manifest and run with no model involved, and never approves the run.
 2. Run the `authorize_active` command it shows, in your own terminal, and approve the popup.
-3. **Start pilot**. AIRT maps the target, works every coverage cell to its depth floor, compares each probe with a
+3. **Start pilot**. AIRT maps the target, works supported coverage cells toward their depth floors, compares each probe with a
    baseline using built-in detectors, proves candidates with a replay and a control, writes the report fields and
    builds a draft report. **Pause** pauses the run; **Stop** ends the pilot. A live log and counters show progress.
 
@@ -109,9 +111,9 @@ A strong detector signal makes a candidate finding that AIRT validates; a model-
 to review. Honest limits: pilot makes a weak model reliable, not creative. Business logic, the access-control
 matrix, multi-step auth flows (MFA, password reset, OAuth, SAML, JWT), race conditions, file upload,
 deserialization and chaining are listed as left open: run those in agent mode with a strong model. A pilot run
-ends with a draft report and the list of what it left open; it does not answer the reflection lenses or mark the
-run complete. Settings >
-Chat mode switches between Pilot and Agent (today's chat).
+normally ends with a draft report and the list of what it left open. Pilot leaves reflection lenses to the
+tester and calls `complete_run` only if coverage already reports complete. Settings >
+Chat mode saves the choice of Pilot or Agent.
 
 **Console panels.** With a run selected, the side panel adds three things and a Command view opens across the top
 of the page. None of them approves anything.
@@ -132,8 +134,9 @@ of the page. None of them approves anything.
   run approval runs out, the row reads "Renew the run approval" and shows the same `authorize_active` command; the
   numbers you approved up front keep counting across the renewal. Copy
   puts the command on the clipboard; the console never runs it. Below it, one line per category you approved up
-  front shows how many were used, such as "Proof markers: 2 of 5 used". The status line in the header says the same
-  in one sentence, with a dot: green while the run goes, amber when it needs you, red when the connection is lost.
+  front shows how many were used, such as "Proof markers: 2 of 5 used". It also shows when Master approval is
+  active. The header names pending work and shows a dot: green while the run goes, amber when it needs you,
+  red when the connection is lost.
 
 - **New engagement** asks for the target origins, an authorization reference, the environment and an effort on a
   slider: Quick, Standard (the default) or Deep. The three stops use the light, standard and deep budget presets and
@@ -144,7 +147,8 @@ of the page. None of them approves anything.
   providers and an approver. **Run length** sits under Effort: a slider from 1 to 24 hours that starts at the
   effort's minutes rounded up to whole hours. AIRT stops at that time and your approval lasts half an hour longer
   than the run. The console writes these into the new manifest. The numbers take effect when you run
-  the approval command, and the Approve up front card does not approve anything itself. State-changing proofs and
+  the approval command and tick the allowances in the popup. The Master approval checkbox sets where the popup's
+  switch starts. The analyst makes the choice in the popup. State-changing proofs and
   proof markers need model requests, which Autonomy full turns on. More options holds the mode, an assessor name (shown in the report header), the project and
   checklist fields, active testing and Set budgets by hand, which shows the budget fields.
 - **Run control**: Pause run, Resume run and Stop run (Stop asks for a second click). **Findings** lists the run's
@@ -241,8 +245,8 @@ allowed to test. Point the example at yours.
    ```
 
 2. When the model asks, run `.\airt.ps1 authorize_active --run-id <RUN>` yourself, in your own
-   terminal, read the popup, and approve. The model doesn't run it (Claude Code's safety check
-   rightly refuses that). With autonomous mode on, this is the only prompt you get.
+   terminal, read the popup, and approve. Only the analyst can give this run-level approval.
+   Later decisions follow the General or Master rules below.
 3. Ask, in this order:
    - *"Map the attack surface and show me a screenshot of the main pages."*
    - *"Run the passive checks and a ZAP scan if ZAP is up."*
@@ -270,15 +274,15 @@ allowed to test. Point the example at yours.
 | Work | Examples | What you do |
 |---|---|---|
 | Passive | header, cookie, and cache checks, crawling, screenshots, attack-surface map, ZAP passive read, report imports | Nothing. It runs on its own. |
-| Active | ZAP active scan, Burp scan, newman, state-changing browser steps | Run `authorize_active` yourself and approve its popup, once per run. `active_testing: auto` pre-approves these scanners. |
-| Autonomous mode (`autonomy: full`) | the model's own payloads, `run_shell`, playbooks, validation | The same one popup, which then names these powers and their budgets. Required even under `auto`. No more prompts after it. |
+| Active | ZAP active scan, Burp scan, newman, state-changing browser steps | Run `authorize_active` yourself to approve active work, and renew it if it expires. `active_testing: auto` pre-authorizes routine active operations. |
+| Autonomous mode (`autonomy: full`) | the model's own payloads, `run_shell`, playbooks, validation | The run approval popup names these powers and their budgets. It is required even under `auto`. |
 | Opt-in extras of autonomous mode (`autonomy: {import_sessions: true}`, `{share_traces: true}`) | importing the cookies of a HAR or Burp capture into a session jar; parallel chat workers reading each other's redacted traces and notes | Off by default. Switching one on changes the manifest, so the popup (which names each one) needs a fresh approval; until then they are inert. |
-| Consequential rows | logout and similar one-off actions | One `decide` popup per row. |
+| Consequential rows | logout and similar one-off actions | One `decide` popup per row unless covered up front. |
 | Final finding verdict | confirm or reject a finding | `review_finding` (analyst only; the model can't call it). |
-| Identity check of a leaked credential (`secret_checks` in the manifest) | one request to the provider that issued the credential | One `decide` popup per credential. |
-| Proof marker (`markers` in the manifest) | one synthetic record in a destination the client approved | One `decide` popup per marker. |
+| Identity check of a leaked credential (`secret_checks` in the manifest) | one request to the provider that issued the credential | One `decide` popup per credential unless covered up front. |
+| Proof marker (`markers` in the manifest) | one synthetic record in a destination the client approved | One `decide` popup per marker unless covered up front. |
 | Steps approved up front (`standing` in the manifest) | a number each of consequential rows, state-changing proofs, proof markers and identity checks | Tick each box in the run's one popup. AIRT approves that many itself and records each use. Past the number it asks you with one `decide` popup per item, and the run goes on with other work meanwhile. |
-| Master approval (the switch at the top of the run's popup; `approval: master` in the manifest starts it on) | every step that would ask you again during the run: state-changing proofs and their undo requests, proof markers, consequential rows and identity checks, each only where the manifest switches that kind of step on | Choose Master in the popup. AIRT approves each step itself, records it with your authorization's id and lists it in the report under "Steps approved up front". The run does not wait for you. Scope changes, finding reviews and retest decisions still come to you. |
+| Master approval (the switch at the top of the run's popup; `approval: master` in the manifest starts it on) | state-changing proofs and their undo requests, proof markers, consequential rows and identity checks, each where the manifest enables it | Choose Master in the popup. AIRT records each covered step with your authorization's ID and lists it under "Steps approved up front". Scope changes, finding reviews and retest decisions still come to you. |
 | Chain depth (`hop_limit` in the manifest) | how many steps a chain of findings may take | You set the number. Past it AIRT records the step it did not take and tells you. |
 | What other people said | a defender's verdict, a client's word on a credential, a marker left by agreement | You record it (`record_detection`, `import_detections`, `confirm_secret_status`, `import_secret_queue`, `leave_marker`). The model can't call these. |
 
@@ -309,6 +313,7 @@ login-only origins count toward the same run request budget as requests to targe
 
 `send_request` sends a host-only cookie to its exact host. Cookies with a Domain attribute can also reach matching
 subdomains. Use the exact session name shown by `session_list`. Names in the same run must differ by more than case.
+`session_reopen` can restore an account, gained or token session. A lost manual session requires signing in again.
 
 ## Opt-in extras of autonomous mode
 
@@ -325,6 +330,17 @@ autonomy: {mode: full, import_sessions: true, share_traces: true}
   behind that sign-in, inside the manifest's origins and with the limits of any signed-in testing. The popup
   names this. `session_list` shows `gained_by`, the evidence id of the request that gave the session. Switch it
   off when the rules of engagement say a sign-in flaw is proved and reported, and no account is entered.
+- `progress_seconds` (default 120; `progress_seconds: 0` switches it off): AIRT composes a three-line progress note
+  from its own records (what the run is doing now and where, what is done, the next two steps) and hands it to the
+  model inside a tool result (`progress_due`) at every new task and at least this many seconds apart. The model
+  writes it in the chat; the built-in chat also prints it itself. `progress(run_id)` returns the lines at any time.
+- `default_sign_ins` (on in autonomous mode; `default_sign_ins: false` switches it off): a power the popup lists
+  and the analyst ticks. With it granted, `check_default_sign_ins` tries AIRT's short fixed catalog of vendor
+  default user/password pairs on the run's sign-in forms (the companion of `check_default_credentials` for HTTP
+  Basic pages): each request goes through the `send_request` rules in its own fresh empty session, at most five
+  pairs per form, two per user name, on at most three forms, a pause apart, and it stops at any lockout sign. A
+  hit is proved with a random-password control and masks the accepted password everywhere; the caps are the
+  catalog's and the model cannot raise them. Switch it off where no automated sign-in attempts are allowed.
 - `test_records` (on in autonomous mode; `test_records: false` switches it off): the model may add records of
   its own where the application lets a user add content (a post, a comment, an upload, a sign-up with a made-up
   name) and test what handles them. It marks them as AIRT's and removes them where the application lets their
@@ -350,15 +366,16 @@ autonomy: {mode: full, import_sessions: true, share_traces: true}
 
 - **Scanner findings** (ZAP, Burp, newman) land in `list_findings` with their source alert counts,
   scope-checked and merged when duplicated.
-- **Model findings** land there through `propose_finding`, with evidence IDs. `validate_finding`
-  marks them `validated` only after AIRT replays the proof request and a control.
+- **Model findings** land there through `propose_finding`, with evidence IDs. `validate_finding` marks them
+  `validated` after a successful HTTP replay, recon recheck or replay of an executed browser XSS check.
+  HTTP replay can use a control. The analyst alone confirms findings.
   `triage_finding` requires evidence from a successful validation to promote a finding to `validated`.
   `triage_finding` marks false positives, for example scanner leads on URLs that return the site's 404 page.
   `recheck_scanner_findings` flags likely false positives among eligible high and critical scanner findings.
 - **Your verdict**: `review_finding --finding-id F-... --decision confirmed|false_positive`.
 - **Checklist rows** show AIRT's own verdict and, next to it, the model's proposed verdict from
   `annotate_row`.
-- `build_report` and `export_csv` include all of it.
+- `build_report` includes findings and coverage. `export_csv` exports checklist rows and their linked finding IDs.
 
 ## Testing infrastructure
 
@@ -375,8 +392,8 @@ the classes.
 ## Firewalls, components, secrets and short windows
 
 - **A firewall in front of the target.** A result with `waf_block` means the firewall stopped that request. AIRT
-  does not count it as a test and does not try to get past it. Cells only blocked requests reached close as
-  `blocked` with `waf_blocked`, and the report names the firewall as a control that held. To test the application
+  does not count it as a test and does not try to get past it. Cells reached only by blocked requests are
+  recorded as `blocked` with `waf_blocked` and reported as not tested. To test the application
   behind it, ask the owner to allowlist your source address.
 - **What the target runs.** Ask "what components did you find?" (`list_components`). AIRT lists each component and
   version it read from responses and marks versions with a known vulnerability as leads, each with a harmless step
@@ -415,8 +432,9 @@ the classes.
   secret_checks: {enabled: true, providers: [aws, github, slack], approved_by: "Dana Reyes, client security"}
   ```
 
-  The model asks with `request_secret_check`. You approve one credential with `decide`. AIRT reads the page again
-  and sends one request to the provider's identity endpoint (AWS `GetCallerIdentity`, GitHub `/user`, Slack
+  The model asks with `request_secret_check`. You approve one credential with `decide` unless it is covered
+  up front. AIRT reads the page again and sends one request to the provider's identity endpoint
+  (AWS `GetCallerIdentity`, GitHub `/user`, Slack
   `auth.test`). The answer says whether the provider recognises the credential and names its owner. AIRT keeps no
   value and makes no second call, and the answer unlocks nothing else. A token format that a self-hosted server
   issues (GitLab) has no check: sending it to the public service would hand it to a third party.
@@ -433,8 +451,9 @@ the classes.
   ```
 
   `plan_marker` builds the record (engagement, finding, marker id, placed and expiry times, owner) and its undo, both
-  inside the destination. You approve it with `decide`. The model sends it once, sends the undo and records the
-  cleanup with the undo's evidence. `complete_run` refuses while a marker is still in place. If the client wants a
+  inside the destination. You approve it with `decide` unless it is covered up front. The model sends it once,
+  sends the undo and records the cleanup with the undo's evidence. `complete_run` refuses while a marker is still
+  in place. If the client wants a
   marker left, you record that: `.\airt.ps1 leave_marker --run-id <RUN> --marker-id <MK> --by "Dana Reyes"`.
 - **Detection scorecard.** `export_activity` writes every action AIRT sent as JSONL or CSV: a correlation id
   (`A-000123`), the time, the target, the technique with its ATT&CK id, and the log entries a defender should find.
@@ -448,6 +467,7 @@ the classes.
 When coverage is complete, the model builds the report on its own (or ask *"Give me the
 report"*). `build_report` writes these files to `exports/<RUN>/` by default (the `formats` input takes a comma list; add `md` for
 `report.md`). `export_csv` writes `checklist.csv`.
+Each report build also refreshes formats already in the export folder.
 
 | File | For |
 |---|---|
@@ -464,7 +484,7 @@ the open infrastructure cells with their reasons. Each detail list shows up to 2
 entry.
 
 It holds a title page, executive summary, findings summary, scope and methodology, a coverage
-summary (with a red box listing any gaps), and **Vulnerability Details**: one bordered table per
+summary (tested, not applicable, not tested by reason, and open), and **Vulnerability Details**: one bordered table per
 finding with the name (severity-coloured), CWE, OWASP Top 10, severity, CVSS score and vector,
 observation and potential impact, exploitation scenario, numbered screenshots with captions,
 affected URLs, remediation, and references. A missing field reads *Not provided*. Severity
@@ -546,9 +566,9 @@ error, the requests used and the browser pages visited. `.\airt.ps1 list_finding
 
 ```text
 airt/              engine: typed ops, scope, proxy, checks, worker, approvals, findings, report, adapters, MCP server, chat
-airt/catalog/      checks, coverage rules (38 application and 13 infrastructure classes, families, depth floors), toolbelt, references
+airt/catalog/      checks, coverage rules (39 application and 13 infrastructure classes, families, depth floors), toolbelt, references
 runner/            sealed runner image: Dockerfile, relay, self-test probe, tool downloader
-.agents/skills/    workflow skills, 50 class playbooks, 13 framework packs; mirrored to .claude/skills/
+.agents/skills/    workflow skills, 51 class playbooks, 13 framework packs; mirrored to .claude/skills/
 AGENTS.md          runtime rules for any model driving AIRT (CLAUDE.md imports it)
 projects/demo/     sample engagement manifest, journeys, credential profile
 demo/              local vulnerable demo app for practice and tests

@@ -203,7 +203,9 @@ def test_ci_scans_dependencies_and_secrets_and_gates_on_every_job():
     # the linter with security rules, hash-checked installs, the floors of the enforcement modules, the image scan
     assert "python -m ruff check" in text and "pyflakes" not in text
     assert text.count("pip install --require-hashes -r requirements.lock") == 4
-    assert text.index("pytest -q -m unit --cov") < text.index("python scripts/check_coverage.py")
+    assert text.index("pytest -q -m unit -n auto --cov") < text.index("python scripts/check_coverage.py")
+    tests = [s for j in jobs.values() for s in j["steps"] if "pytest" in str(s.get("run", "")) and "-m lab" not in str(s.get("run", ""))]
+    assert tests and all(s.get("timeout-minutes") == 10 for s in tests)      # no test step runs past ten minutes
     scan = "\n".join(str(s.get("run", "")) + str(s.get("env", "")) for s in jobs["firewall"]["steps"])
     assert scan.index("airt.runner build") < scan.index("docker save airt-runner:1")
     assert ck.re.search(r"aquasec/trivy:[0-9.]+@sha256:[0-9a-f]{64}", scan) and "--severity CRITICAL --exit-code 1" in scan

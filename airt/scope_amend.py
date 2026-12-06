@@ -217,8 +217,8 @@ def _apply(store: Store, run, eng, request: dict, ref: str) -> dict:
             fresh = authz.create_authorization(store, store.get_run(run["run_id"]), new_scope, "active")
             again = authz.approve(store, fresh["id"], authz.auth_digest(fresh), via="amend_scope")
             rebound = again["id"]
-            if new_scope.net.requested_powers():        # the ticks carry over: an amendment grants no new power
-                authz.record_grants(store, again, new_scope.net.requested_powers(), old_powers, via="amend_scope")
+            if authz.requested_powers(new_scope):        # the ticks carry over: an amendment grants no new power
+                authz.record_grants(store, again, authz.requested_powers(new_scope), old_powers, via="amend_scope")
             # so do the steps approved up front, with their count, and the approval switch
             standing.carry(store, old_auth["id"], again, new_scope)
         store.emit(run["run_id"], "scope.amended", {

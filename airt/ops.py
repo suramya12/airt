@@ -748,7 +748,7 @@ def authorize_active_with_provider(provider, run_id, decline=False) -> dict:
             out = {"run_id": run_id, "auth_id": a["id"], "status": "approved",
                    "decided_at": approved["decided_at"],
                    "next_action": f"run_worker --run-id {run_id}"}
-            requested = scope.net.requested_powers()
+            requested = authz.requested_powers(scope)
             if requested:
                 granted = authz.record_grants(store, approved, requested, ticked)
                 out["powers"] = {"granted": granted, "not_granted": [p for p in requested if p not in granted]}
@@ -793,10 +793,11 @@ def authz_status(run_id):
             out["note"] = "vetted scanners run under auto; model-written requests (send_request) need this approval"
         if a:
             out["authorization"] = authz.public_view(a)
-        if scope.net.explicit:
-            requested = scope.net.requested_powers()
+        requested = authz.requested_powers(scope)
+        if scope.net.explicit or requested:
             granted = authz.granted_powers(store, run, scope) if ok else []
-            out["network"] = scope.net.describe()
+            if scope.net.explicit:
+                out["network"] = scope.net.describe()
             out["powers"] = {"requested": requested, "granted": granted,
                              "not_granted": [p for p in requested if p not in granted]}
         from . import standing
@@ -1016,7 +1017,7 @@ for _mod in ("airt.adapters.ops", "airt.browser.ops", "airt.browser.xss", "airt.
              "airt.workflow", "airt.critique", "airt.escalate", "airt.artifact", "airt.openapi", "airt.scope_amend", "airt.state_change", "airt.batch", "airt.hints", "airt.lenses", "airt.packets",
              "airt.payloads", "airt.assets", "airt.recon", "airt.infra_validate", "airt.components", "airt.leaks", "airt.paths", "airt.scorecard",
              "airt.markers", "airt.secretcheck", "airt.drift", "airt.reach", "airt.sweep", "airt.reopen",
-             "airt.access_replay"):
+             "airt.access_replay", "airt.graphql_import", "airt.progress", "airt.default_signin", "airt.hypothesis"):
     try:
         __import__(_mod)
     except ImportError:

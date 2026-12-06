@@ -1,0 +1,55 @@
+# Data for airt/graphql_import.py: the one introspection query, the benign values that fill a minimal valid
+# document, and (graphql_limits) the numbers and markers of AIRT's own harmless probes. Read-only data; the module
+# builds every request from it.
+
+# The single standard introspection query import_graphql sends when it is given no schema file.
+introspection_query: >-
+  query AirtIntrospection { __schema { queryType { name } mutationType { name } subscriptionType { name }
+  types { kind name
+  fields(includeDeprecated: false) { name args { name defaultValue type { ...TypeRef } } type { ...TypeRef } }
+  inputFields { name defaultValue type { ...TypeRef } }
+  enumValues(includeDeprecated: false) { name } } } }
+  fragment TypeRef on __Type { kind name ofType { kind name ofType { kind name ofType { kind name
+  ofType { kind name ofType { kind name ofType { kind name } } } } } } }
+
+# Values written into a minimal valid document, by the name of the scalar type. A scalar not listed takes `other`.
+# `numeric` lists the scalars written as a bare number; every other value is written as a string, except Boolean.
+benign:
+  ID: "1"
+  String: airt
+  Int: 1
+  Float: 1.5
+  Boolean: true
+  other: airt
+numeric: [Int, Float]
+
+# Limits of one imported document (arguments written, fields of an input object, scalar fields selected).
+limits:
+  max_operations: 200
+  max_arguments: 12
+  max_input_fields: 12
+  max_params: 60
+  max_scalars: 4
+  max_objects: 2
+  names_listed: 40
+
+# graphql_limits: the numbers and markers of AIRT's own harmless probes (see airt/graphql_import.py). Every document
+# selects `__typename` or walks the ofType chain of one introspection type; none selects application data.
+probes:
+  alias_count: 10        # aliases of __typename in one document
+  batch_count: 5         # documents in one JSON array
+  duplicate_count: 50    # __typename written this many times in one document
+  depth: 12              # ofType nesting of one __type query
+  depth_type: String     # the introspection type that is walked
+  query_text: "{ __typename }"
+  suggestion_field: usrs # one misspelled root field; no schema is read to choose it
+
+# A hit for field_suggestions: the error text names another field.
+suggestion_markers: ['(?i)did you mean', '(?i)suggestions?:']
+
+# ide_exposed: GET (Accept text/html) on the endpoint and on these names in the endpoint's folder. A hit is an HTML
+# page that matches one of the markers.
+ide:
+  paths: [graphiql, playground, altair, voyager, explorer, graphql/playground, ide]
+  markers: ['(?i)graphiql', '(?i)graphql[ -]playground', '(?i)altair', '(?i)apollo[ -]sandbox|embeddable-sandbox',
+            '(?i)graphql-voyager']

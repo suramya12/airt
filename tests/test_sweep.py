@@ -134,6 +134,20 @@ def test_a_class_without_a_detector_is_not_sweepable(workspace):
     assert "ssrf" not in str(err).split("are", 1)[1]
 
 
+def test_stored_xss_is_not_sweepable_and_the_answer_says_how_it_is_tested(workspace):
+    ws, run_id = start_demo(workspace)
+    sid = surface_id(ws, run_id, "/search")
+    err = refused(lambda: sweep(ws, run_id, "/search", "q", "xss_stored"))
+    assert err.code == "not_sweepable" and "stored" in str(err) and "another page" in str(err)
+    for word in ("Test records", "browser_xss_watch", "write operation"):
+        assert word in err.next_step
+    again = refused(lambda: ops.call("sweep_surface", {"run_id": run_id, "surface_id": sid, "classes": "xss_stored"}))
+    assert again.code == "not_sweepable" and again.next_step == err.next_step
+    ok, payload = bridge.invoke("sweep_param", {"run_id": run_id, "surface_id": sid, "param": "q",
+                                                "test_class": "xss_stored"})
+    assert not ok and payload["code"] == "not_sweepable" and "browser_xss_watch" in payload["next"]
+
+
 def test_an_unknown_surface_or_parameter_is_not_found(workspace):
     ws, run_id = start_demo(workspace)
     err = refused(lambda: ops.call("sweep_param", {"run_id": run_id, "surface_id": "S999", "param": "q",

@@ -109,6 +109,9 @@ class Session:
                     continue
                 self.out(f"  -> {b.name} {bridge.dumps(redact_args(b.input))}")
                 ok, payload = bridge.invoke(b.name, b.input if isinstance(b.input, dict) else {})
+                if isinstance(payload, dict) and isinstance(payload.get("progress_due"), dict):
+                    lines = [str(x) for x in payload["progress_due"].get("say") or []]
+                    self.out(chr(10).join(lines))          # shown on the terminal even if the model writes nothing
                 results.append({"type": "tool_result", "tool_use_id": b.id,
                                 "content": bridge.dumps(payload), "is_error": not ok})
             self.messages.append({"role": "user", "content": results})       # all results, one message

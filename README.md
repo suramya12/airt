@@ -1,263 +1,145 @@
-<div align="center">
-
 # AIRT
 
-**A guarded harness for AI-driven web penetration testing.**
-The model does the testing. AIRT enforces scope, depth and proof. You approve what matters.
+[![Version 2.6.4](https://img.shields.io/badge/version-2.6.4-1E3A5F)](CHANGELOG.md)
 
-![version](https://img.shields.io/badge/version-2.6.4-1E3A5F)
-![license](https://img.shields.io/badge/license-MIT-2DA44E)
-![python](https://img.shields.io/badge/python-3.11%2B-0969DA)
-![ci](https://img.shields.io/github/actions/workflow/status/suramya12/airt/ci.yml?label=ci)
-![status](https://img.shields.io/badge/status-beta-D4A72C)
+AIRT runs checklist-driven web security assessments and records what it tested, what it found, and what needs
+review. Use it through an AI coding client such as Claude Code or Codex, or through AIRT's built-in chat.
+The engagement manifest defines the authorized targets and limits. Use AIRT only with permission to test them.
 
-[How it works](#how-it-works) · [Quick start](#quick-start) · [Guardrails](#guardrails) · [What it tests](#what-it-tests) · [Documentation](#documentation)
-
-</div>
-
-AIRT lets an AI model run a web security assessment while you stay in charge. You talk to the model in
-**Claude Code**, **Codex CLI** or AIRT's **built-in chat** (OpenRouter, Anthropic, OpenAI, Gemini, or a local
-model). The model works through AIRT's typed operations, and AIRT checks each one against the scope you approved,
-records it, and refuses to call a test finished until it went deep enough.
-
-> [!IMPORTANT]
-> Use AIRT only on systems you own or have written permission to test. Every engagement needs an authorization
-> reference, and AIRT enforces the scope in code, down to redirects.
-
-## How it works
-
-![How AIRT is built: you chat with a model in Claude Code, Codex CLI or the built-in chat; the model calls AIRT's typed operations; AIRT applies scope, approval and budget checks to each operation, records evidence, and drives requests, the browser, scanners and sealed shell tools against the authorized target; ZAP and Burp send their own traffic and AIRT scope-checks what it imports from them; the report is built from the evidence](docs/img/airt-architecture.svg)
-
-Three ideas carry the design.
-
-- **One door.** The model reaches the target through AIRT operations, and each one runs through the registry's
-  scope, approval and budget checks and the log. ZAP and Burp send their own traffic: AIRT scope-checks what it
-  imports from them, and the report says so. The built-in chat gives the model no other tools. In Claude Code and
-  Codex a guard hook refuses any other route while a run is open ([docs/GUARD.md](docs/GUARD.md)).
-- **One approval.** One run-level desktop popup that you click covers the run's active work. A manifest with
-  `active_testing: auto` pre-authorizes routine automated scans. Model-written requests, autonomous mode and recon
-  powers always need the popup, which names each power and its budgets. A "yes" typed in chat approves nothing.
-- **Evidence for every claim.** AIRT stores each request and response under its hash, replays a finding's proof
-  next to a control request, and builds the report from that record.
-
-### A run, start to finish
+## A run from scope to report
 
 ```mermaid
-sequenceDiagram
-    autonumber
-    actor You
-    participant Model
-    participant AIRT
-    participant Target
-
-    You->>Model: Assess this site, authorization LAB-2026-01
-    Model->>AIRT: Write the scope manifest, start the run
-    AIRT-->>You: Popup with scope, powers and budgets
-    You->>AIRT: Approve, once per run
-
-    loop Until every test cell is closed
-        Model->>AIRT: next_task
-        AIRT-->>Model: One cell, playbook guidance, hints
-        Model->>AIRT: send_request with its own payload
-        AIRT->>Target: Sent only if in scope and within budget
-        Target-->>AIRT: Response
-        AIRT-->>Model: Evidence id, new hints
-    end
-
-    Model->>AIRT: propose_finding, validate_finding
-    AIRT->>Target: Replay the proof and a control request
-    Model->>AIRT: build_report
-    You->>AIRT: Confirm or reject each finding in a popup
+flowchart TD
+    Scope["Scope manifest and checklist"] --> Start["Create the run"]
+    Guard["Client guard hook when required"] -.-> Start
+    Start --> Passive["Passive checks and mapping"]
+    Start --> Popup["Analyst run approval popup when required"]
+    Start -->|Routine active work under auto| Active["Authorized active work"]
+    Popup --> General["General: per-step approval or a standing allowance"]
+    Popup --> Master["Master: up-front approval for enabled steps"]
+    General --> Active
+    Master --> Active
+    Passive --> Evidence["Evidence and coverage"]
+    Active --> Evidence
+    Evidence --> Draft["Draft report"]
+    Evidence --> Proof["Finding proposal and validation"]
+    Proof --> Draft
+    Proof -.-> Review["Analyst confirms findings in a separate popup"]
+    Review --> Final["Final report"]
 ```
 
-### The coverage matrix
+The analyst sets the scope and authorization reference before testing. Passive checks can run before the approval
+popup. `active_testing: auto` pre-authorizes routine active operations. Model-written requests, autonomous mode
+and requested recon powers still require the popup. In Claude Code and Codex, the [guard hook](docs/GUARD.md)
+must see the start call and restricts other tools while the run is open.
 
-AIRT turns the target into a grid of test cells: each page, form and endpoint, for each parameter, for each
-vulnerability class that applies. A `tested_clean` or `vulnerable` cell closes only on matching evidence: a request the model sent there, or a recon operation's evidence for a host or service. A `not_applicable` or `blocked` cell needs a recorded reason. AIRT refuses
-"tested clean" until the model tried enough distinct payload families, for example 4 of the 6 for SQL injection.
+The popup's General and Master settings both apply within the run's scope, budget and time window. Master covers
+manifest-enabled state-changing proofs and their recorded undo requests, proof markers, consequential checklist
+steps and credential identity checks. AIRT records each covered decision. Scope amendments, finding confirmation
+and retest decisions have separate analyst approvals. [Approval details](docs/GUIDE.md#who-approves-what)
+
+The local **TSUBA** console shows the assessment name and target in the header and browser tab. It selects the
+most recently started run that is still running, or the newest run if none is running. It respects a manual selection.
+It shows live activity, findings and approvals that need your attention.
+
+## What the run tested
 
 ```mermaid
-flowchart LR
-    cell["Test cell<br/>page, parameter, class"] --> test["Send one<br/>payload family"]
-    test --> floor{"Depth floor<br/>met?"}
-    floor -- "no" --> test
-    floor -- "yes" --> clean(["Tested clean"])
-    test -- "a response<br/>proves it" --> finding["Finding"]
-    finding --> replay{"Proof and control<br/>replay hold?"}
-    replay -- "yes" --> validated(["Validated, then<br/>confirmed by you"])
-    replay -- "no" --> lead(["Lead or<br/>false positive"])
+flowchart TD
+    Cell["A surface, parameter and applicable class"] --> Open["Open"]
+    Open --> Evidence["Matching evidence"]
+    Evidence -->|Clean depth floor met or finding linked| Tested["Tested: clean or vulnerable"]
+    Open -->|Record why the class does not apply| NA["Not applicable"]
+    Open -->|Record a refusal| Skipped["Not tested"]
 ```
 
-AIRT also takes a first pass itself: a **payload sweep** sends curated payloads at a parameter and repeats each hit
-against a control, so even a small model starts from candidates instead of a blank page.
+A clean result needs evidence that meets the class's depth floor, the minimum number of distinct test families.
+A vulnerable cell needs evidence and a linked finding. AIRT reports the share of applicable cells tested.
+Checklist rows have their own states and verdicts.
 
-Two more mechanisms keep the model thinking like a tester. AIRT attaches **hints** to results when it notices
-something worth a question (a value that looks like a URL: "does it reach a redirect, a fetch or an include?").
-Before a run can complete, the model answers six **reflection lenses** per group of pages, such as "what does
-the client hold that the server trusts?". Claude Code's stop hook and the built-in chat send the model back while
-cells or lenses are open.
+- **Payload sweeps** use deterministic detectors. A strong signal becomes a candidate after it repeats and a fresh
+  control supports it. XPath injection has its own class and detector. AIRT records sweep evidence for review.
+- **Access replay** (`access_replay`) compares responses to an eligible signed-in request across available sessions
+  and anonymous access. It records observations and returns leads for review.
+- **Browser XSS proof** uses `browser_xss_check` and `browser_xss_sweep` to observe script execution against a
+  baseline. `browser_xss_watch` observes execution on a page that displays stored content.
+- **Sessions** stay on the host. When enabled for an approved autonomous run, a gained session links back to the
+  sign-in evidence. `session_reopen` can restore an account, gained or token session.
+- **Hints and reflection lenses** flag questions for the tester. The coverage gate checks for lens answers after
+  the other completion requirements are met. A hard stop can end the run with coverage gaps.
+- **Target silence** stops a request batch from starting further items, which return `not_sent`. AIRT refuses
+  repeats of suspect tests with `preceded_outage`. The silence section of the report lists what ran beforehand.
 
-## Two ways to drive it
+[Coverage classes and depth floors](docs/FEATURES.md#vulnerability-classes)
 
-| | Agent mode | Pilot mode |
-|---|---|---|
-| Who picks the next step | The model | AIRT |
-| The model's job | Plan, test, prove and report, using AIRT's typed operations | Answer small JSON jobs: write one request, judge one response |
-| Works with | Claude Code, Codex CLI, or the built-in chat with a strong model | The built-in chat with free, small or local models |
-| Covers | All 38 application classes, chains and business logic | Classes it can judge from one request and response. The rest stays open for agent mode |
+## Infrastructure and reach
 
-Run `.\airt.ps1` (or `./airt.sh`) with no arguments to pick a client. The built-in chat opens a local page, asks
-for a provider and key on first use, and keeps the key in your OS keychain. See the
-[guide](docs/GUIDE.md#pick-your-chat-client) for each client.
+```mermaid
+flowchart TD
+    Scope["Approved network scope and recon powers"] --> Recon["Map in-scope hosts, ports, services and TLS"]
+    Scope --> Discovery["Discover host names"]
+    Recon --> Inventory["Asset inventory with scope status"]
+    Discovery --> Inventory
+    Inventory -->|In-scope hosts and services| Cells["Infrastructure coverage cells"]
+    Cells -->|Required recon complete| Tests["Eligible infrastructure tests"]
+    Inventory -->|Unapproved discoveries| Untested["Listed without active testing"]
+    Tests --> Surface["Attack surface section"]
+    Untested --> Surface
+    Inventory --> Surface
+    Scope -.-> Reach["Measure reach from declared network positions"]
+    Reach --> Map["Reach map in the report"]
+```
 
-## Quick start
+AIRT requires the gated runner for recon operations that use network tools. Reach measurements distinguish
+answered, refused, no answer and unstable. Only a confirmed answer establishes measured reach.
+[Network scope](docs/SCOPE.md) · [Recon operations](docs/RECON.md) · [Reach measurements](docs/DESIGN-reach.md)
 
-You need Python 3.11 or newer and one chat client. ZAP, Burp, Docker and the pentest toolbelt are optional.
+## Install and quick start
+
+Install Python 3.11 or newer. First setup needs internet access for the Python packages and the browser.
 
 ```sh
 git clone https://github.com/suramya12/airt.git
 cd airt
 ```
 
+Windows (PowerShell)
+
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\setup.ps1    # Windows
+powershell -ExecutionPolicy Bypass -File .\setup.ps1
+.\airt.ps1 start --builtin
 ```
+
+macOS and Linux
 
 ```sh
-sh ./setup.sh                                           # macOS, Linux
+chmod +x airt.sh
+sh ./setup.sh
+./airt.sh start --builtin
 ```
 
-1. **Start a client.** Run `.\airt.ps1` and pick Claude Code, Codex or the built-in chat.
-2. **Name a target you may test**, such as a lab copy of Juice Shop or DVWA: *"I want to assess
-   https://juice.lab.local:3000. Authorization: LAB-2026-01, environment lab, no credentials, active testing
-   approve, autonomous mode full."* The model writes the scope manifest and starts the run.
-3. **Approve once.** When the model asks, run `.\airt.ps1 authorize_active --run-id <RUN>` in your own terminal,
-   read the popup and approve it. The model cannot run this command.
-4. **Let it work.** The model maps the site, works the matrix and proves what it finds. Ask *"What's validated
-   and what's still open?"* at any time.
-5. **Read the report.** `build_report` writes `report.html` plus PDF, Word, JSON and SARIF by default (add `md` for Markdown), and
-   `export_csv` writes `checklist.csv`.
+1. Choose a provider in the built-in chat, then open **New engagement**. Enter an authorized target, its
+   authorization reference and environment. The console uses the bundled web checklist by default.
+2. Ask the chat to run the passive checklist checks and use **Status** to follow the run. If AIRT requests
+   active approval, the console shows the analyst's terminal command. The popup displays scope, powers and budgets.
+3. Use **Build report**, then **View report**. The HTML report shows coverage gaps, findings with cited evidence
+   and remediation. The final report includes findings the analyst confirmed.
 
-No lab at hand? Start the bundled vulnerable app with `.\.venv\Scripts\python.exe demo\app.py --build b1` and
-say: *"Start a review of https://localhost:8443 using demo-local, demo-local, and
-examples/checklist-synthetic.csv."*
-
-The [guide](docs/GUIDE.md) covers install options, signed-in testing, SSO and MFA logins, retests and Windows
-shell notes.
-
-## Guardrails
-
-![What AIRT always does, what autonomous mode unlocks, what it never does, and what only you decide](docs/img/airt-guardrails.png)
-
-| Work | Examples | What you do |
-|---|---|---|
-| Passive | Header and cookie checks, crawling, screenshots, the attack-surface map | Nothing. It runs on its own. |
-| Active | ZAP or Burp scans, the model's own payloads, shell tools | Approve one popup per run. `active_testing: auto` pre-authorizes routine scans. The model's own payloads, autonomous mode and recon powers always need the popup. |
-| Consequential | A request that changes real data, a wider scope | Approve a popup for that one item. |
-| Verdicts | Confirm a finding, decide a retest | Yours alone. The model cannot call these. |
-
-Hard stops hold in every mode: out-of-scope hosts and paths, redirects that leave scope, the engagement window,
-request and command budgets, pause and stop. Secrets and cookie values stay out of chat, logs and reports.
-[docs/TRUST-BOUNDARY.md](docs/TRUST-BOUNDARY.md) says what each boundary does and does not stop.
-
-## What it tests
-
-38 application vulnerability classes. Each has a playbook (fingerprint, payload families, proof, traps, safe limits)
-and a depth floor. Reflected and stored XSS share one playbook.
-
-| Area | Classes |
-|---|---|
-| Injection | SQL, NoSQL, command, LDAP, template (SSTI), XXE, CRLF, deserialization, prototype pollution |
-| Client side | Reflected and stored XSS, CSRF, CORS, clickjacking, open redirect, WebSocket |
-| Access control | IDOR, the access-control matrix, mass assignment, business logic, race conditions, rate-limit bypass |
-| Authentication | Sessions, JWT, OAuth and OIDC, SAML, MFA bypass, password reset, account takeover |
-| Server side | SSRF, path traversal, file upload, request smuggling, cache poisoning, host header, GraphQL |
-| Exposure and AI | Information disclosure, LLM applications |
-
-AIRT also ships framework packs (Spring Boot, Next.js, Django, Laravel, ASP.NET, Express, WordPress, Firebase and
-Supabase, Cognito, GitLab, build pipelines, Kubernetes ingress, the AWS edge), drives ZAP, Burp and newman, and can run sqlmap, ffuf, nuclei and other tools in a sealed container
-whose only way out is AIRT's scope proxy. [docs/FEATURES.md](docs/FEATURES.md) has the full list.
-
-**Infrastructure too.** Give the manifest a `network` block (hosts, address ranges, ports) and AIRT maps what is
-there before it tests: DNS, ports, services, TLS and web services, each a typed operation that runs in a gated
-container whose firewall passes only the approved addresses and ports. Every host and open port gets cells for
-13 infrastructure classes, such as weak TLS, exposed data services, default sign-ins, forgotten hosts and
-dangling names. A host AIRT finds that nobody approved gets no traffic and is listed in the report as untested.
-The attack-surface section of the report shows totals and up to 200 rows per list. See [docs/RECON.md](docs/RECON.md).
-
-**How far in can someone get?** Name the positions the client provisioned in the manifest's `vantages`, and
-`measure_reach` sweeps the approved addresses and ports from each one and records what answered. Every edge is
-confirmed by a second pass, the position proves itself against a control pair first, and answered, refused,
-filtered and unstable stay four different results: only a measured edge says reachable. AIRT never makes itself a
-new position, so a system behind a finding stays an untaken step until the client provisions it.
-See [docs/DESIGN-reach.md](docs/DESIGN-reach.md).
-
-```mermaid
-flowchart LR
-    S[Scope<br/>hosts, ranges, ports] --> R[Recon<br/>DNS, ports, services, TLS, web]
-    R --> I[Inventory]
-    I --> M[Matrix<br/>hosts and services x classes]
-    M --> T[Test, prove, report]
-    R -. found, not approved .-> U[Listed as untested<br/>until you approve it]
-```
-
-On the [lab](lab/README.md)'s infrastructure targets the scripted run finds 16 of 16 planted issues with no false
-positive. Model runs are not measured yet: [docs/BENCHMARK.md](docs/BENCHMARK.md).
-
-## What you get at the end
-
-- **A report you can hand over**: scope, methodology, coverage, and one table per finding with CWE, CVSS, impact,
-  an exploitation scenario, screenshots and remediation.
-- **Evidence you can check**: AIRT stores evidence under its SHA-256 and checks the hash when evidence is retrieved, verified or exported,
-  and every action sits in a hash-chained log.
-- **Your checklist, filled in**: bring your own (CSV, JSON, XLSX) or use the bundled OWASP WSTG checklist.
-- **Retests that keep history**: a fix is retested in a new run, and the original evidence stays next to the
-  retest outcome.
-- **A reach map with proof of depth**: each in-scope asset with what was measurably reached from each authorized
-  position, the assets that gave no answer, the steps left untaken, and for the deepest ones the proof the client
-  can check in their own logs: the correlation ids of the probes that got there, or a proof marker with the time
-  it was removed. AIRT reaches, marks and retreats: a marker stays only where the client agreed to keep it.
+The launcher menu also shows commands for external clients. See the [user guide](docs/GUIDE.md) for setup
+options, client wiring, signed-in assessments, reports and retests.
 
 ## Documentation
 
-| Read this | For |
-|---|---|
-| [docs/GUIDE.md](docs/GUIDE.md) | Install options, chat clients, engagements, approvals, sign-in, the report, retests |
-| [docs/FEATURES.md](docs/FEATURES.md) | Every feature by stage, and the classes with their depth floors |
-| [docs/OPERATIONS.md](docs/OPERATIONS.md) | Every operation, what it sends and how it is tested |
-| [docs/TOOLS.md](docs/TOOLS.md) | The sealed runner, the pentest toolbelt, ZAP, Burp and newman |
-| [docs/SCOPE.md](docs/SCOPE.md) · [docs/RECON.md](docs/RECON.md) · [docs/INFRASTRUCTURE.md](docs/INFRASTRUCTURE.md) | The scope model, the recon operations, the infrastructure classes |
-| [docs/GUARD.md](docs/GUARD.md) | The guard hook for Claude Code and Codex: what it refuses and how to install it |
-| [docs/BENCHMARK.md](docs/BENCHMARK.md) | The lab, how runs are scored, the published numbers and how to reproduce them |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Components, a request's path, the coverage loop |
-| [docs/TRUST-BOUNDARY.md](docs/TRUST-BOUNDARY.md) | What each guardrail stops and what it does not |
-| [docs/LIMITATIONS.md](docs/LIMITATIONS.md) | What AIRT does not do and what is not verified yet |
-| [docs/STATUS.md](docs/STATUS.md) | What is tested live, against fakes, or not yet |
-| [AGENTS.md](AGENTS.md) | The runtime rules any model follows when it drives AIRT |
-| [CHANGELOG.md](CHANGELOG.md) · [SECURITY.md](SECURITY.md) · [CONTRIBUTING.md](CONTRIBUTING.md) | Releases, reporting a vulnerability, contributing |
-
-## Limits you should know
-
-- AIRT is a guardrail and record-keeping layer, and detection comes from the model's payloads and from ZAP or
-  Burp. Results depend on the model you pick. Run AIRT next to your usual tools.
-- ZAP and Burp send their own traffic. AIRT keeps ZAP inside a scope context, and that traffic bypasses AIRT's
-  proxy and budgets.
-- Without the sealed runner, a shell tool that ignores proxy settings can reach hosts outside the scope.
-- Pilot mode leaves business logic, the access-control matrix and multi-step auth flows open, and its tests use a
-  scripted provider. Live free models have not run it yet.
-- Windows 11 is the tested full-engagement platform. Linux has launcher and test coverage. A full Linux setup and engagement and macOS are not verified.
-
-[docs/LIMITATIONS.md](docs/LIMITATIONS.md) has the full list.
-
-## Tests and contributing
-
-`.\.venv\Scripts\python.exe -m pytest -q` runs the suite offline. Issues and pull requests are welcome. Keep the
-guardrails intact: each new operation needs an exposure tag, and each change needs a test that runs offline. See
-[CONTRIBUTING.md](CONTRIBUTING.md).
+- [Features](docs/FEATURES.md) covers the assessment stages and test classes.
+- [Operations](docs/OPERATIONS.md) lists registered operations and the traffic they send.
+- [Tools](docs/TOOLS.md) covers scanner integrations and the sealed runner. ZAP and Burp scanners send their own
+  traffic outside AIRT's request proxy.
+- [Trust boundary](docs/TRUST-BOUNDARY.md) and [guard hook](docs/GUARD.md) describe enforcement.
+- [Status](docs/STATUS.md) lists verified capabilities. [Benchmarks](docs/BENCHMARK.md) records lab results.
+- [Changelog](CHANGELOG.md) records release changes. [Contributing](CONTRIBUTING.md) covers development and tests.
 
 ## License
 
-[MIT](LICENSE). Thanks to [T3 Code](https://github.com/pingdotgg/t3code) and
-[pentest-harness](https://github.com/S1N6H/pentest-harness) for ideas, and to Strix, Shannon, PentAGI, Nebula,
-ARTEX and [opencode-hackbot](https://github.com/dhinesh2411/opencode-hackbot) for design patterns. AIRT includes
-no code from any of them, and its playbooks are written fresh.
+[MIT](LICENSE).
+
+Built with the assistance of Claude Code.

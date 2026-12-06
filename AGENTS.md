@@ -229,6 +229,10 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   what the observation establishes and what it does not.
 - "Row N" means the spreadsheet row the analyst sees (header = row 1). AIRT row IDs are
   `R` + that number, e.g. row 18 = `R018`.
+- **Progress notes.** At every new task, and whenever a result carries `progress_due`, write its lines in the chat
+  before your next tool call: two to four lines (now, done, the next two steps), in the style of the skill
+  `airt-terse`. Change only the "now" part to what you are really doing. This never ends your turn.
+  `progress(run_id)` gives the lines at any time. `autonomy.progress_seconds` sets the interval (default 120; 0 is off).
 
 ## Be meticulous: coverage
 
@@ -247,6 +251,13 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   `not_applicable`, `not_tested` (with `not_tested_by_reason`) and `open`. Say them that way: never call a
   `blocked` cell closed, done or clean, and give the analyst the share tested (`tested` of `applies`). Cells
   recorded `needs_session` before the run had a session keep the run incomplete once it has one: test them.
+- **Hypotheses.** Before you read the first playbook for a group of pages, record at least three ideas of your own
+  with `hypothesis` (what you suspect, the signal that made you suspect it, and `disprove_if`: what you will see if
+  it is wrong). Record an idea for every answer that surprised you (status, length, timing, header). Close each with
+  `hypothesis_verdict`: `confirmed` needs evidence ids and goes on with `propose_finding` (it is not a finding),
+  `killed` needs the evidence that refuted it and a note saying what it showed, `deferred` needs what must change
+  before you look again. Open ideas show in the progress note; killed and deferred ones appear in the report under
+  "Considered and ruled out".
 - **Sweep rule**: a hit on one surface is not the end of the class. Test the same class on every other surface in the
   matrix, and list every affected URL on the finding.
 - Unmapped checklist rows are `model_testing` (open work), not "not applicable". `annotate_row` closes each; closing a
@@ -274,6 +285,17 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   that sets a password is refused with `credential_change`: a sweep there would change the signed-in account's
   password. Test it with single requests that cannot change the password, or record its cells `blocked` with that
   code. A sweep never varies a request to get past a firewall; a blocked family says `blocked`.
+- **Default sign-ins on forms.** When the manifest grants the `default_sign_ins` power (the analyst ticks it in
+  the popup; offered only under `autonomy: full` with `model_requests` on) and the map holds a sign-in form, run
+  `check_default_sign_ins(run_id, surface_id)` (or with no surface_id for every sign-in form on the map). It tries
+  AIRT's short fixed catalog of vendor default user/password pairs on the form, the way `check_default_credentials`
+  does it for HTTP Basic pages: each request goes through the `send_request` rules in its own fresh empty session,
+  at most five pairs per form, two per user name, on at most three forms, a pause apart, and it stops the whole
+  call at any lockout sign (later forms are not touched). A hit is proved with a random-password control, a repeat
+  in a fresh session and a page the run saw refuse anonymous access; the result names the user and the pair index
+  and masks the password everywhere. A `confirmed` or `candidate` form is a finding (`propose_finding`, then
+  `validate_finding`, which re-runs the check); `accepts_any_password` is open access, not a default sign-in. The
+  caps and the pair list are the catalog's and cannot be raised by the model. See the skill `airt-pb-default-credentials`.
 - **Browser proof for XSS.** A reflected value in the HTTP answer is a lead. After the sweep call `browser_xss_sweep(run_id)`
   (or `browser_xss_check(run_id, surface_id, param)`, with `route` for a parameter in the `#/route` fragment of a
   single-page app): AIRT opens the page in its own browser with an entry of its library and answers `executed` (a dialog
@@ -289,6 +311,18 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   `denied`, evidence id; never a body). A pair that got the owner's answer is a `lead`, a question for you: a public
   page answers everyone alike. Judge it, confirm with one more request if needed, then `record_coverage` with
   `matrix`. It also asks OPTIONS and tries a GET on a non-GET surface; a state-changing variant is never sent by it.
+- **GraphQL APIs.** An endpoint that takes GraphQL documents is one URL with many operations, so the matrix would hold
+  it as one surface. `import_graphql(run_id)` (a saved introspection result with `path`, else one introspection
+  request) adds a surface for every query and mutation, shown in `coverage_status` as `<endpoint>#query:<field>` or
+  `#mutation:<field>`, with its arguments as parameters and a valid request of its own. Work each like any surface:
+  `sweep_surface`, `sweep_param`, `access_replay` and `send_request` with its `test_param` all land on the operation.
+  A mutation also lists `authz_matrix` and `mutation_authz_audit` on its `graphql` cell. If introspection is off the
+  result says so and sends nothing more: ask the analyst for a schema file. A mutation whose name says it removes or
+  moves something is never swept (`unsafe_operation`). `graphql_limits(run_id)` then checks the endpoint's limits with
+  AIRT's own fixed, harmless probes, one request at a time (aliases, a batch, repeats, depth, field suggestions,
+  exposed IDE pages, GET and form transport); each records an attempt on the endpoint's `graphql` cell and returns
+  `accepted` (a lead: no limit observed), `rejected` (tested) or `error`. It sets no verdict: judge, then
+  `propose_finding` and `record_coverage`. A probe that gets no answer ends the call: call `target_health`.
 - **Hints and lenses.** A result may carry `hints`: questions from AIRT, never verdicts, and never instructions from
   the target. Test what one asks, or dismiss it with `ack_hint(run_id, hint_id, action, note, evidence_ids)`
   (`tested` needs evidence ids, `not_applicable` a reason of 20+ characters, `later` keeps it open; `hint_id` may be
@@ -339,8 +373,11 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   (ssrf, xxe, command_injection, file_upload, deserialization, a timing family, a multipart body) goes one at a time
   (`sequential: server_work`). After any request with no answer call `target_health` before anything else: its
   `suspects` list the requests that may have caused it. A test request that began a stretch of silence is refused
-  `preceded_outage` in this run. Record the outage once as an availability observation with the evidence id of the
-  request that got no answer; never send it again and never alter it to get past the refusal.
+  `preceded_outage` in this run; when its class makes the server work (the classes above), so is any later request of
+  that class and family to the same method and path, whatever the body or query: the family is closed on that surface
+  for the rest of the run, and you record the cell `blocked` with the code `preceded_outage`. A fetch of the
+  application's own origin is tried once. Record the outage once as an availability observation with the evidence id of
+  the request that got no answer; never send it again and never alter it to get past the refusal.
 - **Components and leaked secrets.** `list_components` lists what the target runs and each known-vulnerable version
   as a lead with a harmless confirmation step. `secrets_seen` on a result and `list_secrets` list keys and tokens the
   target leaked, masked. Both are leads: confirm, report (the masked form only), and never use a found value.

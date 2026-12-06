@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from airt import ops, redact, sessions
+from airt import coverage, ops, redact, sessions
 from airt.store import Store
 
 from .conftest import start_args
@@ -18,6 +18,8 @@ pytestmark = pytest.mark.unit
 
 LOG: list = []
 ALICE, BOB = "alice-cookie-value-1", "bob-cookie-value-22"
+TOK_A, TOK_B = "tokenvalue-aaaa-1111", "tokenvalue-bbbb-2222"      # bearer tokens of the same two users
+AUTH: list = []                                                       # (path, Authorization header) seen
 OWNER_ONLY = ("/vault",)                                  # answers only the sid of the first user
 SIGNED_IN = ("/area", "/note")                            # answers any signed-in user
 
@@ -28,8 +30,9 @@ class Site(BaseHTTPRequestHandler):
 
     def answer(self, method):
         self.rfile.read(int(self.headers.get("Content-Length") or 0))
-        path, cookie = self.path.split("?")[0], self.headers.get("Cookie", "")
+        path, cookie, auth = self.path.split("?")[0], self.headers.get("Cookie", ""), self.headers.get("Authorization", "")
         LOG.append((method, path, cookie))
+        AUTH.append((path, auth))
         if method == "OPTIONS":
             self.send_response(204)
             if path == "/vault":
@@ -37,7 +40,9 @@ class Site(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
-        ok = {"/vault": f"sid={ALICE}" in cookie, "/area": "sid=" in cookie, "/note": "sid=" in cookie}.get(path, True)
+        ok = {"/vault": f"sid={ALICE}" in cookie or auth == f"Bearer {TOK_A}",
+              "/area": "sid=" in cookie or auth.startswith("Bearer "),
+              "/note": "sid=" in cookie or auth.startswith("Bearer ")}.get(path, True)
         body = (f"page {path} " * 30 if method == "GET" else f"saved {path}").encode() if ok else b"denied"
         self.send_response(200 if ok else 403)
         self.send_header("Content-Length", str(len(body)))
@@ -57,6 +62,7 @@ class Site(BaseHTTPRequestHandler):
 @pytest.fixture
 def site():
     LOG.clear()
+    AUTH.clear()
     srv = ThreadingHTTPServer(("127.0.0.1", 0), Site)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{srv.server_address[1]}"
@@ -241,3 +247,60 @@ def test_a_run_without_a_session_has_nothing_to_replay(workspace, site):
         store.close()
     out = replay(run_id)
     assert out["applicable"] is False and out["sent"] == 0
+
+
+def make_token(ws, run_id, name, value, origin):
+    store = Store(ws.data)
+    try:
+        sessions.open_token(store, run_id, name).store_value(value, "Authorization", "Bearer", origin)
+    finally:
+        store.close()
+
+
+def start_tokens(workspace, site):
+    ws, run_id = start(workspace, site, second=False)
+    store = Store(ws.data)
+    try:
+        sessions._file(store, run_id, "account:alice").unlink()              # the run holds only the two token sessions
+    finally:
+        store.close()
+    make_token(ws, run_id, "token:a", TOK_A, site)
+    make_token(ws, run_id, "token:b", TOK_B, site)
+    return ws, run_id
+
+
+def test_token_sessions_count_as_sessions_in_the_matrix_the_replay_and_record_coverage(workspace, site, monkeypatch):
+    monkeypatch.setattr(coverage, "min_families", lambda vuln_class: 1)             # the depth floor is not this test's
+    ws, run_id = start_tokens(workspace, site)
+    listed = {s["session"] for s in ops.call("session_list", {"run_id": run_id})["sessions"]}
+    assert listed == {"token:a", "token:b"}
+    first = send(run_id, site + "/vault", session="token:a")
+    assert first["status"] == 200 and ops.call("access_matrix", {"run_id": run_id})["applicable"] is True
+    out = replay(run_id)
+    assert out["applicable"] and out["sessions"] == ["token:a", "token:b"] and out["surfaces"] == 1
+    pairs = by_session(row(out["grid"], "/vault"))
+    assert set(pairs) == {"anonymous", "token:b"} and pairs["token:b"]["status"] == 403 and pairs["anonymous"]["denied"]
+    assert any(a == f"Bearer {TOK_B}" for p, a in AUTH if p == "/vault")        # perform injected the other token
+    assert TOK_A not in json.dumps(out) + json.dumps(first) and TOK_B not in json.dumps(out)
+    sid = row(out["grid"], "/vault")["surface_id"]
+    ev = {who: send(run_id, site + "/vault", session=who, test_class="access_control_matrix", test_param="*",
+                    test_family="per_session_replay")["evidence_id"] for who in ("token:a", "token:b")}
+    ev["anonymous"] = send(run_id, site + "/vault", test_class="access_control_matrix", test_param="*",
+                           test_family="per_session_replay")["evidence_id"]
+    matrix = [{"session": who, "expected": exp, "observed": exp, "evidence_id": ev[who]}
+              for who, exp in (("anonymous", "deny"), ("token:a", "allow"), ("token:b", "deny"))]
+    done = ops.call("record_coverage", {"run_id": run_id, "cells": [
+        {"surface_id": sid, "param": "*", "vuln_class": "access_control_matrix", "status": "tested_clean",
+         "evidence_ids": [], "matrix": matrix, "note": "vault page"}]})
+    assert done["recorded"] == 1
+
+
+def test_a_token_session_is_never_replayed_to_another_origin(workspace, site):
+    ws, run_id = start_tokens(workspace, site)
+    make_token(ws, run_id, "token:c", "tokenvalue-cccc-3333", "http://127.0.0.1:1")      # issued by some other origin
+    send(run_id, site + "/area", session="token:a")
+    out = replay(run_id)
+    assert out["applicable"]
+    refused = [p for p in row(out["grid"], "/area")["pairs"] if p["session"] == "token:c"]
+    assert refused and refused[0]["refused"] == "token_origin_mismatch"
+    assert not any(a.endswith("cccc-3333") for _, a in AUTH)

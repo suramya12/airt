@@ -501,6 +501,31 @@ def validate_finding(run_id, finding_id, evidence_id, expect_regex=None, expect_
                 raise OpError(f"finding {f['id']} has no affected URL '{instance_id}'", "instance_not_found")
         if not (inst and f["review_status"] == "confirmed"):      # a confirmed finding may still gain proved URLs
             _editable(f)
+        from . import default_signin
+        dscheck = default_signin.stored_check(store, run_id, evidence_id)   # a default sign-in check, re-run (not replayed)
+        if dscheck is not None:
+            res = default_signin.recheck(run_id, dscheck)
+            passed, new_ids, why = res["passed"], res["evidence_ids"], res["why"]
+            checks = {"default_sign_in": {"verdict": res["verdict"], "attempts": res["attempts"]}}
+            have = _jlist(f["validation_evidence"])
+            with store.tx():
+                if passed:
+                    keep = f["review_status"] == "confirmed"
+                    _set(store, f["id"], review_status=f["review_status"] if keep else "validated",
+                         triage_note=f["triage_note"] if keep else None,
+                         validation_evidence=json.dumps(have + [i for i in new_ids if i not in have]))
+                    if evidence_id not in _jlist(f["evidence_ids"]):
+                        _set(store, f["id"], evidence_ids=json.dumps(_jlist(f["evidence_ids"]) + [evidence_id]))
+                else:
+                    _set(store, f["id"], triage_note=_text(f"validation failed: {why}"[:1000], "note", 1000),
+                         validation_evidence=json.dumps(have + [i for i in new_ids if i not in have]))
+                store.emit(run_id, "finding.validated" if passed else "finding.validation_failed",
+                           {"finding_id": f["id"], "evidence": new_ids, "checks": checks})
+            return redact.scrub({"run_id": run_id, "finding_id": f["id"], "passed": passed,
+                                 "review_status": "validated" if passed else f["review_status"],
+                                 "replay_evidence_ids": new_ids, "checks": checks,
+                                 "note": why or "validated by re-running the default sign-in check; the analyst "
+                                 "still confirms with review_finding"})
         from .browser import xss
         browser = xss.stored_check(store, run_id, evidence_id)       # a browser check that ran script
         rx = probe._pattern(expect_regex)

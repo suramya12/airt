@@ -65,14 +65,25 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  # Every test step has ten minutes. The unit tests run on all cores (pytest-xdist); Windows is slower, so each
+  # Windows job runs half of the test files (AIRT_TEST_SHARD, tests/conftest.py). Coverage is measured on Linux,
+  # where one job runs the whole suite.
   unit:
-    name: Unit (${{ matrix.os }}, Python ${{ matrix.python }})
+    name: Unit (${{ matrix.os }}, Python ${{ matrix.python }}, part ${{ matrix.shard }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest]
         python: ["3.11", "3.12", "3.13"]
+        shard: ["1/1"]
+        include:
+          - {os: windows-latest, python: "3.11", shard: "1/2"}
+          - {os: windows-latest, python: "3.11", shard: "2/2"}
+          - {os: windows-latest, python: "3.12", shard: "1/2"}
+          - {os: windows-latest, python: "3.12", shard: "2/2"}
+          - {os: windows-latest, python: "3.13", shard: "1/2"}
+          - {os: windows-latest, python: "3.13", shard: "2/2"}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
@@ -86,18 +97,28 @@ jobs:
           python -m pip install --require-hashes -r requirements.lock
           python -m pip install -r requirements-dev.txt
       - run: python -m playwright install --with-deps chromium
-      - name: Unit tests (the coverage floor is fail_under in pyproject.toml)
-        run: python -m pytest -q -m unit --cov --cov-report=term
+      - name: Unit tests with coverage (the floor is fail_under in pyproject.toml)
+        if: matrix.shard == '1/1'
+        timeout-minutes: 10
+        run: python -m pytest -q -m unit -n auto --cov --cov-report=term
       - name: The modules that enforce scope stay at 90% or more (scripts/check_coverage.py)
+        if: matrix.shard == '1/1'
         run: python scripts/check_coverage.py
+      - name: Unit tests, one part of the files
+        if: matrix.shard != '1/1'
+        timeout-minutes: 10
+        env:
+          AIRT_TEST_SHARD: ${{ matrix.shard }}
+        run: python -m pytest -q -m unit -n auto --no-cov
 
   live:
-    name: Demo app and browser (${{ matrix.os }})
+    name: Demo app and browser (${{ matrix.os }}, part ${{ matrix.shard }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
+        shard: ["1/4", "2/4", "3/4", "4/4"]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5
@@ -111,7 +132,11 @@ jobs:
           python -m pip install --require-hashes -r requirements.lock
           python -m pip install -r requirements-dev.txt
       - run: python -m playwright install --with-deps chromium
-      - run: python -m pytest -q -m live
+      - name: Live tests, one part of the files
+        timeout-minutes: 10
+        env:
+          AIRT_TEST_SHARD: ${{ matrix.shard }}
+        run: python -m pytest -q -m live
 
   firewall:
     name: Gated container firewall (real container)

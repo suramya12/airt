@@ -215,3 +215,48 @@ def test_validate_finding_surfaces_the_refusal_and_the_finding_stays_proposed(wo
     assert err.value.code == "preceded_outage"
     rows = [f for f in ops.call("list_findings", {"run_id": rig.run_id})["findings"] if f["finding_id"] == prop["finding_id"]]
     assert rows and rows[0]["review_status"] == "proposed"
+
+
+def _server_work_stretch(rig, family):
+    rig.stretch(first_kw={"test_class": "ssrf", "test_param": "x", "test_family": family})
+    rig.recover()
+    return len(rig.calls)
+
+
+def test_a_variant_of_a_server_work_suspect_is_refused_but_other_families_and_paths_go_out(workspace, monkeypatch):
+    rig = Rig(workspace, monkeypatch)
+    one, two = (f["id"] for f in coverage.class_families("ssrf")[:2])
+    sent = _server_work_stretch(rig, one)
+    meta = {"test_class": "ssrf", "test_param": "x"}
+    ok, out = rig.send("/hang/one?x=other", test_family=one, **meta)                    # the query is another
+    assert not ok and out["code"] == "preceded_outage" and len(rig.calls) == sent
+    ok, out = rig.send("/hang/one", method="GET", test_family=one, body="a=1", **meta)  # so is the body
+    assert not ok and out["code"] == "preceded_outage" and len(rig.calls) == sent
+    for word in ("ssrf", one, "GET /hang/one", "preceded_outage", "closed on this surface", "Do not alter"):
+        assert word in out["error"]
+    ok, out = rig.send("/hang/one?x=other", test_family=two, **meta)                    # another family goes out
+    assert out.get("code") != "preceded_outage" and len(rig.calls) == sent + 1
+    ok, out = rig.send("/fine/elsewhere?x=other", test_family=one, **meta)              # another path goes out
+    assert ok and len(rig.calls) == sent + 2
+    other = coverage.class_families("xxe")[0]["id"]
+    ok, out = rig.send("/hang/one?x=other", test_family=other, test_class="xxe", test_param="x")   # another class
+    assert out.get("code") != "preceded_outage" and len(rig.calls) == sent + 3
+
+
+def test_a_suspect_that_is_not_server_work_still_needs_the_identical_request(workspace, monkeypatch):
+    rig = Rig(workspace, monkeypatch)
+    family = coverage.class_families("sqli")[0]["id"]
+    rig.stretch(first_kw={"test_class": "sqli", "test_param": "x", "test_family": family})
+    rig.recover()
+    sent = len(rig.calls)
+    ok, out = rig.send("/hang/one?x=other", test_class="sqli", test_param="x", test_family=family)
+    assert out.get("code") != "preceded_outage" and len(rig.calls) == sent + 1
+    ok, out = rig.send("/hang/one")
+    assert not ok and out["code"] == "preceded_outage" and len(rig.calls) == sent + 1
+
+
+def test_the_refusal_code_is_a_blocked_code_with_a_report_sentence():
+    from airt import report_cells
+    assert "preceded_outage" in coverage.REFUSALS
+    assert coverage.refusal_of("blocked: preceded_outage after the first request") == "preceded_outage"
+    assert "went silent" in report_cells.reason_text("preceded_outage")

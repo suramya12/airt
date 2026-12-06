@@ -91,7 +91,7 @@ def test_every_coverage_class_is_complete():
         assert c["cwe"] and all(isinstance(x, int) for x in c["cwe"]), cls
         assert c["wstg"] and all(str(x).startswith("WSTG-") for x in c["wstg"]), cls
         assert c["name"].strip(), cls
-        assert 3 <= len(ids) <= 8 or c["min_families"] == 1, cls         # 3-8 families; clickjacking has fewer
+        assert 3 <= len(ids) <= 12 or c["min_families"] == 1, cls         # 3-12 families; clickjacking has fewer
         skill = r["playbooks"][cls]
         path = SKILLS / skill / "SKILL.md"
         assert path.is_file() and skill.startswith("airt-pb-"), (cls, skill)

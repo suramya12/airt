@@ -284,7 +284,13 @@ def _benign(param: dict) -> str:
 
 
 def baseline_request(surface: dict, param_name: str, base_url: str = "") -> dict:
-    """The benign request for a surface: its observed URL (or a benign value where none was seen)."""
+    """The benign request for a surface: its observed URL (or a benign value where none was seen). A GraphQL
+    operation surface (import_graphql) starts from the operation's minimal valid document."""
+    if surface.get("source") == "graphql":
+        from . import graphql_import
+        stored = graphql_import.request_for(surface)
+        if stored:
+            return stored
     params = json.loads(surface.get("params") or "[]")
     url = str(surface.get("example_url") or (base_url.rstrip("/") + str(surface.get("path_template") or "/"))
               ).replace("{id}", "1")

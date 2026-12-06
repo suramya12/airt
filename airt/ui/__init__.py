@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import yaml
 
-from .. import bridge, chat_workers, credentials, pilot, recon_stage, redact, review_chat as chat, scorecard, secretcheck, standing
+from .. import bridge, chat_workers, credentials, pilot, progress, recon_stage, redact, review_chat as chat, scorecard, secretcheck, standing
 from ..common import OpError, approval_command, data_root, kit_root, load_config, projects_dir, time_display
 from ..providers import PRESETS, _backend, remove_key, save_settings, update_section
 from ..intake import BUDGET_PRESETS, EFFORTS, RECON_PRESETS, add_up_front
@@ -887,6 +887,7 @@ class Handler(BaseHTTPRequestHandler):
         self.handle_api(True)
 
     def handle_api(self, post):
+        progress.QUIET.set(True)            # a console read never takes the model's progress note
         if not self.permitted():
             self.drain()
             return

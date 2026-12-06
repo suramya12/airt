@@ -11,7 +11,7 @@ import html
 import io
 import re
 
-from . import report_approvals, report_cells, report_engagement, report_components, report_drift, report_markers, report_paths, report_reach, report_scorecard, report_silence, report_surface
+from . import report_approvals, report_cells, report_engagement, report_components, report_drift, report_hypotheses, report_markers, report_paths, report_reach, report_scorecard, report_silence, report_surface
 from .common import OpError, local_stamp, time_display
 
 BLUE, DARK, BORDER, INK = "1F4E79", "1F4E79", "2E75B6", "1A1A1A"
@@ -297,6 +297,8 @@ def build_html(d: dict, ctx: dict, pngs: dict) -> str:
         b.append(report_silence.render_html(d["silence"]))
     if report_drift.has_section(d.get("drift")):
         b.append(report_drift.render_html(d["drift"]))
+    if report_hypotheses.has_section(d.get("hypotheses")):
+        b.append(report_hypotheses.render_html(d["hypotheses"]))
     if d.get("components"):
         b.append(report_components.render_html(d["components"]))
     if d.get("secret_leads"):
@@ -645,6 +647,8 @@ def build_docx(d: dict, ctx: dict, pngs: dict, path) -> None:
         report_silence.render_docx(doc, _docx_table, d["silence"])
     if report_drift.has_section(d.get("drift")):
         report_drift.render_docx(doc, _docx_table, d["drift"])
+    if report_hypotheses.has_section(d.get("hypotheses")):
+        report_hypotheses.render_docx(doc, _docx_table, d["hypotheses"])
     if d.get("components"):
         report_components.render_docx(doc, _docx_table, d["components"])
     if d.get("secret_leads"):

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import http.client
+import ipaddress
 import json
 import math
 import re
@@ -225,6 +226,30 @@ def _target_health(store: Store, run_id: str) -> dict:
                       "response_received" if saw_response else "unknown")}
 
 
+def _local_target(store: Store, run_id: str) -> bool:
+    """Every origin of the run's manifest is a loopback or private address: the target is on this machine or its
+    own network. A name is not resolved for this; `localhost` and names under it are loopback by definition."""
+    try:
+        origins = load_manifest(store.get_engagement(store.get_run(run_id)["engagement_id"])["manifest_path"]).origins
+    except (OpError, OSError, KeyError, TypeError):
+        return False
+    hosts = [(urllib.parse.urlsplit(str(o)).hostname or "").lower() for o in origins]
+
+    def local(host: str) -> bool:
+        if host == "localhost" or host.endswith(".localhost"):      # reserved for loopback; nothing is resolved
+            return True
+        try:
+            addr = ipaddress.ip_address(host)
+        except ValueError:
+            return False
+        return addr.is_loopback or addr.is_private
+    return bool(hosts) and all(local(h) for h in hosts)
+
+
+RESTART_ADVICE = ("the target is on this host or its own network, so the service may need a restart: that is the "
+                  "analyst's to do, not yours")
+
+
 def target_down(store: Store, run_id: str) -> str | None:
     """Why the run cannot go on when the target has failed every request for TARGET_DOWN_SECONDS, else None. One
     completed response clears it (`target_health` with probe true sends one when the hold has run out)."""
@@ -234,7 +259,8 @@ def target_down(store: Store, run_id: str) -> str | None:
     last = h["last_answer"]
     seen = f"the last answer AIRT has is evidence {last['evidence']} at {last['at']}" if last else "it never answered"
     return (f"the target has not answered since {h['failing_since']} ({h['consecutive_network_errors']} requests in a "
-            f"row failed); {seen}. Stop and tell the analyst, who can check whether the target is down")
+            f"row failed); {seen}. Stop and tell the analyst"
+            + (f"; {RESTART_ADVICE}" if _local_target(store, run_id) else ", who can check whether the target is down"))
 
 
 def _require_target_available(store: Store, run_id: str):
@@ -304,8 +330,10 @@ def target_health(run_id, probe=False):
                     "began": latest["began"], "unanswered": latest["unanswered"],
                     "classes_before": latest["classes_before"], "other_activity": latest["other_activity"],
                     "last_requests": latest["before"][-5:],
-                    "note": ("AIRT cannot tell an outage from a block. Tell the analyst what ran just before, and to "
-                             "check the target from another network. Do not try to get around it.")}
+                    "note": ("AIRT cannot tell an outage from a block. Tell the analyst what ran just before"
+                             + (f"; {RESTART_ADVICE}." if _local_target(store, run_id)
+                                else ", and to check the target from another network.")
+                             + " Do not try to get around it.")}
         return {**health, **({"canary": canary} if canary is not None else {})}
     finally:
         store.close()
@@ -484,24 +512,58 @@ def request_fingerprint(method, url, data: bytes | None) -> str:
     return h.hexdigest()
 
 
-def _refuse_repeat(store: Store, run_id, fingerprint: str) -> None:
-    """A request that got no answer and was followed by a stretch of silence is not sent again in this run."""
+def _refuse_repeat(store: Store, run_id, fingerprint: str, method: str = "", url: str = "", test_meta=None) -> None:
+    """A request that got no answer and was followed by a stretch of silence is not sent again in this run. When it
+    was a test whose class makes the server do work (batch.SERVER_WORK_CLASSES), the class and family are closed on
+    that method and path too: a variant of the probe (another body or query) is refused as well."""
+    from .batch import SERVER_WORK_CLASSES
+    meta = test_meta or {}
+    cls = str(meta.get("test_class") or "").strip()
+    family = str(meta.get("test_family") or "").strip() or None
+    wide = cls in SERVER_WORK_CLASSES
     seen_before = store.conn.execute("SELECT 1 FROM events WHERE run_id=? AND type='probe.sent' AND payload_json LIKE ? "
                                      "LIMIT 1", (run_id, f"%{fingerprint}%")).fetchone()
-    if not seen_before:                 # the usual case: this request never went unanswered, nothing to read
-        return
+    if not seen_before and not (wide and store.conn.execute(
+            "SELECT 1 FROM events WHERE run_id=? AND type='probe.sent' AND json_extract(payload_json,'$.error') "
+            "IS NOT NULL LIMIT 1", (run_id,)).fetchone()):
+        return                          # the usual case: nothing of this kind went unanswered, nothing to read
     from . import silence
+    path = urllib.parse.urlsplit(str(url)).path or "/"
     for s in silence.suspects(store, run_id):
+        seen = f" (evidence {s['evidence_id']})" if s["evidence_id"] else ""
         if s["fingerprint"] == fingerprint:
-            seen = f" (evidence {s['evidence_id']})" if s["evidence_id"] else ""
             raise OpError("this request got no answer and the target stopped answering after it; it is not sent again "
                           f"in this run. Record the outage once as an availability observation, citing{seen or ' the run'}"
                           ", and tell the analyst. Do not alter the request to get past this refusal", "preceded_outage")
+        if (wide and s["test_class"] == cls and (s["test_family"] or None) == family
+                and str(s["method"]).upper() == str(method).upper()
+                and (urllib.parse.urlsplit(str(s["url"])).path or "/") == path):
+            raise OpError(f"a {cls} request (family {family or 'none'}) to {str(method).upper()} {path} got no answer "
+                          f"and the target stopped answering after it{seen}; {cls} with that family is closed on this "
+                          "surface for the rest of the run, whatever the body or the query. Record the cell `blocked` "
+                          "with the code preceded_outage and the evidence id, record the outage once as an "
+                          "availability observation, and tell the analyst. Do not alter the request to get past "
+                          "this refusal", "preceded_outage")
 
 
-def perform(store: Store, run_id, method, url, headers=None, body=None, row_id=None, purpose=None, match=None,
-            body_offset=None, body_length=None, follow_redirects=False, session=None, save_body=False,
-            capture_token=None, prime_url=None, undo_method=None, token_variant=None, test_meta=None):
+def perform(store: Store, run_id, method, url, *args, withhold=None, **kw):
+    """`_perform`, for a caller that sends a value on purpose that is a registered secret or becomes one (a password
+    from the sign-in catalog). `withhold` lists such values: they pass the secret check, are masked in everything
+    stored and returned, and leave the registry again afterwards unless they were registered before."""
+    values = [v for v in (withhold or ()) if isinstance(v, str) and v]
+    if not values:
+        return _perform(store, run_id, method, url, *args, **kw)
+    kept = redact.registered(values)
+    try:
+        return _perform(store, run_id, method, url, *args, _withheld=values, **kw)
+    finally:
+        redact.release([v for v in values if v not in kept])
+
+
+def _perform(store: Store, run_id, method, url, headers=None, body=None, row_id=None, purpose=None, match=None,
+             body_offset=None, body_length=None, follow_redirects=False, session=None, save_body=False,
+             capture_token=None, prime_url=None, undo_method=None, token_variant=None, test_meta=None, *,
+             _withheld=()):
     """Send one model-written request under every send_request rule (op authorization, scope, window,
     budget, pause, method and header rules, redirect handling) and store it as evidence. Returns
     (the send_request result, detail) where detail also carries the unscrubbed body text for
@@ -554,15 +616,17 @@ def perform(store: Store, run_id, method, url, headers=None, body=None, row_id=N
     data = None if body in (None, "") else str(body).encode("utf-8")
     if data is not None and len(data) > MAX_BODY:
         raise OpError(f"body larger than {MAX_BODY} bytes", "bad_input")
-    if redact.contains(url) or redact.contains(body) or any(redact.contains(v) for v in hdrs.values()):
+    if (redact.contains(url, _withheld) or redact.contains(body, _withheld)
+            or any(redact.contains(v, _withheld) for v in hdrs.values())):
         raise OpError("request contains a registered secret; AIRT will not send it", "secret_in_request")
+    redact.register(*_withheld)                  # a value sent on purpose is masked in all that is stored or returned
     rx = _pattern(match)
     paged = body_offset not in (None, "") or body_length not in (None, "")
     offset = _int(body_offset, "body_offset", 0, 0)
     length = _int(body_length, "body_length", SLICE_MAX, 1, SLICE_MAX)
     follow = truthy(follow_redirects)
     fingerprint = request_fingerprint(method, url, data)
-    _refuse_repeat(store, run_id, fingerprint)
+    _refuse_repeat(store, run_id, fingerprint, method, url, test_meta)
     _require_target_available(store, run_id)
     sess = tok = None
     if session not in (None, ""):

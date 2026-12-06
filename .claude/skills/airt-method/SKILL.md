@@ -41,6 +41,10 @@ write the breakout for that context. A generic payload that fails proves little.
 - An ambiguous result gets a second, sharper probe, not a verdict. A boolean pair (true and false) beats a single
   request; a repeated timing beats one slow answer.
 - When a probe is refused by AIRT (scope, method, budget), that is final. Move on.
+- Write your own ideas down before you test them: `hypothesis` takes what you suspect and `disprove_if`, what you
+  will see if it is wrong, and every answer that surprised you (status, length, timing, header) gets one. Close each
+  with `hypothesis_verdict`: a killed idea needs the evidence that refuted it, and a confirmed one still goes through
+  `propose_finding`.
 
 ## 4. Compare identities and channels
 

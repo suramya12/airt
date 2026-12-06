@@ -36,6 +36,41 @@ def pytest_runtest_logreport(report):
         sys.__stdout__.flush()
 
 
+class _Shard:
+    """AIRT_TEST_SHARD=i/n keeps the i-th of n groups of test files. The groups are built after the -m filter, by
+    giving each file (largest first) to the lightest group, so the jobs of one CI matrix take about the same time
+    and together run every test once."""
+
+    def __init__(self, index: int, total: int):
+        self.index, self.total = index, total
+
+    @pytest.hookimpl(trylast=True)
+    def pytest_collection_modifyitems(self, config, items):
+        counts: dict[str, int] = {}
+        for item in items:
+            counts[item.nodeid.split("::")[0]] = counts.get(item.nodeid.split("::")[0], 0) + 1
+        load = [0] * self.total
+        group: dict[str, int] = {}
+        for name in sorted(counts, key=lambda n: (-counts[n], n)):
+            lightest = load.index(min(load))
+            group[name] = lightest
+            load[lightest] += counts[name]
+        keep = [i for i in items if group[i.nodeid.split("::")[0]] == self.index - 1]
+        drop = [i for i in items if group[i.nodeid.split("::")[0]] != self.index - 1]
+        if drop:
+            config.hook.pytest_deselected(items=drop)
+            items[:] = keep
+
+
+def pytest_configure(config):
+    shard = os.environ.get("AIRT_TEST_SHARD", "")
+    if shard:
+        index, total = (int(x) for x in shard.split("/"))
+        if not 1 <= index <= total:
+            raise pytest.UsageError(f"AIRT_TEST_SHARD={shard}: expected i/n with 1 <= i <= n")
+        config.pluginmanager.register(_Shard(index, total), "airt-shard")
+
+
 def pytest_collection_modifyitems(items):
     """Every test is `unit` unless it says otherwise: `live` starts the bundled demo app and a real Chromium,
     `lab` needs Docker, ZAP or a lab target. CI runs unit and live on every push and lab nightly."""

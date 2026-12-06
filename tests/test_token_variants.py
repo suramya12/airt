@@ -149,7 +149,8 @@ def test_bad_variant_specs_are_bad_input(bad):
     assert e.value.code == "bad_input"
 
 
-@pytest.mark.parametrize("token", [PLAIN, "a.b.c", "", "x.y", TOKEN + ".extra", ".".join([b64(b"{}"), b64(b"[]"), "s"])])
+@pytest.mark.parametrize("token", [PLAIN, "a.b.c", "", "x.y", TOKEN + ".extra", ".".join([b64(b"{}"), b64(b"[]"), "s"])],
+                         ids=["plain", "three_letters", "empty", "two_parts", "extra_part", "list_payload"])
 def test_a_token_that_is_not_a_jwt_is_refused_for_every_variant(token):
     with pytest.raises(OpError) as e:
         token_variants.apply(token, spec("signature_removed"))

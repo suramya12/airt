@@ -67,6 +67,12 @@ def _rules() -> dict:
     return _doc()["classes"]
 
 
+STORED_XSS = "xss_stored"
+STORED_NEXT = ("add a test record through the application's own write operation (AGENTS.md, rule \"Test records\": a "
+               "post, a comment, a profile field, an upload, with AIRT and the run id in a text field), find the page "
+               "that shows it, and call browser_xss_watch on that page; read the playbook airt-pb-xss")
+
+
 def sweepable_classes() -> list[str]:
     """Classes with library entries, a placement rule and a detector in pilot_detect.detect."""
     have = set(payloads.classes_with_payloads())
@@ -462,6 +468,12 @@ def _sweep_cell(run_id: str, surface: dict, origins: list[str], name: str, cls: 
     base = _baseline(run_id, surface, origins, name)
     if _where(base, name) is None:
         raise _no_parameter(surface, name)
+    from . import graphql_import
+    if graphql_import.destructive(surface):
+        raise OpError(f"surface {surface['id']} is a mutation whose name says it removes or moves something: a sweep "
+                      "would run it with a made-up value. Nothing was sent. Test its arguments with single "
+                      "send_request calls on your own test records, or request_state_change for a real change",
+                      "unsafe_operation")
     if session is not None and _credential_change(surface):
         raise OpError(f"surface {surface['id']} sets a password, and session '{session}' is signed in: a sweep would "
                       "change that account's password and lock the run out of it. Nothing was sent. Test the form "
@@ -511,6 +523,11 @@ def _sweep_cell(run_id: str, surface: dict, origins: list[str], name: str, cls: 
 def _check_class(test_class) -> str:
     cls = str(test_class or "").strip()
     ok_classes = sweepable_classes()
+    if cls == STORED_XSS:
+        raise OpError(f"{cls} cannot be swept: a sweep sends a payload and reads the answer to the same request, and a "
+                      "stored payload shows only where the application displays it later, on another page. It is "
+                      f"tested with a record of your own; the classes that can be swept are {ok_classes}",
+                      "not_sweepable", STORED_NEXT)
     if cls not in ok_classes:
         raise OpError(f"test_class {cls!r} cannot be swept; the classes with library entries and a detector are "
                       f"{ok_classes}", "not_sweepable")
