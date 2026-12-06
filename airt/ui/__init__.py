@@ -59,7 +59,7 @@ LIVE_ACTIONS, DRIFT_ROWS, NEEDS_ROWS, REACH_ROWS = 40, 50, 20, 40
 PROOF_IDS = 3                        # correlation ids and markers shown per asset in the Reach panel
 UP_FRONT_LABELS = {"consequential_actions": "Consequential actions", "state_changes": "State-changing proofs",
                    "proof_markers": "Proof markers", "identity_checks": "Credential identity checks"}
-UP_FRONT_KEYS = {*UP_FRONT_LABELS, "hop_limit", "marker_prefix", "marker_approver", "check_providers", "check_approver"}
+UP_FRONT_KEYS = {*UP_FRONT_LABELS, "approval", "hop_limit", "marker_prefix", "marker_approver", "check_providers", "check_approver"}
 MARKER_DESTINATION, MARKER_TTL_HOURS = "console", 24
 RUN_HOURS_MAX, APPROVAL_GRACE_MINUTES = 24, 30          # run length in hours; the approval outlasts the run by this long
 COMMAND_VERDICTS = ("not_reviewed", "detected", "detected_late", "not_detected", "telemetry_unavailable")
@@ -199,6 +199,8 @@ def _up_front(raw, autonomy_full, assessor):
         return {}
     if not isinstance(raw, dict) or raw.keys() - UP_FRONT_KEYS:
         raise OpError("Unexpected up-front field.", "bad_input")
+    if raw.get("approval", "general") not in ("general", "master"):
+        raise OpError("Approval is general or master.", "bad_input")
     numbers = {}
     for key, label in UP_FRONT_LABELS.items():
         value = raw.get(key, 0)
@@ -220,6 +222,8 @@ def _up_front(raw, autonomy_full, assessor):
             raise OpError(f"{what} need model requests, which Autonomy full turns on. Tick Autonomy full under More "
                           f"options, or set {what} to 0.", "bad_input")
     out = {}
+    if raw.get("approval") == "master":                 # where the popup's approval switch starts; the popup decides
+        out["approval"] = "master"
     if numbers:
         out["standing"] = numbers
     if "proof_markers" in numbers:
@@ -718,10 +722,11 @@ def _command_needs(run_id, errors):
     """What waits for the analyst: the run approval, pending decisions and scope requests, each with the command to
     run in a terminal. The console shows these commands and never runs them. Also what is left of each number the
     analyst approved up front."""
-    out = {"authorized": None, "expired": False, "standing": None, "items": []}
+    out = {"authorized": None, "expired": False, "standing": None, "approval": "general", "items": []}
     ok, auth = bridge.invoke("authz_status", {"run_id": run_id})
     if ok:
         out["authorized"] = bool(auth.get("authorized"))
+        out["approval"] = "master" if auth.get("approval") == "master" else "general"
         if isinstance(auth.get("standing"), dict):
             out["standing"] = {str(k): {n: int(v.get(n) or 0) for n in ("asked", "limit", "used")}
                                for k, v in auth["standing"].items() if isinstance(v, dict)}

@@ -15,7 +15,7 @@ import re
 import uuid
 from pathlib import Path
 
-from . import __version__, auditlog, components, coverage as coverage_engine, critique, drift, findings, paths, markers, reach, report_components, report_drift, report_markers, report_paths, report_reach, report_scorecard, report_surface, scorecard
+from . import __version__, auditlog, components, coverage as coverage_engine, critique, drift, findings, paths, markers, reach, report_approvals, report_components, report_drift, report_markers, report_paths, report_reach, report_scorecard, report_surface, scorecard, standing
 from .common import OpError, data_root, local_stamp, now_iso, time_display, truthy
 from .evidence import checked_bytes
 from .ops import op
@@ -349,6 +349,7 @@ def collect(store: Store, run_id: str, out_dir: Path | None = None) -> dict:
         "reach_map": reach.report_data(store, run_id, scope),
         "detection_scorecard": scorecard.report_data(store, run_id),
         "proof_markers": markers.report_data(store, run_id),
+        "approved_up_front": standing.report_data(store, run_id),
         "drift": drift.report_data(store, run_id),
         "model_verdicts": [{"row_id": r["row_id"], "title": r["title"], "airt_verdict": r["verdict"],
                             **notes[r["row_id"]]} for r in rows if r["row_id"] in notes],
@@ -570,6 +571,8 @@ def render_md(d: dict, ctx: dict) -> str:
         out += [""] + report_scorecard.render_md(d["detection_scorecard"])[:-1]
     if report_markers.has_section(d.get("proof_markers")):
         out += [""] + report_markers.render_md(d["proof_markers"])[:-1]
+    if report_approvals.has_section(d.get("approved_up_front")):
+        out += [""] + report_approvals.render_md(d["approved_up_front"])[:-1]
     if report_drift.has_section(d.get("drift")):
         out += [""] + report_drift.render_md(d["drift"])[:-1]
     if d.get("components"):

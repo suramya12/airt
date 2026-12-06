@@ -53,11 +53,12 @@ RESOLVE = {
 
 
 class Ticks(TrustProvider):
-    """The approval popup with tick boxes: approves, leaving `untick` unticked."""
+    """The approval popup with tick boxes: approves, leaving `untick` unticked. An option that starts off (the
+    approval switch) stays off unless `tick` names it."""
     name = "ticks"
 
-    def __init__(self, untick=(), answer="approved"):
-        self.untick, self.answer, self.seen = set(untick), answer, []
+    def __init__(self, untick=(), answer="approved", tick=()):
+        self.untick, self.tick, self.answer, self.seen = set(untick), set(tick), answer, []
 
     def available(self):
         return True
@@ -68,7 +69,8 @@ class Ticks(TrustProvider):
 
     def confirm_options(self, proposal):
         self.seen.append(proposal)
-        return self.answer, [o["id"] for o in proposal.get("options") or [] if o["id"] not in self.untick]
+        return self.answer, [o["id"] for o in proposal.get("options") or [] if o["id"] not in self.untick
+                             and (o.get("default") is not False or o["id"] in self.tick)]
 
 
 class Gate:

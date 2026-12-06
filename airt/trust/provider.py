@@ -79,8 +79,9 @@ class PopupProvider(TrustProvider):
         return self.confirm_options({k: v for k, v in proposal.items() if k != "options"})[0]
 
     def confirm_options(self, proposal: dict) -> tuple[str, list[str]]:
-        """Like confirm, with one tick box per entry of proposal["options"] ([{id, label}], all ticked at first).
-        Returns the answer and the ids left ticked."""
+        """Like confirm, with one tick box per entry of proposal["options"] ([{id, label}], ticked at first unless
+        the entry says default False). An entry of kind "switch" is shown first as two choices (off_label, label).
+        Returns the answer and the ids left ticked or switched on."""
         try:
             import tkinter as tk
         except ImportError:
@@ -103,12 +104,24 @@ class PopupProvider(TrustProvider):
             tk.Label(frame, text=str(value), wraplength=460, anchor="nw", justify="left"
                      ).grid(row=i, column=1, sticky="nw", pady=2)
         ticks: dict[str, tk.BooleanVar] = {}
-        options = list(proposal.get("options") or [])
+        every = list(proposal.get("options") or [])
+        switches = [o for o in every if o.get("kind") == "switch"]
+        options = [o for o in every if o.get("kind") != "switch"]
+        at = len(rows)
+        for opt in switches:                    # two choices, never both: the entry's id is granted on the second
+            ticks[opt["id"]] = tk.BooleanVar(master=root, value=bool(opt.get("default")))
+            box = tk.LabelFrame(frame, text=str(opt.get("title") or "Choose one"), padx=8, pady=6)
+            box.grid(row=at, column=0, columnspan=2, sticky="we", pady=(8, 0))
+            at += 1
+            for value, text in ((False, opt.get("off_label") or "Off"), (True, opt["label"])):
+                tk.Radiobutton(box, text=str(text), variable=ticks[opt["id"]], value=value, wraplength=520,
+                               anchor="w", justify="left").pack(anchor="w")
         if options:
             box = tk.LabelFrame(frame, text=str(proposal.get("options_title") or "Options"), padx=8, pady=6)
-            box.grid(row=len(rows), column=0, columnspan=2, sticky="we", pady=(8, 0))
+            box.grid(row=at, column=0, columnspan=2, sticky="we", pady=(8, 0))
+            at += 1
             for opt in options:
-                ticks[opt["id"]] = tk.BooleanVar(master=root, value=True)
+                ticks[opt["id"]] = tk.BooleanVar(master=root, value=opt.get("default") is not False)
                 tk.Checkbutton(box, text=str(opt["label"]), variable=ticks[opt["id"]], wraplength=520, anchor="w",
                                justify="left").pack(anchor="w")
         chosen: list[str] = []
@@ -119,7 +132,7 @@ class PopupProvider(TrustProvider):
             root.destroy()
 
         buttons = tk.Frame(frame, pady=10)
-        buttons.grid(row=len(rows) + 1, column=0, columnspan=2)
+        buttons.grid(row=at, column=0, columnspan=2)
         tk.Button(buttons, text="Approve", width=14, command=lambda: done("approved")).pack(side="left", padx=8)
         tk.Button(buttons, text="Decline", width=14, command=lambda: done("declined")).pack(side="left", padx=8)
         root.protocol("WM_DELETE_WINDOW", lambda: done("no_answer"))
@@ -132,12 +145,15 @@ class PopupProvider(TrustProvider):
 
 def confirm_with_options(provider, proposal: dict) -> tuple[str, list[str]]:
     """Ask the provider, returning (answer, option ids granted). A provider that cannot show tick boxes grants
-    every listed option with its approval: the options are named in the proposal it showed."""
+    with its approval every listed option that starts ticked: the options are named in the proposal it showed.
+    An option that starts off (default False, such as the approval switch on a manifest that does not ask for
+    master approval) is never granted by a provider that could not show it."""
     options = [o["id"] for o in proposal.get("options") or []]
     ask = getattr(provider, "confirm_options", None)
     if ask is None or not options:
         answer = provider.confirm(proposal)
-        return answer, (options if answer == "approved" else [])
+        starts_on = [o["id"] for o in proposal.get("options") or [] if o.get("default") is not False]
+        return answer, (starts_on if answer == "approved" else [])
     answer, chosen = ask(proposal)
     return answer, [o for o in options if o in set(chosen)]
 

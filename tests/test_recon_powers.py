@@ -25,7 +25,7 @@ def test_popup_names_the_network_scope_and_each_power_separately(workspace, monk
     assert "16 addresses" in text and "NEVER touched" in text
     assert "payroll.corp.example.test" in text and "203.0.113.5" in text                # the exclusions are named
     assert "9 RECON POWERS" in text and "30" in text and "5000" in text                # the noise limit, in numbers
-    assert [o["id"] for o in proposal["options"]] == netlab.ALL_POWERS      # one tick box each
+    assert [o["id"] for o in proposal["options"] if o.get("kind") != "switch"] == netlab.ALL_POWERS   # one tick box each
     labels = {o["id"]: o["label"] for o in proposal["options"]}
     assert "top100" in labels["port_scan"] and "20 packets per second" in labels["port_scan"]
     assert "16 listed addresses" in labels["port_scan"]

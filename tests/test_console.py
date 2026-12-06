@@ -2211,3 +2211,18 @@ def test_browser_run_length_slider_follows_the_effort_and_writes_the_manifest(wo
             browser.close()
     assert manifest["budgets"]["max_minutes"] == 600
     assert manifest["decisions"] == {"ttl_minutes": 630}
+
+
+def test_intake_writes_where_the_approval_switch_starts_and_never_sets_it(workspace):
+    ws = workspace()
+    with running(ui.LocalServer()) as server:
+        run = make_run(server, ws, up_front=dialog_numbers(ws, approval="master"))
+        manifest = manifest_yaml(run["run_id"])
+        status, auth = call(server, "/panel", {"id": call(server, "/sessions", {"run_id": run["run_id"]})[1]["id"],
+                                               "action": "authz_status"})
+        plain = manifest_yaml(make_run(server, ws, up_front=dialog_numbers(ws, approval="general"))["run_id"])
+        bad = call(server, "/intake", {"origins": [ws.target], **BASE, "up_front": dialog_numbers(ws, approval="always")})
+    assert status == 200 and manifest["approval"] == "master"
+    assert auth["approval"] == "general" and not auth["authorized"]     # only the analyst's popup switches it on
+    assert "approval" not in plain
+    assert bad[0] == 400 and "general or master" in bad[1]["error"]

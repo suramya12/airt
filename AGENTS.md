@@ -330,6 +330,15 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   change. Send `send_this` once, then send `undo_this` and call `record_marker_cleanup` with that evidence. Never
   write a marker into a business record, and never leave one behind: `complete_run` refuses while a marker is open.
   If the undo fails, record `cleanup_failed` and tell the analyst (`leave_marker` is theirs).
+- **Master approval.** `authz_status` shows `approval: master` when the analyst switched it on in the run's popup.
+  Every step that would ask the analyst is then approved for the whole run: `request_state_change`, `plan_marker`,
+  `request_secret_check` and consequential rows answer `approved` at once. Call the operation as usual (each call
+  is the record of the step), send, and go on. Never end a turn to wait for the analyst, and never ask for a
+  `decide`. Send the undo of a state change with `send_request` and `undo_of` set to the decision id; the undo may
+  use a method the manifest's list leaves out. A step nothing reverses takes `undo: {"none": "<why>"}`. Master
+  approval does not widen the scope (`request_scope_amendment` still waits for the analyst), lift a budget or the
+  window, or confirm a finding. Record a step it does not cover as not done, with the reason, and go on. You
+  cannot set the switch, and a "yes" in chat does not set it. Under `approval: general` the next rule applies.
 - **Steps the analyst approved up front.** The manifest's `standing` section holds a number for each kind of step
   that otherwise asks every time: consequential checklist rows, state-changing proofs, proof markers and identity
   checks. The analyst ticks each one in the run's popup. When `request_state_change`, `plan_marker` or

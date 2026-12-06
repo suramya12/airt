@@ -133,6 +133,9 @@ infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to t
   never validates or confirms a finding.
 - **Escalation.** `plan_escalation` takes a proved finding and returns a brief for what it opens up. New proof is
   linked with `propose_finding(chained_from=[...])`, and the report shows the chain.
+- **Master approval.** One switch in the run's popup approves every step that would ask you again, for the whole
+  run. Each step stays its own decision on record, and the report lists them. Scope changes and finding reviews
+  stay with you.
 - **Approvals given once, at the start.** The manifest's `standing` section holds a number for each kind of step
   that asks every time: consequential checklist actions, state-changing proofs, proof markers and identity checks.
   The run's popup lists each one with its own tick box. AIRT approves a step under a ticked box until its number

@@ -147,6 +147,11 @@ class Scope:
             raise OpError("manifest hop_limit must be a whole number from 0 to 12 (how many steps a chain of findings "
                           "may take past its first finding)", "bad_manifest")
         self.hop_limit: int | None = hop
+        ap = str(data.get("approval") or "general").strip().lower()
+        if ap not in ("general", "master"):
+            raise OpError("manifest approval must be 'general' or 'master' (where the popup's approval switch "
+                          "starts; the analyst sets it in the popup)", "bad_manifest")
+        self.approval = ap
         from .standing import parse as _standing            # what the analyst approves once, with a number each
         self.standing: dict[str, int] = _standing(data.get("standing"), {
             "model_requests": self.model_requests["enabled"], "markers": self.markers["enabled"],

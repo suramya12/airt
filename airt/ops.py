@@ -647,7 +647,8 @@ def _print_auth(a: dict) -> None:
     for label, val in rows:
         print(f"  {label + ':':<17}{val}", file=sys.stderr)
     for opt in a.get("options") or []:
-        print(f"  [power] {opt['id']}: {opt['label']}", file=sys.stderr)
+        kind = "switch, starts " + ("on" if opt.get("default") else "off") if opt.get("kind") == "switch" else "power"
+        print(f"  [{kind}] {opt['id']}: {opt['label']}", file=sys.stderr)
     print("", file=sys.stderr, flush=True)
 
 
@@ -699,6 +700,7 @@ def authorize_active_with_provider(provider, run_id, decline=False) -> dict:
                 out["powers"] = {"granted": granted, "not_granted": [p for p in requested if p not in granted]}
             if standing.requested(scope):
                 out["standing"] = standing.record(store, approved, scope, ticked)
+            out["approval"] = "master" if standing.record_master(store, approved, ticked) else "general"
             return out
         if answer == "declined":
             authz.decline(store, a["id"])
@@ -746,6 +748,12 @@ def authz_status(run_id):
         from . import standing
         if standing.requested(scope):
             out["standing"] = standing.usage(store, run, scope)
+        out["approval"] = "master" if ok and standing.master(store, run) else "general"
+        if out["approval"] == "master":
+            out["approval_note"] = ("Master approval: every step that would ask the analyst (" +
+                                    standing.MASTER_COVERS + ") is approved for this run. Call the usual "
+                                    "operation, it answers approved, and go on. Never end a turn to wait for the "
+                                    "analyst.")
         if not ok:
             out["next_action"] = f"authorize_active --run-id {run_id}"
         return out

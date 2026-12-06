@@ -86,6 +86,18 @@ GUI step with fixed rules: in-scope pages and the named tool only, never touch t
 "AIRT approval", never type secrets. Code can't enforce what a computer-control client clicks;
 the popup still needs the analyst's own click on their desktop.
 
+**Master approval (your choice in the popup).** The run-level popup has one switch with two positions. General
+approval works as the rest of this section describes: a step that changes state asks you each time, or draws on a
+number you ticked. Master approval approves all of those steps for the whole run when you click Approve:
+state-changing proofs and their undo requests, proof markers, consequential checklist actions and identity checks,
+each only where the manifest switches that kind of step on. AIRT writes an `authorization.master` event with your
+authorization's id and a `standing.used` event with `mode: master` for each step, and marks each decision
+`approved_via: master`. The report lists them under "Steps approved up front". The manifest key
+`approval: master` (the console's Master approval box writes it) only sets where the switch starts. A popup that
+cannot show the switch never grants it. A model has no operation that sets it, and a "yes" in chat does not set
+it. Master approval does not widen the scope, lift a budget or the engagement window, confirm a finding, decide a
+retest or record a detection verdict. On a manifest whose environment is production the popup says so in capitals.
+
 **Approvals given up front (opt-in, `standing`).** The manifest names a number for each kind of step that opens
 a popup every time: consequential checklist actions, state-changing proofs, proof markers and identity checks.
 The run-level popup lists each one with its own tick box, and you untick what you do not grant. AIRT records your

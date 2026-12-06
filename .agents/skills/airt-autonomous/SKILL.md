@@ -140,6 +140,10 @@ say which and what the analyst can change.**
 - **Proof markers.** If the manifest lists `markers.destinations` and a finding needs a write shown, call
   `plan_marker`, wait for the analyst's `decide`, send `send_this` once, send `undo_this`, and record the cleanup
   with the undo's evidence. `list_markers` must show none open before `complete_run`.
+- **Master approval.** When `authz_status` says `approval: master`, every step that would ask the analyst is
+  approved for this run. Call `request_state_change`, `plan_marker` or `request_secret_check` as usual, get
+  `approved`, send, and go on. Send each recorded undo with `send_request` and `undo_of`. Never end a turn to wait
+  for the analyst.
 - **Approved up front.** If `plan_marker`, `request_state_change` or `request_secret_check` answers
   `status: approved` with a `standing` block, the analyst approved that step at the start: go on. If it answers
   `pending`, give the analyst the `decide` command once and work on other cells until they answer. Do not stop the

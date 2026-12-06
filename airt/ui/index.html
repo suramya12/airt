@@ -118,6 +118,7 @@ input[type=range]:disabled{opacity:.5}.ticks{display:flex;justify-content:space-
 <p class="note" id="effortNote"></p>
 <div class="upfront"><h3>Approve up front</h3>
 <p class="note">AIRT asks you before each of these. Set how many it may do without asking; 0 means it asks every time.</p>
+<div class="up"><div><label for="upMaster">Master approval</label><p class="note">Starts the approval switch in the popup on Master: every step that would ask you again is approved for the whole run. You confirm it in the popup.</p></div><input type="checkbox" id="upMaster"></div>
 <div class="up"><div><label for="upConsequential">Consequential actions</label><p class="note">A logout and similar one-off steps</p></div><input type="number" id="upConsequential" min="0" max="500" step="1" value="0"></div>
 <div class="up"><div><label for="upStateChanges">State-changing proofs</label><p class="note">One approved change per finding, each with its undo</p></div><input type="number" id="upStateChanges" min="0" max="500" step="1" value="0"></div>
 <div class="up"><div><label for="upMarkers">Proof markers</label><p class="note">One synthetic record in a place the client approved</p></div><input type="number" id="upMarkers" min="0" max="500" step="1" value="0"></div>
@@ -397,7 +398,7 @@ function upFront() {
   const num = id => Number($(id).value || 0), chain = $("upChain").value.trim();
   const picked = [...$("checkProviders").querySelectorAll("input:checked")].map(b => b.value);
   if (num("upChecks") > 0 && !picked.length) throw new Error("Tick at least one provider for the credential identity checks.");
-  return {consequential_actions: num("upConsequential"), state_changes: num("upStateChanges"), proof_markers: num("upMarkers"),
+  return {approval: $("upMaster").checked ? "master" : "general", consequential_actions: num("upConsequential"), state_changes: num("upStateChanges"), proof_markers: num("upMarkers"),
     identity_checks: num("upChecks"), hop_limit: chain === "" ? null : Number(chain),
     marker_prefix: $("markerPrefix").value.trim(), marker_approver: $("markerApprover").value.trim(),
     check_providers: picked, check_approver: $("checkApprover").value.trim()};
@@ -687,9 +688,9 @@ function showNeeds(n) {
     if (i.command) { const line = el("div", null, "cmdline"); line.append(el("code", i.command), copyButton(i.command)); d.append(line); }
     return d;
   }));
-  const rows = n && n.standing ? Object.entries(n.standing) : [];
-  $("standingBox").hidden = !rows.length;
-  $("standingList").replaceChildren(...rows.map(([k, u]) => el("p", (UP_LABELS[k] || k) + ": " + (u.limit ? u.used + " of " + u.limit + " used" : "not approved"))));
+  const rows = n && n.standing ? Object.entries(n.standing) : [], master = !!n && n.approval === "master";
+  $("standingBox").hidden = !rows.length && !master;
+  $("standingList").replaceChildren(...(master ? [el("p", "Master approval: every step that would ask you is approved for this run")] : []), ...rows.map(([k, u]) => el("p", (UP_LABELS[k] || k) + ": " + (u.limit ? u.used + " of " + u.limit + " used" : "not approved"))));
   showStatus();
 }
 function showCommand(v) {
