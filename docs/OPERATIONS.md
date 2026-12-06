@@ -64,9 +64,13 @@ launcher prints the full result; `--view brief` gives it the same brief view.
 | Pilot mode (built-in chat) | AIRT drives map, test, prove and report through the ops above; the model answers small JSON jobs | as the ops it calls | Same as the ops it calls | Scripted provider, demo app |
 | `worker_traces`, `share_note` | Shows what the other chat workers did and lets a worker post a lead for them (needs manifest autonomy.share_traces and the run approval); notes never change scope, ownership or approvals | passive | None | Unit tests |
 | `guard_status` | Says whether the harness guard is in place for Claude Code and Codex (the hook, the ask rules, the Codex sandbox settings) and when the hook last ran; a run starts from those clients only with the guard | passive | None | Unit tests (hook driven with recorded tool calls; not run inside Codex) |
+| `access_replay` | Replay one request of every signed-in surface as anonymous and under every other session of the run, and record the grid in the surface's access_control_matrix cell (param '*'). | active | None | Unit tests |
 | `ack_hint` | Answer a hint AIRT raised (hint_id from a result's `hints` or coverage_status hints_open; a list or comma-separated ids answers several the same way). | passive | None | Unit tests |
 | `authorize_active` | HUMAN ONLY. Approve (or decline) active testing for a run in one popup; covers all active ops. | human_only | None | Unit tests |
 | `authz_status` | Whether active testing is authorized for a run, and what is needed if not. | passive | None | Unit tests |
+| `browser_xss_check` | Prove script execution in AIRT's own browser. | active | None | Unit tests |
+| `browser_xss_sweep` | Run browser_xss_check over the run's open reflected-XSS cells: every query parameter of a GET page whose xss_reflected cell is still open, then every parameter that a recorded single-page route carries in its fragment (AIRT opens each route and reads the fragment queries of its links). | active | None | Unit tests |
+| `browser_xss_watch` | Open one in-scope page (path, or a full in-scope url) and report whether script ran while it loaded: a JavaScript dialog opened, or the page called the function AIRT exposes for this run. | passive | None | Unit tests |
 | `check_secret` | Run the ONE identity-only check the analyst approved for a leaked credential (request_secret_check first). | passive | None | Unit tests |
 | `class_families` | The payload families of a vulnerability class: {vuln_class, min_families, families: [{id, what}]}. | passive | None | Unit tests |
 | `confirm_secret_status` | Analyst only: record what the client said about one secret AIRT noticed (a fingerprint from list_secrets). | human_only | None | Unit tests |

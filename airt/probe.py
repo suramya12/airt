@@ -291,8 +291,13 @@ def target_health(run_id, probe=False):
         from . import coverage
         if health["state"] == "response_received":
             health["reopened_cells"] = coverage.reopen_unavailable(store, run_id)
+        from . import silence
+        found = silence.suspects(store, run_id)
+        if found:
+            health["suspects"] = {"count": len(found), "requests": found[:5],
+                                  "note": "requests that got no answer before the target stopped answering; each is "
+                                          "refused (preceded_outage) if sent again in this run"}
         if health["state"] == "target_unavailable":
-            from . import silence
             latest = (silence.streaks(store, run_id) or [None])[-1]
             if latest:
                 health["before_silence"] = {
@@ -471,9 +476,32 @@ def _prime(store: Store, run_id: str, session: str, url: str, prime_url) -> dict
     return {"url": target, "evidence_id": out["evidence_id"], "status": out["status"]}
 
 
+def request_fingerprint(method, url, data: bytes | None) -> str:
+    """sha256 hex of the method, the whole URL and the body bytes: what makes two requests the same request."""
+    h = hashlib.sha256()
+    for part in (str(method).upper().strip().encode(), str(url).strip().encode("utf-8"), data or b""):
+        h.update(len(part).to_bytes(8, "big") + part)
+    return h.hexdigest()
+
+
+def _refuse_repeat(store: Store, run_id, fingerprint: str) -> None:
+    """A request that got no answer and was followed by a stretch of silence is not sent again in this run."""
+    seen_before = store.conn.execute("SELECT 1 FROM events WHERE run_id=? AND type='probe.sent' AND payload_json LIKE ? "
+                                     "LIMIT 1", (run_id, f"%{fingerprint}%")).fetchone()
+    if not seen_before:                 # the usual case: this request never went unanswered, nothing to read
+        return
+    from . import silence
+    for s in silence.suspects(store, run_id):
+        if s["fingerprint"] == fingerprint:
+            seen = f" (evidence {s['evidence_id']})" if s["evidence_id"] else ""
+            raise OpError("this request got no answer and the target stopped answering after it; it is not sent again "
+                          f"in this run. Record the outage once as an availability observation, citing{seen or ' the run'}"
+                          ", and tell the analyst. Do not alter the request to get past this refusal", "preceded_outage")
+
+
 def perform(store: Store, run_id, method, url, headers=None, body=None, row_id=None, purpose=None, match=None,
             body_offset=None, body_length=None, follow_redirects=False, session=None, save_body=False,
-            capture_token=None, prime_url=None, undo_method=None, token_variant=None):
+            capture_token=None, prime_url=None, undo_method=None, token_variant=None, test_meta=None):
     """Send one model-written request under every send_request rule (op authorization, scope, window,
     budget, pause, method and header rules, redirect handling) and store it as evidence. Returns
     (the send_request result, detail) where detail also carries the unscrubbed body text for
@@ -533,6 +561,8 @@ def perform(store: Store, run_id, method, url, headers=None, body=None, row_id=N
     offset = _int(body_offset, "body_offset", 0, 0)
     length = _int(body_length, "body_length", SLICE_MAX, 1, SLICE_MAX)
     follow = truthy(follow_redirects)
+    fingerprint = request_fingerprint(method, url, data)
+    _refuse_repeat(store, run_id, fingerprint)
     _require_target_available(store, run_id)
     sess = tok = None
     if session not in (None, ""):
@@ -581,13 +611,30 @@ def perform(store: Store, run_id, method, url, headers=None, body=None, row_id=N
             if isinstance(excluded, ExcludedAddress):
                 store.emit(run_id, "probe.blocked", {"method": cur_method, "url": cur_url, "reason": str(excluded)})
                 raise OpError(f"out of scope: {excluded}", "out_of_scope")
+            holder = sess or tok
+            meta = test_meta or {}
+            miss: dict = {"request": {"method": method, "url": url, "headers": hdrs, "body": body or "",
+                                **({"session": holder.name} if holder else {})},
+                    "purpose": purpose or "", "via_burp": via,
+                    "response": {"status": None, "headers": [], "body_bytes": 0, "body_excerpt": "", "body_full": "",
+                                 "note": "no answer", "error": type(e).__name__}}
+            rec = evidence.store_json(store.data_root, miss, adapter="send_request", run_id=run_id,
+                                      row_id=row_id or "", environment=scope.environment, build=run["build"],
+                                      account_alias=holder.name if holder else "anonymous", extra={"author": "model"})
             with store.tx():
+                store.insert("evidence", {k: rec[k] for k in ("id", "sha256", "path", "kind", "adapter",
+                                                              "run_id", "row_id", "ts_utc")}, replace=True)
                 for h in sent:
                     store.emit(run_id, "probe.sent", {**h, "via_burp": via})
-                store.emit(run_id, "probe.sent", {"method": cur_method, "url": cur_url, "error": type(e).__name__,
-                                                  "via_burp": via})
+                store.emit(run_id, "probe.sent", {
+                    "method": cur_method, "url": cur_url, "error": type(e).__name__, "via_burp": via,
+                    "purpose": (purpose or "")[:200], "test_class": meta.get("test_class") or None,
+                    "test_param": meta.get("test_param") or None, "test_family": meta.get("test_family") or None,
+                    "row_id": row_id or "", **({"session": holder.name} if holder else {}), "unanswered": True,
+                    "fingerprint": fingerprint, "evidence_id": rec["id"]})
             _require_target_available(store, run_id)
-            raise OpError(f"request failed: {type(e).__name__}: {getattr(e, 'reason', e)}", "network_error")
+            raise OpError(f"request failed: {type(e).__name__}: {getattr(e, 'reason', e)} (no answer; evidence "
+                          f"{rec['id']})", "network_error")
         sent.append({"method": cur_method, "url": cur_url, "status": status})
         loc = msg.get("Location")
         if not (follow and loc and status in REDIRECT_STATUSES):
@@ -843,7 +890,9 @@ def send_request(run_id, method, url, headers=None, body=None, row_id=None, purp
         out, detail = perform(store, run_id, method, url, headers, body, row_id, purpose, match,
                               body_offset, body_length, follow_redirects, session, save_body, capture_token,
                               prime_url, undo_method=undone["method"] if undone else None,
-                              token_variant=token_variant)
+                              token_variant=token_variant,
+                              test_meta={"test_class": str(test_class or "").strip(), "test_param": str(test_param or "").strip(),
+                                         "test_family": str(test_family or "").strip()})
         if excerpt_len is not None:
             stored = detail.get("stored_text") or ""
             out["body_excerpt"] = stored[:excerpt_len]

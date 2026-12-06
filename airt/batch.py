@@ -20,6 +20,10 @@ from .probe import HEALTH_ERROR_THRESHOLD, MAX_HOPS, _sent_count, _target_health
 from .scope import load_manifest
 from .store import Store
 
+# classes whose test makes the server do work for the request (fetch a page, parse a document, run a command, store
+# a file, rebuild an object): such a request can hold a small server, so a batch holding one goes one at a time.
+SERVER_WORK_CLASSES = frozenset(("ssrf", "xxe", "command_injection", "file_upload", "deserialization"))
+UNANSWERED = ("network_error", "target_unavailable")
 MAX_ITEMS = 100
 MAX_CONCURRENCY = 8
 ITEM_KEYS = ("method", "url", "headers", "body", "row_id", "purpose", "match", "body_offset", "body_length",
@@ -51,6 +55,18 @@ def _items(store: Store, run_id: str, items, args_file) -> list:
     if not isinstance(items, list) or not 1 <= len(items) <= MAX_ITEMS:
         raise OpError(f"items must be an array of 1 to {MAX_ITEMS} entries", "bad_input")
     return items
+
+
+def _server_work(item) -> bool:
+    """Whether the request asks the server to do work: one of SERVER_WORK_CLASSES, a timing family (its id holds
+    `time`), or a multipart body."""
+    if not isinstance(item, dict):
+        return False
+    headers = item.get("headers")
+    ctype = next((str(v) for k, v in headers.items() if str(k).lower() == "content-type"), "")         if isinstance(headers, dict) else ""
+    return (str(item.get("test_class") or "").strip() in SERVER_WORK_CLASSES
+            or "time" in str(item.get("test_family") or "").lower() or "multipart" in ctype.lower()
+            or "content-disposition: form-data" in str(item.get("body") or "").lower())
 
 
 def _one(run_id: str, index: int, item, bodies: bool = False) -> dict:
@@ -92,7 +108,10 @@ def _one(run_id: str, index: int, item, bodies: bool = False) -> dict:
     "alternative, a JSON file (an array or {items: [...]}) inside this run's workspace folder. Every item gets the "
     "checks of a single send_request (approvals, scope, budget, back-off) and its own result line, in input order. "
     "Items run in parallel up to the manifest's budgets.max_concurrency (default 1); items sharing a session run in "
-    "order. Bodies are in the evidence; read them with get_evidence. bodies (true, default false) adds a "
+    "order. A batch holding an item that makes the server work (an ssrf, xxe, command_injection, file_upload or "
+    "deserialization item, a timing family, a multipart body) runs one at a time (`sequential: server_work`). Once an "
+    "item gets no answer (network_error or target_unavailable) the items not yet started are not sent "
+    "(code not_sent) and `stopped_at` names the first unanswered item. Bodies are in the evidence; read them with get_evidence. bodies (true, default false) adds a "
     "body_excerpt of at most 600 characters to every result line, with leaked secrets masked.", exposure="active")
 def send_requests(run_id, items=None, args_file=None, bodies=False):
     want_bodies = truthy(bodies)
@@ -111,6 +130,9 @@ def send_requests(run_id, items=None, args_file=None, bodies=False):
         if run_cap is not None:
             left = min(left, int(run_cap) - int(run["requests_used"] or 0))
         workers = max(1, min(cap, left, len(todo)))
+        sequential = any(_server_work(i) for i in todo)
+        if sequential:
+            workers = 1
     finally:
         store.close()
     groups: dict[str, list] = {}
@@ -119,6 +141,8 @@ def send_requests(run_id, items=None, args_file=None, bodies=False):
         groups.setdefault(key or f"#{index}", []).append((index, item))
     results: dict[int, dict] = {}
     lock, reserved = threading.Lock(), [0]
+    silent = threading.Event()                  # set when an item got no answer: nothing else is started
+    first_silent: list[int] = []
 
     def cost(item) -> int:
         """The most requests one item can send: itself, its redirect hops, one priming GET."""
@@ -130,12 +154,22 @@ def send_requests(run_id, items=None, args_file=None, bodies=False):
 
     def work(group):
         for index, item in group:
+            if silent.is_set():
+                results[index] = {"index": index, "ok": False, "code": "not_sent",
+                                  "line": "not sent: an earlier request of this batch got no answer",
+                                  "error": "not sent: an earlier request of this batch got no answer; call "
+                                           "target_health before anything else"}
+                continue
             with lock:                  # parallel items reserve their share first, so a batch never overruns the budget
                 fits = reserved[0] + cost(item) <= left
                 if fits:
                     reserved[0] += cost(item)
             if fits:
                 results[index] = _one(run_id, index, item, want_bodies)
+                if results[index].get("code") in UNANSWERED:
+                    with lock:
+                        first_silent.append(index)
+                    silent.set()
             else:
                 results[index] = {"index": index, "ok": False, "code": "budget_exhausted", "line": "refused: budget_exhausted",
                                   "error": "not sent: the batch would exceed the request budget (send it singly if "
@@ -153,7 +187,8 @@ def send_requests(run_id, items=None, args_file=None, bodies=False):
         health = _target_health(store, run_id)
     finally:
         store.close()
-    out = {"run_id": run_id, "concurrency": workers, "sent": sum(1 for r in ordered if r["ok"]),
+    out = {"run_id": run_id, "concurrency": workers, **({"sequential": "server_work"} if sequential else {}),
+           **({"stopped_at": min(first_silent)} if first_silent else {}), "sent": sum(1 for r in ordered if r["ok"]),
            "refused": sum(1 for r in ordered if not r["ok"]), "results": ordered}
     if health["consecutive_network_errors"] >= HEALTH_ERROR_THRESHOLD:
         out["target_health"] = health["state"]

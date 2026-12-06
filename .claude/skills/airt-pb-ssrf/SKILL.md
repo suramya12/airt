@@ -40,6 +40,7 @@ Closes: `ssrf`. Tie every request to its cell: send_request with test_class, tes
 
 ## Safe limits
 - Point a fetch sink at something that answers at once (the target's own start page), one request at a time. An address that never answers can hold a small server's only worker until the analyst restarts it.
+- Send a request that makes the server fetch something on its own: alone, never in a batch with others (a batch holding one goes one at a time, and stops at the first request that gets no answer). After a request that gets no answer call `target_health` before anything else, record the outage once as an availability observation with the evidence id, and never send that request again: AIRT refuses it with `preceded_outage`.
 - Never read or use credential material from metadata services. No port scanning of internal ranges: one proof target per address class.
 - No protocol-smuggled writes, flush or config commands to internal stores. Redirect and rebinding servers only on infrastructure you control.
 - Traffic to out-of-scope hosts is refused by AIRT; that refusal is final.

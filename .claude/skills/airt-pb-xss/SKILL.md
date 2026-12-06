@@ -38,6 +38,11 @@ Closes: `xss_reflected`, `xss_stored`. Tie every request to its cell: send_reque
 - Stored: send the payload once, then fetch the page that renders it with a fresh send_request or load it as a second account.
 - Tags: CWE-79, OWASP A03:2021. Typical `CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N` (6.1); stored with login `PR:L`.
 
+### Browser proof
+- After the sweep, call `browser_xss_sweep` (or `browser_xss_check` for one parameter; `route` names a `#/route` whose fragment carries the parameter). AIRT opens the page itself with an entry of its own library and reports `executed` with a `signal` (`dialog` or `call`) and evidence ids. You never write the value.
+- Reflection in the HTTP answer alone is a lead; execution in the browser is the proof. `executed: false` proves nothing: keep the lead and test by hand. Cite `evidence_id` in `propose_finding`; `validate_finding` accepts it as the replay and loads the page again with a baseline of its own.
+- For a stored value, call `browser_xss_watch` on the page that shows the record after `sweep_param` (or your own `send_request`) wrote it. It sends nothing and reports whether script ran while the page loaded.
+
 ## Traps
 - Encoded output in the response is correct escaping. A payload inside an encoded attribute does not run.
 - Self-XSS (only your own session) is low. HttpOnly cookies block cookie theft: state a different impact.

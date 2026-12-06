@@ -75,9 +75,9 @@ say which and what the analyst can change.**
    **Business logic**: map each multi-step flow (sign-up, checkout, refund, invite, reset) with `add_workflow`
    (steps and the assumptions it relies on); every assumption is a `business_logic` cell (`WF1.A1`, ...) to break
    with the families in `airt-pb-business-logic`, on your own test accounts only.
-   **Access matrix**: with two or more sessions (`session_list`), call `access_matrix`; for each authenticated
-   surface send one request as each session and as anonymous (`--test-class access_control_matrix --test-param '*'
-   --session <name>`), then `record_coverage` with `matrix: [{session, expected, observed, evidence_id}]`.
+   **Access matrix**: with two or more sessions (`session_list`), call `access_replay` (AIRT sends the pairs and
+   returns leads to judge), then `access_matrix`; send by hand only the pairs it skips (`--test-class
+   access_control_matrix --test-param '*' --session <name>`), then `record_coverage` with `matrix: [{session, expected, observed, evidence_id}]`.
    `run_shell` traffic over plain HTTP also adds surfaces (`proxy_traffic` lists them; provenance `traffic`). If
    your prompt says you are one of several workers, work and record only the classes it names. With trace sharing on,
    read `worker_traces` (and the notes in it) before choosing the next test: another worker's token, id or error can be
@@ -169,7 +169,7 @@ When a step is GUI-only (Burp Repeater, ZAP report export, a human-like browser 
 ## Hard stops (never work around them)
 
 - `out_of_scope`, `out_of_window`, `budget_exhausted`, `method_blocked`, `header_blocked`,
-  `run_not_active`, `active_not_authorized`, a 403 with `X-AIRT-Blocked`, or a refused tunnel are
+  `run_not_active`, `active_not_authorized`, `preceded_outage`, `not_sent`, a 403 with `X-AIRT-Blocked`, or a refused tunnel are
   final. Do not retry with other flags, other hosts, `--noproxy`, raw sockets, or your own shell.
   Record the affected cells as `blocked` with the refusal code.
 - Pause and stop from the analyst end your work at once.

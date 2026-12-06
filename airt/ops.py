@@ -1010,12 +1010,13 @@ def doctor():
 
 # Adapter and browser operations live in their own modules and self-register via @op on import.
 # They are optional so the core CLI still loads if an adapter module is absent.
-for _mod in ("airt.adapters.ops", "airt.browser.ops", "airt.intake", "airt.probe", "airt.shell", "airt.review",
+for _mod in ("airt.adapters.ops", "airt.browser.ops", "airt.browser.xss", "airt.intake", "airt.probe", "airt.shell", "airt.review",
              "airt.report", "airt.sessions", "airt.handoff", "airt.coverage", "airt.evidence_shot",
              "airt.toolbelt", "airt.retest", "airt.compare", "airt.login", "airt.traffic", "airt.worker_share", "airt.runner",
              "airt.workflow", "airt.critique", "airt.escalate", "airt.artifact", "airt.openapi", "airt.scope_amend", "airt.state_change", "airt.batch", "airt.hints", "airt.lenses", "airt.packets",
              "airt.payloads", "airt.assets", "airt.recon", "airt.infra_validate", "airt.components", "airt.leaks", "airt.paths", "airt.scorecard",
-             "airt.markers", "airt.secretcheck", "airt.drift", "airt.reach", "airt.sweep", "airt.reopen"):
+             "airt.markers", "airt.secretcheck", "airt.drift", "airt.reach", "airt.sweep", "airt.reopen",
+             "airt.access_replay"):
     try:
         __import__(_mod)
     except ImportError:

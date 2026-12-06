@@ -1,0 +1,22 @@
+# Hand-written for AIRT (not produced by scripts/import_payloads.py); same entry format as the other files.
+# Every value holds {CALL}: AIRT replaces it with a call to a function it exposed to the page for this run, and the
+# browser checks only whether the page made that call. The values read nothing and send nothing. They are used by
+# browser_xss_check and are never offered by lookup_payloads or sent by the sweeps.
+classes: [xss_reflected]
+sources:
+- {name: airt, commit: hand-written-2.6.4}
+entries:
+- {id: xss-browser-001, family: html_context, context: image_error_handler, value: "<img src=x onerror={CALL}>", source: airt, path: hand-written}
+- {id: xss-browser-002, family: html_context, context: svg_load_handler, value: "<svg onload={CALL}>", source: airt, path: hand-written}
+- {id: xss-browser-003, family: html_context, context: script_element, value: "<script>{CALL}</script>", source: airt, path: hand-written}
+- {id: xss-browser-004, family: attribute_context, context: quote_break_element, value: "\"><img src=x onerror={CALL}>", source: airt, path: hand-written}
+- {id: xss-browser-005, family: attribute_context, context: double_quote_handler, value: "\" autofocus onfocus={CALL} x=\"", source: airt, path: hand-written}
+- {id: xss-browser-006, family: attribute_context, context: single_quote_handler, value: "' autofocus onfocus={CALL} x='", source: airt, path: hand-written}
+- {id: xss-browser-007, family: js_string_context, context: single_quote_statement, value: "';{CALL};//", source: airt, path: hand-written}
+- {id: xss-browser-008, family: js_string_context, context: double_quote_statement, value: "\";{CALL};//", source: airt, path: hand-written}
+- {id: xss-browser-009, family: js_string_context, context: script_close, value: "</script><script>{CALL}</script>", source: airt, path: hand-written}
+- {id: xss-browser-010, family: url_context, context: script_scheme, value: "javascript:{CALL}", source: airt, path: hand-written}
+- {id: xss-browser-011, family: url_context, context: script_scheme_void, value: "javascript:void({CALL})", source: airt, path: hand-written}
+- {id: xss-browser-012, family: dom_sink, context: inner_html_image, value: "<img src=x onerror={CALL}//>", source: airt, path: hand-written}
+- {id: xss-browser-013, family: dom_sink, context: inner_html_toggle, value: "<details open ontoggle={CALL}>", source: airt, path: hand-written}
+- {id: xss-browser-014, family: dom_sink, context: inner_html_frame, value: "<iframe srcdoc=\"<script>{CALL}</script>\">", source: airt, path: hand-written}

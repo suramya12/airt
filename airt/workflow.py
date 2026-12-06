@@ -163,7 +163,7 @@ def _authenticated_surfaces(store: Store, run_id: str, names: list[str]) -> list
     "send_request per session and anonymous (test_class access_control_matrix, test_param '*', session=<name>): "
     "cells[].matrix is [{session, expected, observed, evidence_id}] for each of them; tested_clean needs observed to "
     "equal expected everywhere, vulnerable needs a difference. With fewer than two sessions the result says "
-    "applicable false. Sends nothing.")
+    "applicable false. Sends nothing: call access_replay first, it sends the pairs for you.")
 def access_matrix(run_id):
     store = Store(data_root())
     try:
@@ -203,7 +203,9 @@ def access_matrix(run_id):
                 "surfaces": len(surfaces), "new_cells": created, "pairs": pairs[:MAX_PAIRS],
                 "pairs_total": len(pairs), "pairs_without_request": missing,
                 "skill": coverage.playbook_skill("access_control_matrix"),
-                "note": "send each missing pair with send_request (test_class access_control_matrix, test_param '*', "
-                        "session=<name>, none for anonymous), then record_coverage with cells[].matrix"}
+                "note": "call access_replay first: it replays one request of each surface as anonymous and under "
+                        "every other session and records the pairs. Send by hand only the pairs it leaves "
+                        "(send_request with test_class access_control_matrix, test_param '*', session=<name>, none "
+                        "for anonymous), then record_coverage with cells[].matrix"}
     finally:
         store.close()

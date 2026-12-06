@@ -23,6 +23,7 @@ CATALOG_DIR = Path(__file__).resolve().parent / "catalog" / "payloads"
 ENTRY_KEYS = ("id", "family", "context", "value", "source", "path")
 DEFAULT_LIMIT, MAX_LIMIT = 10, 25
 CALLBACK_PLACEHOLDER = "{CALLBACK_HOST}"
+CALL_PLACEHOLDER = "{CALL}"       # an entry for the browser check: the sweeps and lookup_payloads never offer it
 _LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
 HOST_RE = re.compile(rf"(?:{_LABEL}(?:\.{_LABEL})*|\[[0-9A-Fa-f:.]{{2,45}}\])(?::\d{{1,5}})?")
 NOTE = ("Adapt each payload to the parameter and its context before sending it; send it with send_request and name "
@@ -69,6 +70,7 @@ def _load() -> dict:
     files: dict[str, dict] = {}
     ids: dict[str, str] = {}
     by_class: dict[str, list[dict]] = {}
+    browser: dict[str, list[dict]] = {}
     sources: dict[str, dict[str, dict]] = {}
     for p in sorted(CATALOG_DIR.glob("*.yaml")):
         try:
@@ -80,13 +82,15 @@ def _load() -> dict:
             if e["id"] in ids:
                 _bad(p.name, f"entry id {e['id']} is also in {ids[e['id']]}")
             ids[e["id"]] = p.name
+        shown = [e for e in doc["entries"] if CALL_PLACEHOLDER not in e["value"]]
         for c in doc["classes"]:
-            by_class.setdefault(c, []).extend(doc["entries"])
-            for s in doc["sources"]:
+            by_class.setdefault(c, []).extend(shown)
+            browser.setdefault(c, []).extend(e for e in doc["entries"] if CALL_PLACEHOLDER in e["value"])
+            for s in doc["sources"] if shown else ():
                 sources.setdefault(c, {})[s["name"]] = {"name": s["name"], "commit": s["commit"]}
     if not files:
         _bad("", "no catalog files")
-    return {"files": files, "by_class": by_class,
+    return {"files": files, "by_class": by_class, "browser": browser,
             "sources": {c: [v[k] for k in sorted(v)] for c, v in sources.items()}}
 
 

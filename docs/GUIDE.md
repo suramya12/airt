@@ -157,6 +157,11 @@ The panels follow the run chosen in "Run for a new chat" when no chat is open, s
 without a chat. **View report** (next to Build report) opens the built `report.html` in a new tab through a one-use
 link that lasts 60 seconds; the report page runs sealed, with no scripts and no network. Stop run also stops a pilot.
 
+The header shows which assessment the console is on, right of the brand: the engagement's name, then the target's host
+and port in grey, and the browser tab is titled the same way, so several consoles in several tabs can be told apart.
+On load the console selects the run that is running and started last (else the run that started last) and shows its
+telemetry at once; a run you pick yourself is never replaced by a later refresh.
+
 **Discovered hosts** lists the hosts recon found, with the evidence, the state (in scope, discovered and not approved, out
 of scope) and a third-party flag. Tick the hosts to add, enter the reference you were given and press Request scope for
 selected hosts: AIRT records a waiting request and the page shows the command to run in your own terminal, where the

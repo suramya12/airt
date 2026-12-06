@@ -58,8 +58,11 @@ def test_backoff_refuses_traffic_and_clears_after_a_recorded_response(workspace,
     fetch = Mock(side_effect=OSError("offline fixture"))
     monkeypatch.setattr(probe, "_fetch", fetch)
 
-    def send():
-        return bridge.invoke("send_request", {"run_id": run_id, "method": "GET", "url": ws.target + "/"})
+    sent_n = [0]
+
+    def send():             # a request that began a stretch of silence is refused for the rest of the run: vary it
+        sent_n[0] += 1
+        return bridge.invoke("send_request", {"run_id": run_id, "method": "GET", "url": ws.target + f"/?n={sent_n[0]}"})
 
     assert ops.OPS["target_health"].exposure == "passive"
     assert call("target_health", run_id=run_id)["state"] == "unknown"
@@ -114,8 +117,11 @@ def test_a_target_that_stays_silent_becomes_the_hard_stop_and_one_answer_clears_
     fetch = Mock(return_value=(200, Message(), b"local response", 1))
     monkeypatch.setattr(probe, "_fetch", fetch)
 
-    def send():
-        return bridge.invoke("send_request", {"run_id": run_id, "method": "GET", "url": ws.target + "/"})
+    sent_n = [0]
+
+    def send():             # a request that began a stretch of silence is refused for the rest of the run: vary it
+        sent_n[0] += 1
+        return bridge.invoke("send_request", {"run_id": run_id, "method": "GET", "url": ws.target + f"/?n={sent_n[0]}"})
 
     ok, first = send()
     assert ok

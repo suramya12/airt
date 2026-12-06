@@ -38,12 +38,25 @@ def summary(streak: dict) -> str:
             f"Other activity in the 5 minutes before: {counts(streak.get('other_activity'))}.")
 
 
+def unanswered_lines(streak: dict) -> list[str]:
+    """One line per request that got no answer (query strings are already cut)."""
+    out = []
+    for r in streak.get("unanswered_requests") or []:
+        what = ", ".join(x for x in (r.get("test_class"), r.get("test_family"), r.get("purpose")) if x)
+        out.append(f"{local_stamp(r['at']) if r.get('at') else ''}: {r.get('method') or ''} {r.get('url') or ''}"
+                   + (f" ({what})" if what else "") + (f", evidence {r['evidence_id']}" if r.get("evidence_id") else ""))
+    return out
+
+
 def render_md(data: list[dict]) -> list[str]:
     out = [f"## {TITLE}", "", NOTE, ""]
     for s in data:
         out += [f"**{heading(s)}**", "", "| " + " | ".join(HEAD) + " |", "|" + " --- |" * len(HEAD)]
         out += ["| " + " | ".join(_cell(v) for v in r) + " |" for r in rows(s)]
         out += ["", summary(s), ""]
+        lines = unanswered_lines(s)
+        if lines:
+            out += ["Requests that got no answer:", ""] + [f"- {_cell(x)}" for x in lines] + [""]
     return out
 
 
@@ -53,6 +66,9 @@ def render_html(data: list[dict]) -> str:
         table = ("<table class='plain'><tr>" + "".join(f"<th>{_e(h)}</th>" for h in HEAD) + "</tr>"
                  + "".join("<tr>" + "".join(f"<td>{_e(v)}</td>" for v in r) + "</tr>" for r in rows(s)) + "</table>")
         parts.append(f"<h3>{_e(heading(s))}</h3>{table}<p>{_e(summary(s))}</p>")
+        lines = unanswered_lines(s)
+        if lines:
+            parts.append("<p>Requests that got no answer:</p><ul>" + "".join(f"<li>{_e(x)}</li>" for x in lines) + "</ul>")
     return "".join(parts)
 
 
@@ -64,3 +80,8 @@ def render_docx(doc, table_fn, data: list[dict]) -> None:
         doc.add_heading(heading(s), 2)
         table_fn(doc, HEAD, rows(s))
         doc.add_paragraph(summary(s))
+        lines = unanswered_lines(s)
+        if lines:
+            doc.add_paragraph("Requests that got no answer:")
+            for x in lines:
+                doc.add_paragraph("- " + x)

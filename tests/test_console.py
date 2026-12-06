@@ -468,7 +468,10 @@ def test_browser_console_panels_follow_the_run_select_without_a_chat(workspace):
             page = browser.new_page(viewport={"width": 1100, "height": 800})
             page.goto(f"http://{server.host}/#{server.token}")
             page.get_by_role("button", name="Close", exact=True).click()
-            expect(page.locator("#consoleBox")).to_be_hidden()                  # no run chosen, no chat open
+            expect(page.locator("#run")).to_have_value(run_id)                  # the only run is preselected
+            expect(page.locator("#consoleBox")).to_be_visible()
+            page.locator("#run").select_option("")
+            expect(page.locator("#consoleBox")).to_be_hidden()
             page.locator("#run").select_option(run_id)
             expect(page.locator("#consoleBox")).to_be_visible()
             expect(page.get_by_role("heading", name="Run control")).to_be_visible()
@@ -480,6 +483,63 @@ def test_browser_console_panels_follow_the_run_select_without_a_chat(workspace):
             expect(page.get_by_role("button", name="View report")).to_be_enabled()
             page.locator("#run").select_option("")
             expect(page.locator("#consoleBox")).to_be_hidden()
+        finally:
+            browser.close()
+
+
+# ---------------------------------------------------------------- which assessment the console shows
+def test_state_names_the_engagement_and_the_target_of_each_run(workspace):
+    ws = workspace()
+    with running(ui.LocalServer()) as server:
+        run_id = make_run(server, ws)["run_id"]
+        _, path, raw = manifest_state(run_id)
+        manifest = yaml.safe_load(raw)
+        status, state = call(server, "/state")
+        (info,) = state["run_details"]
+        assert status == 200 and state["runs"] == [run_id]
+        assert info["run_id"] == run_id and info["engagement_name"] == manifest["engagement_id"]
+        assert info["target"] == manifest["origins"][0] and info["status"] == "created" and info["started_at"]
+        manifest["name"] = "Quarterly bank review"                     # a name in the manifest wins
+        manifest["origins"] = ["https://user:secret@bank.example.test:8443/login/path?token=1#frag"]
+        path.write_text(yaml.safe_dump(manifest), encoding="utf-8")
+        (info,) = call(server, "/state")[1]["run_details"]
+        assert info["engagement_name"] == "Quarterly bank review"
+        assert info["target"] == "https://bank.example.test:8443"
+        for secret in ("user", "secret", "login", "token", "frag"):
+            assert secret not in info["target"]
+
+
+def test_the_page_has_the_assessment_header_and_sets_text_only():
+    page = (Path(ui.__file__).with_name("index.html")).read_text(encoding="utf-8")
+    assert 'id="assessment"' in page and "innerHTML" not in page
+    assert page.index('id="brandName"') < page.index('id="assessment"') < page.index('id="brandRule"')
+
+
+def test_browser_header_and_tab_title_name_the_assessment_and_a_pick_is_kept(workspace):
+    ws = workspace()
+    with running(ui.LocalServer()) as server, sync_playwright() as pw:
+        first = make_run(server, ws)["run_id"]
+        second = make_run(server, ws)["run_id"]
+        for run_id, name in ((first, "Alpha review"), (second, "Beta review")):
+            _, path, raw = manifest_state(run_id)
+            manifest = yaml.safe_load(raw)
+            manifest["name"] = name
+            path.write_text(yaml.safe_dump(manifest), encoding="utf-8")
+        host = ws.target.split("://", 1)[1]
+        browser = pw.chromium.launch()
+        try:
+            page = browser.new_page(viewport={"width": 1100, "height": 800})
+            page.goto(f"http://{server.host}/#{server.token}")
+            page.get_by_role("button", name="Close", exact=True).click()
+            expect(page.locator("#run")).to_have_value(second)               # running, started last
+            expect(page.locator("#assessName")).to_have_text("Beta review")
+            expect(page.locator("#assessTarget")).to_have_text(host)
+            expect(page).to_have_title(f"Beta review · {host} · TSUBA")
+            page.locator("#run").select_option(first)
+            expect(page.locator("#assessName")).to_have_text("Alpha review")
+            page.locator("#run").select_option("")
+            expect(page.locator("#assessment")).to_be_hidden()
+            expect(page).to_have_title("TSUBA · Console")
         finally:
             browser.close()
 
@@ -1384,6 +1444,7 @@ def test_browser_command_view_shows_the_four_records_and_the_export_paths(worksp
             page = browser.new_page(viewport={"width": 1400, "height": 900})
             page.goto(f"http://{server.host}/#{server.token}")
             page.get_by_role("button", name="Close", exact=True).click()
+            page.locator("#run").select_option("")                        # the run is preselected; clear it
             expect(page.locator("#commandBox")).to_be_hidden()
             page.locator("#run").select_option(run_id)
             expect(page.get_by_role("heading", name="Command view")).to_be_visible()
@@ -2014,6 +2075,7 @@ def test_browser_needs_you_block_shows_a_copyable_command_and_the_standing_lines
             page = context.new_page()
             page.goto(f"http://{server.host}/#{server.token}")
             page.get_by_role("button", name="Close", exact=True).click()
+            page.locator("#run").select_option("")                        # the run is preselected; clear it
             expect(page.locator("#needsBox")).to_be_hidden()
             page.locator("#run").select_option(run_id)
             box = page.locator("#needsBox")

@@ -14,6 +14,8 @@ button.link{background:transparent;border:0;padding:.5rem;color:var(--accent)}
 h1,h2,h3,p{margin:0}h1{font-size:1.5rem;font-weight:600}h2{font-size:1.05rem;font-weight:600}h3,label{font-weight:600;font-size:.9rem}
 header{display:flex;align-items:center;gap:1rem;padding:1rem 2.5rem;background:var(--surface);border-bottom:1px solid var(--line)}
 .mark{flex:none;color:var(--ink)}#brandName{font-weight:600;font-size:1rem;letter-spacing:.18em;text-transform:uppercase}
+#assessment{flex:0 1 auto;min-width:0;max-width:45%;display:flex;align-items:baseline;gap:.5rem}#assessment[hidden]{display:none}
+#assessName{min-width:0;color:var(--ink);font-weight:600;font-size:1rem;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}#assessTarget{flex:none;color:var(--dim);font-size:.9rem;white-space:nowrap}
 .vr{flex:none;width:1px;height:1.5rem;background:var(--line)}#brandOrg{color:var(--dim);font-size:.9rem;white-space:nowrap}
 #brandLogo{display:block;height:22px;width:auto;max-width:none}
 #statusWrap{flex:1;min-width:0;display:flex;align-items:center;gap:.5rem}#statusLine{min-width:0;color:var(--ink);font-size:.95rem;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
@@ -59,7 +61,7 @@ input[type=range]:disabled{opacity:.5}.ticks{display:flex;justify-content:space-
 #reachBox{margin-top:1.5rem}#reachTiles{grid-template-columns:repeat(4,minmax(0,1fr))}#reachBox .tile b{font-size:2rem}.rd{display:inline-block;box-sizing:border-box;width:8px;height:8px;margin-right:.5rem;border:1px solid var(--dim);border-radius:50%}.rd.on{background:var(--accent);border-color:var(--accent)}.cmd td.claim{white-space:nowrap}.cmd td .ops{display:inline-block;margin-left:.5rem;max-width:20rem;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}.cmd .decoy{margin-left:.5rem;color:var(--warn)}
 .need{border-left:2px solid var(--warn);padding-left:1rem;margin-top:1rem}.need p{margin:0}.need .when{color:var(--dim);font-size:.9rem}.cmdline{display:flex;align-items:center;gap:.5rem;margin-top:.5rem}.cmdline code{flex:1;min-width:0;overflow-wrap:anywhere;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:.5rem}#standingList p{margin-top:.25rem;font-variant-numeric:tabular-nums}.cmd .path{border-bottom:1px solid var(--line);padding:.5rem 0}.cmd .step,.cmd .stop{margin:.25rem 0}.cmd .stop{padding-left:1rem;border-left:2px solid var(--warn)}
 </style>
-<header><svg class="mark" width="22" height="22" viewBox="0 0 22 22" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="9.2" stroke="currentColor" stroke-width="1.6"/><rect x="9.5" y="6.5" width="3" height="9" rx="1.5" fill="currentColor"/></svg><strong id="brandName">TSUBA</strong><i class="vr" id="brandRule" hidden></i><span id="brandOrg" hidden></span><img id="brandLogo" alt="" hidden><span id="statusWrap"><i class="dot" id="statusDot"></i><span id="statusLine" role="status">Ready. Name a target to begin.</span></span><span id="providerTag">Local chat</span><button id="settings">Settings</button></header>
+<header><svg class="mark" width="22" height="22" viewBox="0 0 22 22" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="9.2" stroke="currentColor" stroke-width="1.6"/><rect x="9.5" y="6.5" width="3" height="9" rx="1.5" fill="currentColor"/></svg><strong id="brandName">TSUBA</strong><span id="assessment" hidden><span id="assessName"></span><span id="assessTarget"></span></span><i class="vr" id="brandRule" hidden></i><span id="brandOrg" hidden></span><img id="brandLogo" alt="" hidden><span id="statusWrap"><i class="dot" id="statusDot"></i><span id="statusLine" role="status">Ready. Name a target to begin.</span></span><span id="providerTag">Local chat</span><button id="settings">Settings</button></header>
 <main>
 <section class="cmd wide" id="commandBox" aria-labelledby="commandHeading" hidden><h2 id="commandHeading">Command view</h2><p class="note" id="commandNote" role="status"></p>
 <div class="tiles" id="commandTiles" aria-live="polite"></div>
@@ -208,7 +210,20 @@ function showStatus() {
   const [text, tone] = statusState();
   $("statusLine").textContent = text; $("statusDot").className = "dot " + tone;
 }
-let timeZone = {offset_minutes: 0, label: "UTC"};
+let timeZone = {offset_minutes: 0, label: "UTC"}, baseTitle = document.title, manualPick = false;
+function showAssessment() {
+  const id = typeof state === "object" && state ? consoleRun() : "";
+  const d = id && (state.run_details || []).find(r => r.run_id === id);
+  const name = d ? d.engagement_name || id : "", host = d ? (d.target || "").replace(/^[a-z]+:\/\//i, "") : "";
+  $("assessName").textContent = name; $("assessTarget").textContent = host; $("assessment").hidden = !d;
+  $("assessment").title = d ? [name, host].filter(Boolean).join(" · ") : "";
+  document.title = d ? [name, host, $("brandName").textContent].filter(Boolean).join(" · ") : baseTitle;
+}
+function defaultRun() {
+  const all = (state.run_details || []), active = all.filter(r => r.status === "running");
+  const list = active.length ? active : all;
+  return list.reduce((a, b) => (b.started_at || "") > (a.started_at || "") ? b : a, list[0] || {}).run_id || "";
+}
 function zoned(iso) {
   const text = String(iso || ""), t = Date.parse(/(Z|[+][0-9:]+)$/.test(text) ? text : text + "Z");
   return Number.isNaN(t) ? null : new Date(t + timeZone.offset_minutes * 60000).toISOString();
@@ -224,7 +239,7 @@ async function loadBrand() {
   const b = await api("/brand");
   if (b.time) timeZone = b.time;
   $("liveHeading").textContent = "Live · " + timeZone.label;
-  $("brandName").textContent = b.name; document.title = b.name + " · Console";
+  $("brandName").textContent = b.name; document.title = baseTitle = b.name + " · Console"; showAssessment();
   $("brandOrg").textContent = b.org; $("brandOrg").hidden = !b.org;
   let shown = false;
   if (b.logo) {
@@ -287,7 +302,7 @@ async function refresh() {
   $("provider").replaceChildren(...Object.entries(state.presets).map(([id,p]) => option(id,p.label)));
   const selected = $("run").value;
   $("run").replaceChildren(option("", "General chat"), ...state.runs.map(r => option(r,r)));
-  $("run").value = selected;
+  $("run").value = selected; showAssessment();
   $("historyList").replaceChildren(option("","New conversation"), ...state.chats.map(c =>
     option(c.id,(c.run_id || "General chat") + " · " + new Date(c.created).toLocaleString())));
   $("historyList").value = chatId;
@@ -552,7 +567,7 @@ function resetConsole() {
   $("scopeForm").hidden = true; $("scopeNote").textContent = ""; $("scopeCommand").hidden = true; $("scopeCommand").textContent = "";
   $("activityBudget").textContent = ""; $("runControlNote").textContent = "";
   $("consoleBox").hidden = !consoleRun(); $("commandBox").hidden = !consoleRun();
-  runFacts = {status: "", findings: null, requests: null, authorized: null, expired: false, pending: 0}; showStatus();
+  runFacts = {status: "", findings: null, requests: null, authorized: null, expired: false, pending: 0}; showStatus(); showAssessment();
 }
 async function activityPoll() {
   clearTimeout(activityTimer);
@@ -880,7 +895,7 @@ async function runControl(name) {
 }
 function disarmStop() { clearTimeout(stopTimer); stopTimer = null; $("runStop").textContent = "Stop run"; }
 on("run", "change", async () => {
-  lock(busy);
+  manualPick = true; lock(busy);
   if (!chatId) { resetConsole(); await Promise.all([activityPoll(), findingsPoll(), commandPoll(), hostsPoll()]); }
 });
 on("viewReport", "click", async () => {
@@ -936,6 +951,6 @@ on("composer","submit",async () => {
     budget(await api("/sessions/"+chatId)); await runSpend(); await summary(); message("notice","");
   } finally { live=null; lock(false); $("question").focus(); }
 });
-Promise.all([loadBrand().catch(() => {}), refresh()]).then(async () => { await selectChat(""); if (!state.chat.model) showSettings(); }).catch(reportError);
+Promise.all([loadBrand().catch(() => {}), refresh()]).then(async () => { const first = defaultRun(); if (first && !manualPick && !$("run").value) $("run").value = first; await selectChat(""); if (!state.chat.model) showSettings(); }).catch(reportError);
 </script>
 </html>

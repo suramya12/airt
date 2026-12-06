@@ -72,6 +72,32 @@ release keeps the same limits: scope from the manifest, a run-level approval for
   XPath engine errors from Java, .NET, PHP and libxml2 and for a true and false difference, 30 payload entries, a
   playbook and a WSTG-INPV-09 and CWE-643 mapping. It is swept through the same gate and budgets as the LDAP class,
   and its cells are never closed automatically.
+- **AIRT replays the access grid itself.** The new `access_replay` takes one plain request that a session made to each
+  signed-in page (never a state-changing one) and sends it again as anonymous and under every other session of the
+  run, then records each pair on the page's access-control cell: status, length, whether the answer matched the
+  owner's (same status, body at least 90 percent alike), whether it was denied, and the evidence id. A pair that
+  got the owner's answer comes back as a lead for the model to judge, since a public page answers everyone alike. It
+  asks OPTIONS as the owner and tries a GET on pages whose method is not GET; it never sends a POST, PUT, PATCH or
+  DELETE variant. A second call sends only what is missing.
+- **AIRT's browser proves that script runs.** The sweeps only saw a value come back in the HTTP answer, so XSS that runs
+  in the browser (single-page apps, DOM sinks, a stored value shown on another page) was never proved. `browser_xss_check`
+  opens a page itself with one entry of a new hand-written library file (`xss_browser.yaml`) in a query parameter, or in
+  the fragment of a single-page route, after a baseline load with a harmless value; `executed` is true when a dialog opens
+  that the baseline did not open, or the page calls a function AIRT exposed for the run. `browser_xss_sweep` runs it over
+  the open reflected-XSS cells and the routes the crawl recorded, and picks up where it stopped. `browser_xss_watch`
+  opens the page that shows a stored value and says whether script ran. `validate_finding` accepts an executed browser
+  check as the replay. The model never writes the value, and every page load passes the scope router and the request
+  budget.
+- **The console says which assessment it shows.** The header names the engagement and the target's host and port,
+  the browser tab is titled the same way, and the console opens on the run that is running (else the newest run), so
+  telemetry shows without a click. A run you pick yourself is never replaced.
+- **An outage one of AIRT's own requests caused is contained.** A request that gets no answer is now kept as evidence
+  (status empty, "no answer") with its purpose, class, family and a fingerprint. A batch of `send_requests` stops at its
+  first unanswered request (the rest come back `not_sent`, with `stopped_at`), and a batch holding a request that makes
+  the server work (SSRF, XXE, command injection, file upload, deserialization, a timing family, a multipart body) goes
+  one at a time. The test request that began a stretch of silence is refused `preceded_outage` for the rest of the run (a plain
+  page load or health check never is);
+  `target_health` lists these `suspects` and the report section "Before the target stopped answering" names them.
 
 ## 2.6.3 (2026-12-06)
 
