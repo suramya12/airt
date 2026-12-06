@@ -123,7 +123,7 @@ def _recheck(store: Store, run_id: str, finding: dict, entry: dict) -> dict:
     row_id = finding["row_id"] or entry["ev_row"] or None
     _, got = probe.perform(store, run_id, req.get("method") or "GET", req["url"], req.get("headers") or None,
                            req.get("body") or None, row_id, f"recheck_findings {finding['id']}",
-                           session=req.get("session"))
+                           session=req.get("session"), token_variant=probe.replay_variant(req, req.get("session")))
     holds = bool(review._expectation(got, rx, status)["all"])
     blocked = waf.classify(got.get("status"), got.get("headers"), got.get("text")) is not None
     record = {"finding_id": finding["id"], "outcome": "holds" if holds else "changed",

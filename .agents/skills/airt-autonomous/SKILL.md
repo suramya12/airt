@@ -63,6 +63,9 @@ say which and what the analyst can change.**
    with `send_request` (`--test-class`, `--test-param`, `--test-family` tie the request to its cell and to the
    family it tries; a minimal, non-destructive probe plus a control) -> `record_coverage` in batches
    (`tested_clean`, `vulnerable`, `not_applicable` with a reason, `blocked` with the refusal code) -> repeat.
+   A `blocked` cell is a cell that was not tested, and the report says so. Before recording `needs_session`, get
+   the session: `session_from_account`, a sign-in flaw you proved (`session=gained:<name>`), the API's own sign-in
+   with `capture_token`, or `session_reopen` when the run had one and lost it.
    `tested_clean` and `vulnerable` need an evidence ID whose request path matches the surface. `tested_clean` is
    also refused with `depth_not_met` until requests to that surface, parameter and class cover the class's
    `min_families` distinct families: that refusal is final until the missing families are really tried (the error
@@ -153,6 +156,9 @@ say which and what the analyst can change.**
 - **Something stopped working.** Call `recheck_findings` for that finding once. `changed` means the defenders may
   have fixed or blocked it: report it and move on. Do not change the request to get around it. Before the report,
   call `recheck_findings` without a finding and read `list_drift`.
+- **The target stops answering.** Do port scans, lockout tests and rate-limit tests after the web cells of a host,
+  because they are the tests most likely to make a target stop answering. When `target_health` shows
+  `before_silence`, tell the analyst what it lists and to check the target from another network.
 - **The defence team.** Before the report, call `export_session_pack` and give the analyst the path of the zip. Read
   `detection_scorecard` for the verdicts the defenders gave. You never record a verdict, a client's word on a
   credential or an agreement to leave a marker: those operations are the analyst's.

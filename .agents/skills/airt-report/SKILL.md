@@ -28,7 +28,8 @@ Steps:
    `report.html` (one self-contained file), `report.pdf`, `report.docx`, `findings.json`,
    `findings.sarif` by default; `--formats md,html` picks others (`html,pdf,docx,md,json,sarif`).
    The report is portable: screenshots are embedded and cited evidence is copied to
-   `exports/<RUN>/evidence/`. It has no absolute paths.
+   `exports/<RUN>/evidence/`. It has no absolute paths. A format built earlier and still in the folder is
+   written again (`refreshed`), so every report file there is from this build.
 
 **Draft vs final.** The default is a DRAFT: validated and confirmed findings, each with a table
 (name, CWE, OWASP, severity, CVSS, observation, impact, scenario, figures, affected URLs,
@@ -46,7 +47,12 @@ Output to the analyst:
   still waiting for the analyst's `review_finding`. Never call a finding confirmed unless
   `list_findings` shows `confirmed`.
 - Coverage: rows accounted for vs rows tested, counts by verdict, rows with model-proposed
-  verdicts only, and any open cells.
+  verdicts only, and the four cell states from `coverage_status.cells.summary`: tested (and the share of the cells
+  that apply), not applicable, not tested with each reason, and open. A `blocked` cell was not tested: say so, and
+  never count it as done.
+- Other runs on the same target: when `build_report` returns `other_runs`, each run has its own report. Name
+  every run, what it tested and how many findings it validated, and say which report to open for the findings
+  (`other_runs_note`). A run that only mapped hosts and services is not the result of the engagement.
 - Whether any result came from fixtures (the report shows a warning box), and the
   `verify_log` result.
 - Exports stay on this machine; sending them to clients, SOC, or remediation teams is the

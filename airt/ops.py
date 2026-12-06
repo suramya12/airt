@@ -33,6 +33,7 @@ def specialist_autonomous_needs(title: str) -> str:
 
 
 BODY_VIEW = 20000         # characters of a stored response body get_evidence shows
+MATCH_HITS = 20           # hits get_evidence returns for match
 
 
 @dataclass
@@ -349,9 +350,17 @@ def status(run_id):
                 "requests_used": run["requests_used"],
                 "requests_used_note": "counts model requests (send_request), run_shell proxy traffic and browser_login; "
                                       "browser and scanner traffic are not counted",
-                "browser_pages_visited": _browser_pages(store, run_id), "next_action": nxt}
+                "browser_pages_visited": _browser_pages(store, run_id), "next_action": nxt,
+                **_other_runs(store, run_id)}
     finally:
         store.close()
+
+
+def _other_runs(store: Store, run_id: str) -> dict:
+    """The other runs in the data folder that tested the same target (airt/report_engagement.py)."""
+    from . import report_engagement
+    d = report_engagement.data(store, run_id)
+    return {"other_runs": report_engagement.brief(d), "other_runs_note": report_engagement.lead(d)} if d["others"] else {}
 
 
 def _browser_pages(store: Store, run_id: str) -> int:
@@ -433,13 +442,29 @@ def get_row(run_id, row):
         store.close()
 
 
-@op(("evidence_id",), (), "Sanitized evidence JSON (and screenshot paths) by id.")
-def get_evidence(evidence_id):
+@op(("evidence_id",), ("run_id", "match", "max_chars"),
+    "Sanitized evidence JSON (and screenshot paths) by id. run_id (optional) refuses evidence of another run "
+    "(evidence_wrong_run). match (a regular expression) returns up to 20 hits, each with 120 characters of context, "
+    "instead of the whole response body (matches, matches_truncated); max_chars caps the body text returned "
+    "(default and largest: 20000).")
+def get_evidence(evidence_id, run_id=None, match=None, max_chars=None):
+    from .probe import _hits, _pattern
+    rx = _pattern(match)
+    cap = BODY_VIEW
+    if max_chars not in (None, ""):
+        try:
+            cap = min(BODY_VIEW, int(max_chars))
+        except (TypeError, ValueError):
+            raise OpError("max_chars must be a whole number of characters", "bad_input")
+        if cap < 0:
+            raise OpError("max_chars must be a whole number of characters", "bad_input")
     store = Store(data_root())
     try:
         e = store.conn.execute("SELECT * FROM evidence WHERE id=?", (evidence_id.strip(),)).fetchone()
         if not e:
             raise OpError(f"unknown evidence id '{evidence_id}'", "evidence_not_found")
+        if run_id not in (None, "") and e["run_id"] != str(run_id).strip():
+            raise OpError(f"evidence {e['id']} is not in run {run_id}", "evidence_wrong_run")
         from .evidence import checked_bytes
         raw, state = checked_bytes(store.data_root, e)
         if state != "ok":
@@ -450,9 +475,12 @@ def get_evidence(evidence_id):
                     "run_id": e["run_id"], "row_id": e["row_id"]}
         if e["kind"] == "text":                          # raw tool output kept beside its record
             text = raw.decode("utf-8", "replace")
-            return {"evidence_id": e["id"], "kind": "text", "sha256": e["sha256"], "path": str(path),
-                    "run_id": e["run_id"], "adapter": e["adapter"], "chars": len(text), "text": text[:BODY_VIEW],
-                    "truncated": len(text) > BODY_VIEW}
+            out = {"evidence_id": e["id"], "kind": "text", "sha256": e["sha256"], "path": str(path),
+                   "run_id": e["run_id"], "adapter": e["adapter"], "chars": len(text)}
+            if rx is not None:
+                hits, more = _hits(rx, text)
+                return {**out, "matches": hits[:MATCH_HITS], "matches_truncated": more or len(hits) > MATCH_HITS}
+            return {**out, "text": text[:cap], "truncated": len(text) > cap}
         doc = json.loads(raw.decode("utf-8"))
         rawref = doc.get("raw")
         if isinstance(rawref, dict) and rawref.get("id"):      # the record counts only while its raw output is intact
@@ -463,14 +491,24 @@ def get_evidence(evidence_id):
                               "evidence_tampered")
         if e["adapter"] == "attach_artifact":
             obs = doc["observation"]
-            if len(obs["text"]) > BODY_VIEW:
-                obs["text"] = obs["text"][:BODY_VIEW]
+            if rx is not None:
+                hits, more = _hits(rx, str(obs["text"]))
+                obs["matches"], obs["matches_truncated"] = hits[:MATCH_HITS], more or len(hits) > MATCH_HITS
+                del obs["text"]
+            elif len(obs["text"]) > cap:
+                obs["text"] = obs["text"][:cap]
                 obs["text_truncated"] = True
         resp = (doc.get("observation") or {}).get("response")
-        if isinstance(resp, dict) and isinstance(resp.get("body_full"), str) and len(resp["body_full"]) > BODY_VIEW:
+        if isinstance(resp, dict) and rx is not None and isinstance(resp.get("body_full"), str):
+            hits, more = _hits(rx, resp["body_full"])
+            resp["matches"], resp["matches_truncated"] = hits[:MATCH_HITS], more or len(hits) > MATCH_HITS
+            resp["body_full_note"] = "match given: hits with context instead of the body"
+            del resp["body_full"]
+            resp.pop("body_excerpt", None)
+        elif isinstance(resp, dict) and isinstance(resp.get("body_full"), str) and len(resp["body_full"]) > cap:
             total = len(resp["body_full"])       # the file keeps the whole body; the view stays small
-            resp["body_full"] = resp["body_full"][:BODY_VIEW]
-            resp["body_full_note"] = f"shown first {BODY_VIEW} of {total} stored characters; view the verified evidence file"
+            resp["body_full"] = resp["body_full"][:cap]
+            resp["body_full_note"] = f"shown first {cap} of {total} stored characters; view the verified evidence file"
         shots = []
         shot = (doc.get("observation") or {}).get("screenshot")
         if isinstance(shot, str) and shot.startswith("EV-"):
@@ -484,6 +522,22 @@ def get_evidence(evidence_id):
                 "screenshot_paths": shots}
     finally:
         store.close()
+
+
+@op((), ("test_class",),
+    "The payload families of a vulnerability class: {vuln_class, min_families, families: [{id, what}]}. The ids are "
+    "the values test_family takes in send_request; tested_clean needs requests covering min_families of them. Without "
+    "test_class every class is listed. Reads the rules only; sends nothing.", exposure="passive")
+def class_families(test_class=None):
+    from . import coverage
+    wanted = str(test_class or "").strip()
+    names = coverage.class_order()
+    if wanted and wanted not in names:
+        raise OpError(f"test_class must be one of {names}", "bad_input")
+    classes = [{"vuln_class": c, "min_families": coverage.min_families(c),
+                "families": [{"id": f["id"], "what": f["name"]} for f in coverage.class_families(c)]}
+               for c in ([wanted] if wanted else names)]
+    return classes[0] if wanted else {"classes": classes}
 
 
 @op((), ("run_id",), "Verify the content hashes of evidence files.")
@@ -961,7 +1015,7 @@ for _mod in ("airt.adapters.ops", "airt.browser.ops", "airt.intake", "airt.probe
              "airt.toolbelt", "airt.retest", "airt.compare", "airt.login", "airt.traffic", "airt.worker_share", "airt.runner",
              "airt.workflow", "airt.critique", "airt.escalate", "airt.artifact", "airt.openapi", "airt.scope_amend", "airt.state_change", "airt.batch", "airt.hints", "airt.lenses", "airt.packets",
              "airt.payloads", "airt.assets", "airt.recon", "airt.infra_validate", "airt.components", "airt.leaks", "airt.paths", "airt.scorecard",
-             "airt.markers", "airt.secretcheck", "airt.drift", "airt.reach", "airt.sweep"):
+             "airt.markers", "airt.secretcheck", "airt.drift", "airt.reach", "airt.sweep", "airt.reopen"):
     try:
         __import__(_mod)
     except ImportError:

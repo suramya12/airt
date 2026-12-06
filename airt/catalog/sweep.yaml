@@ -27,6 +27,16 @@ classes:
     mode: append
   ldap_injection:
     mode: append
+  xpath_injection:
+    mode: append
+    pairs:
+      - {holds: "' and '1'='1", fails: "' and '1'='2"}
+      - {holds: " and 1=1", fails: " and 1=2"}
+    templates:
+      error_based:
+        - "'"
+        - "\""
+        - "')"
   xss_reflected:
     mode: replace
     marker: true

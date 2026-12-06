@@ -9,6 +9,7 @@ performed: the record has no way to say otherwise (`performed` is always false).
 from __future__ import annotations
 
 import json
+import re
 import secrets
 
 from . import coverage, findings, redact
@@ -119,15 +120,25 @@ def paths(store: Store, run_id: str) -> list[dict]:
 
 
 # ------------------------------------------------------------------ operations
-@op(("run_id", "finding_id", "next_step", "tier", "why_stopped"), ("reasons", "evidence_ids", "asset", "opens", "establishes"),
+def _ids(value) -> list:
+    """Evidence ids as a list, a JSON array in a string, or a comma-separated string."""
+    if isinstance(value, str) and not value.strip().startswith("["):
+        return [x for x in re.split(r"[,;\s]+", value) if x]
+    return _list(value, "evidence_ids")
+
+
+@op(("run_id", "finding_id", "next_step", "tier", "why_stopped"),
+    ("reasons", "evidence_ids", "asset", "opens", "establishes", "note"),
     "Record where AIRT stopped on purpose (reach, prove, stop). When a finding shows that a further step is possible "
     "(credentials an attacker could take, another system they could reach, a change they could make), do not take "
     "it: record it. next_step (20 to 400 characters) says what the step would do; it is inferred, never performed. "
-    "tier: observed (AIRT saw the thing itself), inferred (the evidence implies it) or assumed (typical for this "
-    "stack, no evidence); reasons (a list of up to 6 short strings, at least one unless the tier is observed) say "
-    "why you are that sure. why_stopped: stop_line (the engagement rule: prove the step is possible and leave it "
-    "untaken), hop_limit, scope (the next asset is out of scope) or budget. evidence_ids are the evidence of this "
-    "run that show what you saw; asset names the system the step would reach (default: the finding's address); "
+    "tier (observed, inferred or assumed): observed (AIRT saw the thing itself), inferred (the evidence implies it) "
+    "or assumed (typical for this stack, no evidence); reasons (a list of up to 6 short strings, at least one unless "
+    "the tier is observed) say why you are that sure. why_stopped (stop_line, hop_limit, scope or budget): stop_line "
+    "(the engagement rule: prove the step is possible and leave it untaken), hop_limit, scope (the next asset is "
+    "out of scope) or budget. evidence_ids (a list, a JSON array in a string, or comma-separated ids) are the "
+    "evidence of this run that show what you saw; note (free text, at most 500 characters) is kept with the record; "
+    "asset names the system the step would reach (default: the finding's address); "
     "opens is one plain sentence on what the step would give an attacker. establishes (optional) says what your "
     "evidence shows about the asset, and only that: reach (it answers from here), access (it accepted a sign-in or "
     "a session) or permission (it allowed a named operation). Each is its own claim: reach never implies access, "
@@ -135,7 +146,7 @@ def paths(store: Store, run_id: str) -> list[dict]:
     "again replaces the earlier record. Passive: it records and sends nothing; the record always says "
     "performed false.", exposure="passive")
 def record_stop_line(run_id, finding_id, next_step, tier, why_stopped, reasons=None, evidence_ids=None, asset=None,
-                     opens=None, establishes=None):
+                     opens=None, establishes=None, note=None):
     store = Store(data_root())
     try:
         store.get_run(run_id)
@@ -151,9 +162,10 @@ def record_stop_line(run_id, finding_id, next_step, tier, why_stopped, reasons=N
                           "bad_input")
         tier, why = str(tier or "").strip().lower(), str(why_stopped or "").strip().lower()
         if tier not in TIERS:
-            raise OpError(f"tier must be one of {list(TIERS)}", "bad_input")
+            raise OpError(f"tier '{tier[:40]}' is not allowed; tier must be one of {', '.join(TIERS)}", "bad_input")
         if why not in WHY_STOPPED:
-            raise OpError(f"why_stopped must be one of {list(WHY_STOPPED)}", "bad_input")
+            raise OpError(f"why_stopped '{why[:40]}' is not allowed; why_stopped must be one of "
+                          f"{', '.join(WHY_STOPPED)}", "bad_input")
         shows = str(establishes or "").strip().lower()
         if shows and shows not in ESTABLISHES:
             raise OpError(f"establishes must be one of {list(ESTABLISHES)}, or left out", "bad_input")
@@ -168,7 +180,7 @@ def record_stop_line(run_id, finding_id, next_step, tier, why_stopped, reasons=N
             raise OpError(f"tier {tier} needs reasons: at least one short sentence saying why you are that sure",
                           "bad_input")
         ids = []
-        for e in _list(evidence_ids, "evidence_ids"):
+        for e in _ids(evidence_ids):
             e = str(e).strip()
             if not store.conn.execute("SELECT 1 FROM evidence WHERE id=? AND run_id=?", (e, run_id)).fetchone():
                 raise OpError(f"evidence {e} is not in this run", "bad_input")
@@ -180,6 +192,8 @@ def record_stop_line(run_id, finding_id, next_step, tier, why_stopped, reasons=N
                    "next_step": redact.scrub(step), "performed": False, "tier": tier, "why_stopped": why,
                    "reasons": why_list, "evidence_ids": list(dict.fromkeys(ids)), "opens": _text(opens, "opens", MAX_TEXT),
                    "establishes": shows or None}
+        if note not in (None, ""):
+            payload["note"] = _text(note, "note", 500)
         if shows and not payload["evidence_ids"]:
             raise OpError("establishes needs at least one evidence id that shows it", "bad_input")
         store.emit(run_id, EVENT, payload)

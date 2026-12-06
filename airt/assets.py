@@ -95,6 +95,11 @@ def address_found(store: Store, run_id: str, address: str) -> dict:
     return {"source": source, "evidence": [e for e in dict.fromkeys(evidence) if e][:10]}
 
 
+# A cell's stored status -> the state a reader is told (the same four as coverage.honest_counts).
+CELL_STATE = {"open": "open", "tested_clean": "tested", "vulnerable": "tested", "not_applicable": "not_applicable",
+              "blocked": "not_tested"}
+
+
 def web_applications(store: Store, run_id: str, scope) -> list[dict]:
     """Every web application of the run: the origins of the manifest and the web services recon found. Each one
     names the evidence that found it, the service it runs on and its application-layer cells."""
@@ -110,7 +115,8 @@ def web_applications(store: Store, run_id: str, scope) -> list[dict]:
         entry["services"] = list(dict.fromkeys([*entry["services"], *(d.get("services") or [])]))
         entry.update({k: d[k] for k in ("host", "title", "server", "status") if d.get(k) not in (None, "")})
     for entry in apps.values():
-        entry.update({"surfaces": 0, "cells": {"total": 0, "open": 0, "closed": 0}, "classes": []})
+        entry.update({"surfaces": 0, "cells": {"total": 0, "tested": 0, "not_applicable": 0, "not_tested": 0, "open": 0},
+                      "classes": []})
     classes: dict[str, set] = {o: set() for o in apps}
     seen: dict[str, set] = {o: set() for o in apps}
     primary = scope.primary_origin if scope.origins else None
@@ -124,7 +130,7 @@ def web_applications(store: Store, run_id: str, scope) -> list[dict]:
         if r["vuln_class"]:
             cells = apps[origin]["cells"]
             cells["total"] += 1
-            cells["open" if r["status"] == "open" else "closed"] += 1
+            cells[CELL_STATE[r["status"]]] += 1
             classes[origin].add(r["vuln_class"])
     for origin, entry in apps.items():
         entry["surfaces"], entry["classes"] = len(seen[origin]), sorted(classes[origin])
@@ -373,6 +379,7 @@ RECON_GATED = {
     "newman_run": "the hosts of the manifest's origins",
     "browser_interact": "the hosts of the manifest's origins",
     "session_from_account": "the hosts of the manifest's origins",
+    "session_reopen": "the hosts of the manifest's origins",
     "run_shell": "the hosts of the manifest's origins",
 }
 _MAPPING = "it is part of the recon the gate waits for; its own power, the noise limit and the budget hold it"

@@ -52,6 +52,7 @@ CLASS_RISK = {
     "sqli": ("critical", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"),
     "nosqli": ("critical", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"),
     "ldap_injection": ("high", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:L/A:N"),
+    "xpath_injection": ("high", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:L/A:N"),
     "xss_reflected": ("medium", "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:C/C:L/I:L/A:N"),
     "xss_stored": ("high", "CVSS:3.1/AV:N/AC:L/PR:L/UI:R/S:C/C:L/I:L/A:N"),
     "path_traversal": ("high", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"),
@@ -61,6 +62,7 @@ CLASS_RISK = {
     "crlf_injection": ("low", "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:L/I:L/A:N"),
 }
 TITLES = {"sqli": "SQL injection", "nosqli": "NoSQL injection", "ldap_injection": "LDAP injection",
+          "xpath_injection": "XPath injection",
           "xss_reflected": "Reflected cross-site scripting", "xss_stored": "Stored cross-site scripting",
           "path_traversal": "Path traversal", "ssti": "Server-side template injection",
           "command_injection": "OS command injection", "open_redirect": "Open redirect",

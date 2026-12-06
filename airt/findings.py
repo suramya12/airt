@@ -364,7 +364,7 @@ def finding_view(f: dict, demonstrated=()) -> dict:
             "chained_from": _jl(f.get("chained_from")), "severity_note": f.get("severity_note") or "",
             "review_notes": _jl(f.get("review_notes")), "related": _jl(f.get("related")),
             "superseded_by": f.get("superseded_by"), "severity_override": f.get("severity_override"),
-            "override_reason": f.get("override_reason"), **report_fields(f)}
+            "override_reason": f.get("override_reason"), "about_url": f.get("about_url") or "", **report_fields(f)}
 
 
 def _jl(value) -> list:

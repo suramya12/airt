@@ -28,7 +28,7 @@ from datetime import datetime
 
 from typing import Any
 
-from . import authz, evidence, redact, sessions
+from . import authz, evidence, redact, sessions, token_variants
 from .adapters.burp import chain_active, chain_declared
 from .common import data_root, now_iso, OpError, truthy
 from .ops import op
@@ -266,7 +266,8 @@ def _canary_urls(store: Store, run_id: str, scope) -> dict:
     "send_request, so it needs model requests approved) and reports each answer; while a back-off hold is running "
     "nothing is sent. A completed response ends the back-off and re-opens coverage cells recorded blocked with "
     "target_unavailable. `failing_since` and `last_answer` say when the failing streak began and which evidence "
-    "holds the last answer; a streak of ten minutes becomes the run's hard stop, for the analyst to look at.",
+    "holds the last answer; a streak of ten minutes becomes the run's hard stop, for the analyst to look at. While "
+    "the state is target_unavailable, `before_silence` lists what ran just before the target stopped answering.",
     exposure="passive")
 def target_health(run_id, probe=False):
     store = Store(data_root())
@@ -290,6 +291,16 @@ def target_health(run_id, probe=False):
         from . import coverage
         if health["state"] == "response_received":
             health["reopened_cells"] = coverage.reopen_unavailable(store, run_id)
+        if health["state"] == "target_unavailable":
+            from . import silence
+            latest = (silence.streaks(store, run_id) or [None])[-1]
+            if latest:
+                health["before_silence"] = {
+                    "began": latest["began"], "unanswered": latest["unanswered"],
+                    "classes_before": latest["classes_before"], "other_activity": latest["other_activity"],
+                    "last_requests": latest["before"][-5:],
+                    "note": ("AIRT cannot tell an outage from a block. Tell the analyst what ran just before, and to "
+                             "check the target from another network. Do not try to get around it.")}
         return {**health, **({"canary": canary} if canary is not None else {})}
     finally:
         store.close()
@@ -316,6 +327,23 @@ def _pattern(match):
         return re.compile(str(match))
     except re.error as e:
         raise OpError(f"match is not a valid regular expression: {e}", "bad_input")
+
+
+MATCH_EXCERPT, EXCERPT_MAX = 600, 4000
+
+
+def excerpt_length(excerpt_chars, match) -> int | None:
+    """Characters of body_excerpt to return: excerpt_chars (0 to 4000), else 600 when match is given, else None
+    (the usual excerpt)."""
+    if excerpt_chars not in (None, ""):
+        try:
+            n = int(excerpt_chars)
+        except (TypeError, ValueError):
+            raise OpError("excerpt_chars must be a whole number from 0 to 4000", "bad_input")
+        if not 0 <= n <= EXCERPT_MAX:
+            raise OpError("excerpt_chars must be a whole number from 0 to 4000", "bad_input")
+        return n
+    return MATCH_EXCERPT if match not in (None, "") else None
 
 
 def _hits(rx, text: str) -> tuple[list[dict], bool]:
@@ -384,6 +412,28 @@ def _capture_spec(capture_token):
             "header": sessions.check_token_header(capture_token.get("inject_header")), "scheme": scheme}
 
 
+def replay_variant(req: dict, session) -> dict | None:
+    """The token variant a stored request went out with, for a replay in a token jar. A replay in any other session
+    (a control that is anonymous, another account) sends no token, so it carries no variant."""
+    spec = req.get("token_variant")
+    return spec if spec and str(session or "").startswith(sessions.TOKEN_PREFIX) else None
+
+
+def _variant_spec(token_variant, session) -> dict | None:
+    """Validated token_variant (an object or a JSON string of one); only valid with a token jar session."""
+    if token_variant in (None, "", {}):
+        return None
+    if isinstance(token_variant, str):
+        try:
+            token_variant = json.loads(token_variant)
+        except ValueError:
+            raise OpError("token_variant must be a JSON object", "bad_input")
+    spec = token_variants.check_spec(token_variant)
+    if session in (None, "") or not str(session).strip().startswith(sessions.TOKEN_PREFIX):
+        raise OpError("token_variant needs session=token:<name> (a token jar from capture_token)", "bad_input")
+    return spec
+
+
 def _capture(store: Store, run_id: str, spec: dict, text: str, msg, url: str) -> dict:
     """Pull the token out of the response and keep it host-side, bound to the origin that issued it. Registers the
     value before anything is stored."""
@@ -423,12 +473,13 @@ def _prime(store: Store, run_id: str, session: str, url: str, prime_url) -> dict
 
 def perform(store: Store, run_id, method, url, headers=None, body=None, row_id=None, purpose=None, match=None,
             body_offset=None, body_length=None, follow_redirects=False, session=None, save_body=False,
-            capture_token=None, prime_url=None, undo_method=None):
+            capture_token=None, prime_url=None, undo_method=None, token_variant=None):
     """Send one model-written request under every send_request rule (op authorization, scope, window,
     budget, pause, method and header rules, redirect handling) and store it as evidence. Returns
     (the send_request result, detail) where detail also carries the unscrubbed body text for
     callers that must inspect it (validate_finding, recheck_scanner_findings)."""
     capture = _capture_spec(capture_token)
+    variant = _variant_spec(token_variant, session)
     primed = None
     if (str(method).upper().strip() == "POST" and prime_url is not False and session not in (None, "")
             and not str(session).strip().startswith(sessions.TOKEN_PREFIX)):
@@ -496,6 +547,13 @@ def perform(store: Store, run_id, method, url, headers=None, body=None, row_id=N
         raise OpError(f"token jar '{tok.name}' belongs to {tok.origin or 'an unknown origin'}; it is not sent to "
                       "another origin", "token_origin_mismatch")
     send_hdrs = {**hdrs, tok.header: tok.header_value} if tok else hdrs      # injected here, never recorded
+    if tok and variant:                          # the jar's token, changed by a fixed variant; the jar stays as it is
+        built = token_variants.apply(tok.data["value"], variant)
+        redact.register(built)                   # exactly as a captured token: it can never appear in any output
+        scheme = tok.data.get("scheme") or ""
+        send_hdrs = {**hdrs, tok.header: f"{scheme} {built}".strip()}
+    shown_variant = {"variant": variant["variant"], **({"claim": variant["claim"]} if "claim" in variant else {})} \
+        if variant else None
     cookies_before = len(list(sess.jar)) if sess else 0
 
     burp = chain_active()          # Burp chaining: after every check above, never instead of them
@@ -591,6 +649,9 @@ def perform(store: Store, run_id, method, url, headers=None, body=None, row_id=N
     holder = sess or tok                         # the jar or the token the request went out with, if any
     if holder:
         request["session"] = holder.name
+    if shown_variant:
+        request["token_variant"] = dict(variant or {})   # the whole spec, so a replay builds the same token; never
+        #                                                  the token that went out
     observation = {"request": request, "purpose": purpose or "", "response": response, "via_burp": via}
     rec = evidence.store_json(store.data_root, observation, adapter="send_request", run_id=run_id,
                               row_id=row_id or "", environment=scope.environment, build=run["build"],
@@ -622,6 +683,8 @@ def perform(store: Store, run_id, method, url, headers=None, body=None, row_id=N
         out.update({"session": sess.name, "session_cookies": sorted({c.name for c in sess.jar})})
     if tok:
         out["session"] = tok.name
+    if shown_variant:
+        out["token_variant"] = shown_variant
     if captured:
         out["token_capture"] = captured
     if primed:
@@ -629,6 +692,15 @@ def perform(store: Store, run_id, method, url, headers=None, body=None, row_id=N
     if sess and sess.name.startswith(sessions.GAINED_PREFIX) and not cookies_before and list(sess.jar):
         store.emit(run_id, "session.gained", {"session": sess.name, "evidence_id": out["evidence_id"]})
         out["session_gained"] = {"session": sess.name, "evidence_id": out["evidence_id"]}
+        from . import reopen
+        others = reopen.other_sign_ins(store, run_id, cur_url)
+        if others:                               # the same weakness often sits in the API's sign-in too
+            out["other_sign_ins"] = others
+    if captured and captured.get("captured") and capture:
+        store.emit(run_id, "session.token_captured", {
+            "session": capture["name"], "evidence_id": out["evidence_id"],
+            "from": f"{capture['kind']}:{capture['where']}", "inject_header": capture["header"],
+            "scheme": capture["scheme"]})
     hint = _login_hint(method, status, sess, cookies_before)
     if hint:
         out["hint"] = hint
@@ -665,7 +737,9 @@ def _login_hint(method, status: int, sess, cookies_before: int) -> str | None:
         return ("the application set a cookie in this session. Check a page that needs sign-in with a GET in this "
                 "session. If it is signed in, map and test what the sign-in protects with session=%s (crawl, "
                 "attack surface, sweeps, access control), and name the finding that gave the session in every "
-                "finding made with it." % sess.name)
+                "finding made with it. If the result lists other_sign_ins, send the same request shape to each "
+                "(an API sign-in takes it as JSON) with capture_token, so the API cells are tested with a token. "
+                "session_reopen gets this session back if a test ends it." % sess.name)
     if status >= 500 and gained:
         return ("the POST answered %d but the session gained a cookie: the sign-in may have worked. Check an "
                 "authenticated page (a GET with this session) before concluding it failed." % status)
@@ -689,7 +763,7 @@ def _save_body(store: Store, run_id: str, evidence_id: str, text: str, capture_t
 @op(("run_id", "method", "url"),
     ("headers", "body", "row_id", "purpose", "match", "body_offset", "body_length", "follow_redirects", "session",
      "test_class", "test_param", "test_family", "save_body", "capture_token", "prime_url",
-     "state_changing", "finding_id", "before_evidence_id", "undo_of"),
+     "state_changing", "finding_id", "before_evidence_id", "undo_of", "excerpt_chars", "token_variant"),
     "Send ONE HTTP request you wrote (your own payload) to an in-scope URL and get the response. "
     "Only on manifests with model_requests enabled, after the analyst's run approval. Redirects are "
     "not followed unless follow_redirects is true (up to 5 hops, each checked against scope; the first "
@@ -702,13 +776,14 @@ def _save_body(store: Store, run_id: str, evidence_id: str, text: str, capture_t
     "sets a cookie returns set_cookie_facts (length, alphabet, same_as_last, step_from_last, follows): facts "
     "about the value, never the value. A Host header may name a reserved test name (.invalid, .example, .test) "
     "or a host of the scope, and not with follow_redirects. match also reads the response headers "
-    "(header_matches). match "
+    "(header_matches). With match, body_excerpt is cut to 600 characters (the hits carry the context); "
+    "excerpt_chars (0 to 4000) sets the excerpt length explicitly. match "
     "already returns up to 120 characters of context either side of each hit (before/match/after), so the "
     "regex needs no `.{0,60}` padding. The URL joins the coverage surface automatically; test_class (one of "
     "the vuln_class names, for example sqli) and test_param (the parameter you are testing, '*' for the "
     "endpoint) attach this request's evidence to that coverage cell (it stays open until record_coverage). "
-    "test_family names the payload family this request tries (one of the class's families, see the class "
-    "playbook skill and coverage_status.next); record_coverage refuses tested_clean (depth_not_met) until the "
+    "test_family names the payload family this request tries (one of the class's families: class_families lists "
+    "them with the minimum, see also the class playbook skill and coverage_status.next); record_coverage refuses tested_clean (depth_not_met) until the "
     "requests to that cell cover the class's min_families distinct families. A business_logic request for a "
     "workflow assumption uses test_param like WF1.A2. save_body (true) writes the full sanitized response body "
     "into the run's workspace folder and returns saved_body {path (relative to the run's workspace folder), "
@@ -722,15 +797,25 @@ def _save_body(store: Store, run_id: str, evidence_id: str, text: str, capture_t
     "(request_state_change first), is allowed once, and records the undo request; before_evidence_id cites your "
     "earlier read. state_changing and follow_redirects cannot be used together. undo_of (the decision_id of a "
     "state change this run sent) sends that step's recorded undo, once: the request must be the recorded one, "
-    "and its method is let through even where the manifest's list leaves it out.",
+    "and its method is let through even where the manifest's list leaves it out. token_variant {variant, case, "
+    "claim, value} (an object or a JSON string; only with session=token:<name>) makes AIRT apply one fixed change "
+    "to the JSON Web Token that jar holds and send that: signature_changed (the control: a correct server refuses "
+    "it), signature_removed, alg_none (case lower, capital or upper), expiry_removed, expiry_extended, claim_set "
+    "(claim and value required) and claim_set_unsigned. The result names the variant, never the value sent; "
+    "token_facts shows the token's algorithm, claim names and expiry. The jar keeps the original token.",
     exposure="active")
 def send_request(run_id, method, url, headers=None, body=None, row_id=None, purpose=None, match=None,
                  body_offset=None, body_length=None, follow_redirects=False, session=None,
                  test_class=None, test_param=None, test_family=None, save_body=False, capture_token=None,
-                 prime_url=None, state_changing=False, finding_id=None, before_evidence_id=None, undo_of=None):
+                 prime_url=None, state_changing=False, finding_id=None, before_evidence_id=None, undo_of=None,
+                 excerpt_chars=None, token_variant=None):
     from . import coverage, state_change
     if test_class not in (None, "") and str(test_class).strip() not in coverage.class_order():
         raise OpError(f"test_class must be one of {coverage.class_order()}", "bad_input")
+    excerpt_len = excerpt_length(excerpt_chars, match)
+    if truthy(state_changing) and token_variant not in (None, "", {}):
+        raise OpError("token_variant is a test of how the token is checked; a state-changing request goes out with "
+                      "the session as it is. Nothing was sent", "bad_input")
     coverage.check_family(str(test_class).strip() if test_class not in (None, "") else None, test_family)
     store = Store(data_root())
     try:
@@ -757,7 +842,13 @@ def send_request(run_id, method, url, headers=None, body=None, row_id=None, purp
                 str(method), str(url), _headers(headers), body, session))
         out, detail = perform(store, run_id, method, url, headers, body, row_id, purpose, match,
                               body_offset, body_length, follow_redirects, session, save_body, capture_token,
-                              prime_url, undo_method=undone["method"] if undone else None)
+                              prime_url, undo_method=undone["method"] if undone else None,
+                              token_variant=token_variant)
+        if excerpt_len is not None:
+            stored = detail.get("stored_text") or ""
+            out["body_excerpt"] = stored[:excerpt_len]
+            out["excerpt_chars"] = len(out["body_excerpt"])
+            out["body_truncated"] = bool(out.get("body_capture_truncated")) or len(stored) > excerpt_len
         if undone:
             store.emit(run_id, "state_change.undo_sent", {"decision_id": undone["decision_id"],
                                                           "evidence_id": out["evidence_id"], "status": out["status"]})

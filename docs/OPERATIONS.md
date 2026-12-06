@@ -68,6 +68,7 @@ launcher prints the full result; `--view brief` gives it the same brief view.
 | `authorize_active` | HUMAN ONLY. Approve (or decline) active testing for a run in one popup; covers all active ops. | human_only | None | Unit tests |
 | `authz_status` | Whether active testing is authorized for a run, and what is needed if not. | passive | None | Unit tests |
 | `check_secret` | Run the ONE identity-only check the analyst approved for a leaked credential (request_secret_check first). | passive | None | Unit tests |
+| `class_families` | The payload families of a vulnerability class: {vuln_class, min_families, families: [{id, what}]}. | passive | None | Unit tests |
 | `confirm_secret_status` | Analyst only: record what the client said about one secret AIRT noticed (a fingerprint from list_secrets). | human_only | None | Unit tests |
 | `create_manifest` | Write an approved engagement manifest from intake fields. | passive | None | Unit tests |
 | `decide` | HUMAN ONLY. Approve or decline a pending decision in a popup window. | human_only | None | Unit tests |
@@ -109,11 +110,13 @@ launcher prints the full result; `--view brief` gives it the same brief view.
 | `review_finding` | HUMAN ONLY. The analyst's final word on a finding: confirmed, false_positive or reopen. | human_only | None | Unit tests |
 | `run_worker` | Start or attach to the single worker for a run. | passive | None | Unit tests |
 | `session_drop` | Delete one session jar by its full name (for example captured:<name>, from session_list). | passive | None | Unit tests |
+| `session_reopen` | Open again a session this run had and lost (a test ended it, it expired, or the jar was cleared). | active | None | Unit tests |
 | `start_engagement` | Import a checklist, map rows to checks, create a run (no network). | passive | None | Unit tests |
 | `status` | Counts by state and verdict, rows accounted vs tested, worker liveness. | passive | None | Unit tests |
 | `stop` | Stop the run; cancels waits, closes browser contexts. | passive | None | Unit tests |
+| `token_facts` | Facts about a bearer token AIRT holds (session=token:<name>), never its value: for a JSON Web Token the algorithm, header member names, claim names and types, the exp, nbf and iat times, whether it has expired and the signature length; for any other token only its length. | passive | None | Unit tests |
 | `trust_status` | HUMAN ONLY. Whether the approval popup can be shown on this machine (opens no window). | human_only | None | Unit tests |
-| `update_finding` | Fill the report fields of one of your findings: observation (what was seen, where; the demonstrated outcome; `description` is the same), impact (the potential impact, kept apart), scenario (short exploitation bullets, a JSON list or lines), remediation (bullets), references ([{title, url}] with descriptive titles), screenshots ([{evidence_id, caption}] of PNG evidence from this run; capture_evidence_screenshot and browser_screenshot can attach them directly), and a CVSS:4.0 vector with its cvss_score (3.1 vectors are checked and scored by AIRT). | passive | None | Unit tests |
+| `update_finding` | Fill the report fields of one of your findings (run_id is optional: when given and the finding belongs to another run the call is refused with finding_wrong_run): observation (what was seen, where; the demonstrated outcome; `description` is the same), impact (the potential impact, kept apart), scenario (short exploitation bullets, a JSON list or lines), remediation (bullets), references ([{title, url}] with descriptive titles; a plain URL string is also accepted and becomes its own title), screenshots ([{evidence_id, caption}] of PNG evidence from this run; capture_evidence_screenshot and browser_screenshot can attach them directly), and a CVSS:4.0 vector with its cvss_score (3.1 vectors are checked and scored by AIRT). | passive | None | Unit tests |
 | `verify_log` | Verify the hash chain of the event log. | passive | None | Unit tests |
 | `waiting` | Pending decisions, rows parked with what they need, open handoffs, sign-ins the analyst still has to do (login_requests) and scope amendments waiting for the analyst (scope_amendments). | passive | None | Unit tests |
 

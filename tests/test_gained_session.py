@@ -115,4 +115,4 @@ def test_needs_session_is_refused_once_the_run_holds_a_session(workspace):
     send(run_id, ws.target + "/login", "POST", headers=FORM, body=sign_in_body(ws), session="gained:first")
     with pytest.raises(Exception) as refused:
         ops.call("record_coverage", {"run_id": run_id, "cells": [cell]})
-    assert "this run holds gained:first" in str(refused.value) and "session=<name>" in str(refused.value)
+    assert "this run has had gained:first" in str(refused.value) and "session=<name>" in str(refused.value)

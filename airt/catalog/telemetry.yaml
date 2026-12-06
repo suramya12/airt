@@ -21,6 +21,10 @@ rules:
   - {match: {class: ldap_injection}, technique: LDAP injection test, attack: T1190,
      expected_telemetry: ["web access log: repeated requests varying one parameter from one source",
                           "directory server log: filter syntax errors or unusually broad searches from the application"]}
+  - {match: {class: xpath_injection}, technique: XPath injection test, attack: T1190,
+     expected_telemetry: ["web access log: repeated requests varying one parameter from one source",
+                          "WAF: injection rule match on a quote or an or-condition",
+                          "application log: XPath evaluation errors or invalid expression messages"]}
   - {match: {class: command_injection}, technique: OS command injection test, attack: T1190,
      expected_telemetry: ["web access log: repeated requests varying one parameter from one source",
                           "WAF: command injection rule match",

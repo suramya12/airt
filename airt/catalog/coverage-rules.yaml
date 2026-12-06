@@ -388,6 +388,16 @@ classes:
       - {id: wildcard_count, name: "Wildcard counts"}
       - {id: xpath_predicate, name: "XPath predicate"}
       - {id: oob_referral, name: "Referral callback"}
+  xpath_injection:
+    name: "XPath injection"
+    min_families: 3
+    cwe: [643]
+    wstg: [WSTG-INPV-09]
+    families:
+      - {id: error_based, name: "Engine error"}
+      - {id: boolean, name: "True and false conditions"}
+      - {id: auth_bypass, name: "Sign-in bypass"}
+      - {id: blind_extraction, name: "One fact at a time"}
   command_injection:
     name: "OS command injection"
     min_families: 3
@@ -654,7 +664,7 @@ classes:
 # counts as tested.
 impact_tiers:
   1: [access_control_matrix, idor, auth_session, account_takeover, password_reset, mfa_bypass, jwt, oauth_oidc, saml,
-      sqli, nosqli, ldap_injection, command_injection, ssti, deserialization, xxe, ssrf, path_traversal, file_upload,
+      sqli, nosqli, ldap_injection, xpath_injection, command_injection, ssti, deserialization, xxe, ssrf, path_traversal, file_upload,
       mass_assignment, business_logic, default_credentials, exposed_admin, exposed_data_service,
       known_vulnerable_version]
   2: [xss_stored, xss_reflected, csrf, graphql, race_condition, request_smuggling, cache_poisoning,
@@ -690,6 +700,7 @@ playbooks:
   websocket: airt-pb-websocket
   nosqli: airt-pb-nosqli
   ldap_injection: airt-pb-ldap-injection
+  xpath_injection: airt-pb-xpath-injection
   command_injection: airt-pb-command-injection
   mfa_bypass: airt-pb-mfa-bypass
   password_reset: airt-pb-password-reset
@@ -765,6 +776,8 @@ param_name_cells:
     names: [username, user, login, email, password, passwd, search, q, filter, query, where, sort]
   - classes: [ldap_injection]
     names: [uid, cn, dn, mail, username, user, filter, search, group, department]
+  - classes: [xpath_injection]
+    names: [username, user, login, name, id, search, q, query, filter, xpath, expression, node, account, customer]
   - classes: [deserialization]
     names: [__viewstate, viewstate, serialized, object, payload, state, data, remember, rememberme]
 # path_cells: a surface whose path template matches `pattern` gets a cell (param '*') for each class in `classes`.
@@ -831,6 +844,7 @@ cwe_class:
   "77": command_injection
   "90": ldap_injection
   "91": ldap_injection
+  "643": xpath_injection
   "113": crlf_injection
   "93": crlf_injection
   "444": request_smuggling
@@ -868,6 +882,7 @@ wstg:
   WSTG-BUSL-08: file_upload
   WSTG-BUSL-09: file_upload
   WSTG-INPV-06: ldap_injection
+  WSTG-INPV-09: xpath_injection
   WSTG-INPV-07: xxe
   WSTG-INPV-12: command_injection
   WSTG-INPV-15: request_smuggling

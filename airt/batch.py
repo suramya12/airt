@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from . import ops as _ops
 from . import redact
-from .common import OpError, data_root
+from .common import OpError, data_root, truthy
 from .ops import op
 from .probe import HEALTH_ERROR_THRESHOLD, MAX_HOPS, _sent_count, _target_health
 from .scope import load_manifest
@@ -25,7 +25,8 @@ MAX_CONCURRENCY = 8
 ITEM_KEYS = ("method", "url", "headers", "body", "row_id", "purpose", "match", "body_offset", "body_length",
              "follow_redirects", "session",
              "test_class", "test_param", "test_family", "capture_token", "prime_url", "state_changing", "finding_id",
-             "before_evidence_id")
+             "before_evidence_id", "excerpt_chars")
+BODY_EXCERPT = 600
 
 
 def _items(store: Store, run_id: str, items, args_file) -> list:
@@ -52,7 +53,7 @@ def _items(store: Store, run_id: str, items, args_file) -> list:
     return items
 
 
-def _one(run_id: str, index: int, item) -> dict:
+def _one(run_id: str, index: int, item, bodies: bool = False) -> dict:
     try:
         if not isinstance(item, dict) or not all(isinstance(k, str) for k in item):
             raise OpError("item must be an object with string keys", "bad_input")
@@ -68,6 +69,15 @@ def _one(run_id: str, index: int, item) -> dict:
             res["matches"] = len(out["matches"])
         if out.get("hint"):
             res["hint"] = out["hint"]
+        if bodies:
+            from . import leaks
+            try:                                    # a secret the target leaked reaches the model masked
+                res["body_excerpt"], n_masked = leaks.withhold(str(out.get("body_excerpt") or "")[:BODY_EXCERPT])
+                if n_masked:
+                    res["secrets_masked"] = n_masked
+            except Exception:
+                res["body_excerpt"] = ""
+                res["body_excerpt_note"] = "withheld: the excerpt could not be checked for leaked secrets; use get_evidence"
         return res
     except OpError as exc:
         return {"index": index, "ok": False, "code": exc.code, "error": redact.scrub(str(exc))[:300],
@@ -76,14 +86,16 @@ def _one(run_id: str, index: int, item) -> dict:
         return {"index": index, "ok": False, "code": "error", "error": type(exc).__name__, "line": "failed"}
 
 
-@op(("run_id",), ("items", "args_file"),
+@op(("run_id",), ("items", "args_file", "bodies"),
     "Send up to 100 send_request items in one call. items is an array of send_request inputs without run_id "
     "(method, url, headers, body, session, test_class, test_param, test_family, match, ...); args_file is the "
     "alternative, a JSON file (an array or {items: [...]}) inside this run's workspace folder. Every item gets the "
     "checks of a single send_request (approvals, scope, budget, back-off) and its own result line, in input order. "
     "Items run in parallel up to the manifest's budgets.max_concurrency (default 1); items sharing a session run in "
-    "order. Bodies are in the evidence; read them with get_evidence.", exposure="active")
-def send_requests(run_id, items=None, args_file=None):
+    "order. Bodies are in the evidence; read them with get_evidence. bodies (true, default false) adds a "
+    "body_excerpt of at most 600 characters to every result line, with leaked secrets masked.", exposure="active")
+def send_requests(run_id, items=None, args_file=None, bodies=False):
+    want_bodies = truthy(bodies)
     store = Store(data_root())
     try:
         run = store.get_run(run_id)
@@ -123,7 +135,7 @@ def send_requests(run_id, items=None, args_file=None):
                 if fits:
                     reserved[0] += cost(item)
             if fits:
-                results[index] = _one(run_id, index, item)
+                results[index] = _one(run_id, index, item, want_bodies)
             else:
                 results[index] = {"index": index, "ok": False, "code": "budget_exhausted", "line": "refused: budget_exhausted",
                                   "error": "not sent: the batch would exceed the request budget (send it singly if "

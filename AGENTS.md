@@ -93,6 +93,12 @@ evidence shows.
   origins only; minimal, non-destructive requests; never change a password, an e-mail address or profile data;
   one record proves access to other people's data; every finding made in a gained session names the finding that
   gave it. `gained_session_disabled` is final: this run stops at the proof.
+- **Keep the session, and take it to the API.** When the result of that sign-in lists `other_sign_ins`, send the
+  same request shape to each one (an API sign-in takes it as JSON) with `capture_token`: the API's cells are then
+  tested with `session=token:<name>`, never recorded `needs_session`. Tests that end a session (sign-out, session
+  rotation, fixation) come last for that session. If a session is gone, `session_reopen(run_id, session)` opens
+  it again from the request that gave it; `coverage_status.warnings` says when the run holds none. A reopen that
+  answers `reopened: false` is a result: call `recheck_findings` once and report it, never alter the request.
 - A login you cannot script (SSO, MFA, CAPTCHA): call `request_browser_login` (run_id, name, url, reason). It opens
   nothing: it records a waiting item (`waiting` lists it under `login_requests`) and returns the command the analyst
   runs themselves (`.\airt.ps1 browser_login ...`, a visible browser window; you do not have that tool). Once
@@ -235,8 +241,12 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
 - Work every cell: `send_request` with `test_class` and `test_param`, then `record_coverage` (`tested_clean`,
   `vulnerable`, `not_applicable` with a reason, `blocked` with the refusal code; a surface that only answers a
   session the run does not have and cannot gain is `blocked` with `needs_session`, never `tested_clean`; once the
-  run holds a session, `needs_session` is refused and the cell is tested with it). `tested_clean` and `vulnerable`
-  need evidence from a request to that surface.
+  run has had a session, `needs_session` is refused and the cell is tested with it; a session that is gone is opened
+  again first). `tested_clean` and `vulnerable` need evidence from a request to that surface.
+- **A `blocked` cell is a cell that was not tested.** `coverage_status.cells.summary` counts four states: `tested`,
+  `not_applicable`, `not_tested` (with `not_tested_by_reason`) and `open`. Say them that way: never call a
+  `blocked` cell closed, done or clean, and give the analyst the share tested (`tested` of `applies`). Cells
+  recorded `needs_session` before the run had a session keep the run incomplete once it has one: test them.
 - **Sweep rule**: a hit on one surface is not the end of the class. Test the same class on every other surface in the
   matrix, and list every affected URL on the finding.
 - Unmapped checklist rows are `model_testing` (open work), not "not applicable". `annotate_row` closes each; closing a
@@ -253,7 +263,7 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   enough distinct families were tried on that surface and param, and names the missing ones: that refusal is final
   until you try them. `vulnerable` needs one proving request. Toolbelt runs count as the families their catalog
   entry declares. Read the class playbook with `read_skill` (pass `run_id`) before testing it; the critique checks it.
-- **Payload sweep first.** For `sqli`, `nosqli`, `ldap_injection`, `xss_reflected`, `path_traversal`, `ssti`, `open_redirect`, `command_injection` and `crlf_injection`,
+- **Payload sweep first.** For `sqli`, `nosqli`, `ldap_injection`, `xpath_injection`, `xss_reflected`, `path_traversal`, `ssti`, `open_redirect`, `command_injection` and `crlf_injection`,
   start with `sweep_surface(run_id, surface_id)` (every open cell of one surface) or `sweep_param(run_id,
   surface_id, param, test_class)` (one cell, more entries per family). AIRT sends its own curated payloads through
   the same gate as `send_request`, checks each response with a detector, and repeats a hit and compares it with a

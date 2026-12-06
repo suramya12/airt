@@ -5,7 +5,7 @@ description: Index of AIRT test playbooks, one skill per vulnerability class (ai
 
 # Playbooks
 
-Each class has its own small skill. Read only the one for the cell you are working on (`read_skill`), plus the
+Each class has its own small skill. Read only the one for your cell (`read_skill`), plus the
 framework pack when `browser_attack_surface` lists a matching `tech` entry. Every class skill has the same
 sections: Fingerprint, Families, Proof, Traps, Chain ideas, Safe limits.
 
@@ -47,6 +47,7 @@ any other change of state needs `request_state_change`. Stay inside scope and th
 | `sqli` | `airt-pb-sqli` | 6 (4) |
 | `nosqli` | `airt-pb-nosqli` | 6 (3) |
 | `ldap_injection` | `airt-pb-ldap-injection` | 6 (3) |
+| `xpath_injection` | `airt-pb-xpath-injection` | 4 (3) |
 | `command_injection` | `airt-pb-command-injection` | 6 (3) |
 | `ssti` | `airt-pb-ssti` | 7 (3) |
 | `xxe` | `airt-pb-xxe` | 8 (3) |

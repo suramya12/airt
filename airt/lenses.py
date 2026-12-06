@@ -89,7 +89,9 @@ def record_lens(run_id, group, lens, answer, evidence_ids=None, reason=None):
         ids = hints._evidence_ids(store, run_id, evidence_ids)
         reason = str(reason or "").strip()
         if not ids and len(reason) < MIN_REASON:
-            raise OpError("an answer needs evidence_ids from this run, or a reason of at least 20 characters", "bad_input")
+            seen = (f"the reason has {len(reason)} characters" if reason else "no reason was given")
+            raise OpError(f"neither evidence_ids nor a long enough reason was given ({seen}): pass evidence_ids "
+                          f"from this run, or a reason of at least {MIN_REASON} characters", "bad_input")
         from . import redact
         with store.tx():
             for g in targets:

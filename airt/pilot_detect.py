@@ -31,6 +31,15 @@ NOSQL_ERRORS = [
     r"MongoError", r"MongoServerError", r"MongoDB.{0,30}(?:error|exception)", r"Cast to ObjectId failed",
     r"\$where", r"unknown (?:top level )?operator: \$\w+", r"BSONTypeError", r"CouchDB",
 ]
+# XPath engine error strings (Java, .NET, PHP, libxml2 and lxml). Each must be new in the probe to count.
+XPATH_ERRORS = [
+    r"javax\.xml\.xpath\.XPath\w*Exception", r"net\.sf\.saxon\.trans\.XPathException", r"org\.apache\.xpath\.",
+    r"com\.sun\.org\.apache\.xpath", r"XPathException", r"XPathParseException",
+    r"System\.Xml\.XPath\.XPathException", r"has an invalid token", r"is not a valid XPath expression",
+    r"Expression must evaluate to a node-set", r"XPath\s+(?:syntax\s+)?error",
+    r"xmlXPathEval: evaluation failed", r"DOMXPath::(?:query|evaluate)\(\)", r"SimpleXMLElement::xpath\(\)",
+    r"Unfinished literal", r"Unregistered function", r"XPathEvalError", r"Invalid predicate",
+]
 LFI_SIGNATURES = [r"root:[x*!]:0:0:", r"\[boot loader\]", r"\[fonts\]", r"\[extensions\]",
                   r"for 16-bit app support", r"daemon:[x*]:\d+:\d+:"]
 
@@ -104,6 +113,17 @@ def sql_error(baseline, probe) -> dict:
     if (probe or {}).get("status", 0) >= 500 and (baseline or {}).get("status", 0) < 500:
         return result("sql_error", WEAK, f"probe answered {probe['status']} where the baseline did not")
     return none("sql_error")
+
+
+# ------------------------------------------------------------------ XPath errors
+def xpath_error(baseline, probe) -> dict:
+    p, text = _new_signature(XPATH_ERRORS, baseline, probe)
+    if p:
+        return result("xpath_error", STRONG, f"XPath engine error text '{text[:80]}' appears only in the probe",
+                      {"regex": p})
+    if (probe or {}).get("status", 0) >= 500 and (baseline or {}).get("status", 0) < 500:
+        return result("xpath_error", WEAK, f"probe answered {probe['status']} where the baseline did not")
+    return none("xpath_error")
 
 
 # ------------------------------------------------------------------ reflection
@@ -271,9 +291,12 @@ def header_injection(baseline, probe, name: str, value: str | None = None) -> di
 TIMING_FAMILIES = {"time_blind", "time_differential", "where_js_timing", "blind_timing"}
 BOOLEAN_FAMILIES = {"boolean_blind", "always_true_filter"}
 SQL_CLASSES = {"sqli", "nosqli", "ldap_injection"}
+XPATH_PAIR_FAMILIES = {"boolean", "auth_bypass", "blind_extraction"}
 
 
 def wants_pair(vuln_class: str, family: str) -> bool:
+    if vuln_class == "xpath_injection":
+        return family in XPATH_PAIR_FAMILIES
     return family in BOOLEAN_FAMILIES and vuln_class in SQL_CLASSES
 
 
@@ -282,8 +305,10 @@ def detect(vuln_class: str, family: str, baseline, probe, ctx: dict | None = Non
     the true probe), repeat (a second timing sample), header_name, header_value."""
     ctx = ctx or {}
     marker, payload = ctx.get("marker", ""), ctx.get("payload", "")
-    if family in BOOLEAN_FAMILIES and vuln_class in SQL_CLASSES:
+    if wants_pair(vuln_class, family):
         return boolean_pair(baseline, probe, ctx.get("probe_false"))
+    if vuln_class == "xpath_injection":
+        return xpath_error(baseline, probe)
     if family in TIMING_FAMILIES and vuln_class in SQL_CLASSES | {"command_injection"}:
         return timing(baseline, probe, ctx.get("repeat")) if vuln_class != "command_injection" else \
             command_injection(baseline, probe, marker, payload, ctx.get("repeat"))

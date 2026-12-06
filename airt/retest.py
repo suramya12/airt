@@ -225,10 +225,11 @@ def retest_replay(run_id, retest_id, expect_regex=None, expect_status=None, sess
         rx = probe._pattern(expect_regex)
         status = None if expect_status in (None, "") else probe._int(expect_status, "expect_status", 0, 100, 599)
         req, ev_row, src = _replay_source(store, rt, f)
+        use = session if session not in (None, "") else req.get("session")
         _, got = probe.perform(store, run_id, req.get("method") or "GET", req["url"], req.get("headers") or None,
                                req.get("body") or None, f["row_id"] or ev_row or None,
-                               f"retest_replay {rt['id']} of {f['id']}",
-                               session=session if session not in (None, "") else req.get("session"))
+                               f"retest_replay {rt['id']} of {f['id']}", session=use,
+                               token_variant=probe.replay_variant(req, use))
         if rx is None and status is None:
             proposed, note = "inconclusive", f"replay of {src}; no expectation was given"
         else:

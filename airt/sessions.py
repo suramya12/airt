@@ -17,7 +17,7 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import credentials, redact
+from . import credentials, redact, token_variants
 from .common import OpError, data_root, projects_dir
 from .ops import op
 from .scope import load_manifest
@@ -263,6 +263,17 @@ def _in_scope_host(scope, domain: str) -> bool:
     return any(h == d or h.endswith("." + d) for h in hosts)
 
 
+def ever(store: Store, run_id: str) -> list[str]:
+    """Every session this run has had at any time: the ones it holds now, and the ones it signed in, imported or
+    gained earlier and no longer holds. A run that once had a session can open one again."""
+    seen = dict.fromkeys(names(store, run_id))
+    for kind in ("session.created", "session.gained", "session.token_captured"):
+        for _, payload in store.events(run_id, kind):
+            if payload.get("session"):
+                seen.setdefault(str(payload["session"]))
+    return list(seen)
+
+
 def names(store: Store, run_id: str) -> list[str]:
     """Every session this run holds: cookie jars and token jars."""
     folder = store.data_root / "sessions" / run_id
@@ -287,6 +298,27 @@ def session_list(run_id):
                 s["gained_by"] = origin[s["session"]]
         return {"run_id": run_id, "sessions": sessions,
                 "how_to_use": "pass session=<name> to send_request or validate_finding"}
+    finally:
+        store.close()
+
+
+@op(("run_id", "session"), (),
+    "Facts about a bearer token AIRT holds (session=token:<name>), never its value: for a JSON Web Token the "
+    "algorithm, header member names, claim names and types, the exp, nbf and iat times, whether it has expired and "
+    "the signature length; for any other token only its length. Use it to choose the token_variant checks of "
+    "send_request.")
+def token_facts(run_id, session):
+    store = Store(data_root())
+    try:
+        store.get_run(run_id)
+        name = check_name(session)
+        if not name.startswith(TOKEN_PREFIX):
+            raise OpError("token_facts takes a token jar (session=token:<name>, see session_list)", "bad_input")
+        tok = open_token(store, run_id, name)
+        if not tok.exists:
+            raise OpError(f"no token jar '{tok.name}' in this run (capture one with capture_token)", "not_found")
+        return {"run_id": run_id, "session": tok.name, "origin": tok.origin or None,
+                **token_variants.facts(tok.data["value"])}
     finally:
         store.close()
 

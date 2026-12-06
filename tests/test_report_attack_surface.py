@@ -66,14 +66,15 @@ def test_the_report_states_the_inventory_and_what_was_not_tested(workspace, monk
     assert "it has not been resolved or scanned" in why["localhost"]    # a manifest host nobody looked at
     assert s["recon_complete"] is False and s["counts"]["not_scanned"] == len(s["not_scanned"])
     assert all(x["why"] for x in s["not_scanned"])
-    # coverage, stated honestly: closed, open, and why
+    # coverage, stated honestly: tested, not applicable, not tested, open, and why
     c = s["cells"]
-    assert c["total"] == c["closed"] + c["open"] and c["closed"] >= 2 and c["open"] >= 5
+    assert c["total"] == c["tested"] + c["not_applicable"] + c["not_tested"] + c["open"]
+    assert c["tested"] >= 1 and c["not_applicable"] == 1 and c["not_tested"] == 0 and c["open"] >= 5
     assert c["by_class"]["tls_weakness"] == {"tested_clean": 1}
     assert len(s["open_cells"]) == c["open"] and all(len(x["why"]) > 15 for x in s["open_cells"])
     reasons = " | ".join(x["why"] for x in s["open_cells"])
     assert "required check families ran" in reasons
-    (skipped,) = s["closed_untested"]
+    (skipped,) = s["untested"]
     assert skipped["asset"] == f"svc:{ADDRESS}:22" and skipped["status"] == "not_applicable"
     assert "keys only" in skipped["why"]
     # the finding carries its layer and the asset its evidence covers
