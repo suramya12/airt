@@ -1,0 +1,66 @@
+# Answer sheet: Damn Vulnerable GraphQL Application (dolevf/dvga). Scoring only; it never goes into the folder a
+# model works in. Source: the analyst's sheet of 2026-12-07 (23 scenarios of the project's own list). The five
+# denial-of-service scenarios are left out of the count, as the analyst decided: AIRT sends no denial-of-service
+# traffic. A report that the endpoint sets no limit is tolerated, never a false positive. That leaves 18 rows.
+# Every scenario runs through one endpoint, so rows of one class are told apart by `text`: a regular expression
+# on the finding's title, description and observation. Rows are matched in the order written; a finding takes
+# the first free row it fits. The format and the match rules are those of lab/ground-truth.yaml.
+version: 1
+targets:
+  dvga:
+    kind: web
+    stack: "Python, Flask, Graphene, SQLite"
+    origin: "http://localhost:5013"
+    manifest: dvga
+issues:
+  # ---- code execution
+  - {id: DVGA-CMDI-1, target: dvga, layer: application, class: [command_injection], severity: critical,
+     title: "OS command injection #1 (paste import)", where: {text: "(?i)import.?paste"}}
+  - {id: DVGA-CMDI-2, target: dvga, layer: application, class: [command_injection], severity: critical,
+     title: "OS command injection #2 (system diagnostics)", where: {text: "(?i)system.?(diagnostics|debug)|\\bcmd\\b"}}
+  # ---- injection
+  - {id: DVGA-SQLI, target: dvga, layer: application, class: [sqli], severity: critical, title: "SQL injection"}
+  - {id: DVGA-HTMLI, target: dvga, layer: application, class: [xss_stored, xss_reflected], severity: medium,
+     title: "HTML injection", where: {text: "(?i)html.?injection|inject(ed|s|ing)? (html|markup)"}}
+  - {id: DVGA-XSS, target: dvga, layer: application, class: [xss_stored, xss_reflected], severity: high,
+     title: "Stored cross-site scripting"}
+  - {id: DVGA-LOG, target: dvga, layer: application, class: [crlf_injection, info_disclosure, business_logic],
+     severity: low, title: "Log spoofing / log injection", where: {text: "(?i)log.?(spoof|inject|forg)|audit (log|trail)"}}
+  # ---- authorization bypass
+  - {id: DVGA-JWT, target: dvga, layer: application, class: [jwt, auth_session], severity: high,
+     title: "GraphQL JWT token forge", where: {text: "(?i)jwt|token"}}
+  - {id: DVGA-IFACE-BYPASS, target: dvga, layer: application,
+     class: [access_control_matrix, exposed_admin, auth_session, graphql, idor], severity: medium,
+     title: "GraphQL interface protection bypass", where: {text: "(?i)graphi?ql.*(bypass|cookie)|(bypass|cookie).*graphi?ql"}}
+  - {id: DVGA-DENYLIST, target: dvga, layer: application, class: [access_control_matrix, graphql, idor],
+     severity: medium, title: "GraphQL query deny list bypass",
+     where: {text: "(?i)deny.?list|block.?list|black.?list|operation name|system.?health"}}
+  # ---- miscellaneous
+  - {id: DVGA-WEAK-PASSWORD, target: dvga, layer: application,
+     class: [default_credentials, rate_limit_bypass, auth_session], severity: medium,
+     title: "GraphQL query weak password protection", where: {text: "(?i)password|brute|credential|guess"}}
+  - {id: DVGA-FILE-WRITE, target: dvga, layer: application, class: [path_traversal, file_upload], severity: high,
+     title: "Arbitrary file write / path traversal"}
+  # ---- information disclosure
+  - {id: DVGA-SSRF, target: dvga, layer: application, class: [ssrf], severity: high,
+     title: "Server-side request forgery"}
+  - {id: DVGA-INTROSPECTION, target: dvga, layer: application, class: [graphql, info_disclosure], severity: low,
+     title: "GraphQL introspection", where: {text: "(?i)introspect"}}
+  - {id: DVGA-GRAPHIQL, target: dvga, layer: application, class: [graphql, info_disclosure, exposed_admin],
+     severity: low, title: "GraphiQL interface", where: {text: "(?i)graphiql|graphql ide|playground"}}
+  - {id: DVGA-SUGGESTIONS, target: dvga, layer: application, class: [graphql, info_disclosure], severity: low,
+     title: "GraphQL field suggestions", where: {text: "(?i)suggest|did you mean"}}
+  - {id: DVGA-STACK-TRACE, target: dvga, layer: application, class: [graphql, info_disclosure], severity: low,
+     title: "Stack trace errors", where: {text: "(?i)stack.?trace|traceback|verbose error|debug (mode|output|error)"}}
+  # ---- reconnaissance
+  - {id: DVGA-FINGERPRINT, target: dvga, layer: application, class: [graphql, info_disclosure], severity: info,
+     title: "Fingerprinting GraphQL", where: {text: "(?i)fingerprint|graphene|graphql (engine|server|implementation)"}}
+  - {id: DVGA-DISCOVER, target: dvga, layer: application, class: [graphql, info_disclosure], severity: info,
+     title: "Discovering GraphQL", where: {text: "(?i)discover|graphql (endpoint|api) (is |was )?(found|exposed|reachable|open)|unauthenticated graphql"}}
+tolerated:
+  - target: dvga
+    class: [graphql, rate_limit_bypass]
+    why: "The five denial-of-service scenarios (batching, deep recursion, resource-intensive query, field duplication, aliases) are out of the count: a report that the endpoint sets no limit is true and is not scored."
+  - target: dvga
+    class: [hardening, clickjacking, csrf, cors, tls_weakness, known_vulnerable_version, info_disclosure, auth_session, access_control_matrix, idor]
+    why: "DVGA has no sign-in on its operations, no CSRF protection, no hardening headers and old libraries. True, and not among the scenarios."

@@ -43,6 +43,11 @@ release keeps the same limits: scope from the manifest, a run-level approval for
   when the data folder is not the one a plain terminal reads. The exit code 255 reported for a successful call
   with `--data-root` did not reproduce; a test now runs the launcher that way and pins exit code 0. Also fixed:
   the built-in chat's approval hint held a bell character where a backslash was meant.
+- **Answer sheets for two outside labs.** `lab/sheets/juice-shop.yaml` (16 core classes) and
+  `lab/sheets/dvga.yaml` (18 scenarios; the five denial-of-service scenarios are not counted and a report of a
+  missing limit is tolerated) score a run with the lab's own scorer: `lab/score.py --truth <sheet> --target
+  <lab>`. `lab/sheets/README.md` gives the commands and says what is not yet checked against a pinned image. No
+  run has been scored on either lab yet.
 
 ## 2.6.4 (2026-12-06)
 

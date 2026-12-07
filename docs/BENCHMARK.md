@@ -213,3 +213,7 @@ has no XBOW result yet.
 - No false-positive bait beyond one false claim. A fair benchmark also plants things that look wrong and are not.
 - The inner segment has four decoys, a real path and a scorer (`lab/score.py --reach`), and no result. AIRT has no
   operation that moves past a pivot, so nothing has been run against it.
+
+## Outside labs
+
+OWASP Juice Shop and DVGA have answer sheets in `lab/sheets/` and are scored with the same scorer (`--truth`, see `lab/sheets/README.md`). Neither has a scored run yet, so this page reports no number for them.
