@@ -98,6 +98,11 @@ What AIRT does not do, and what is not verified yet. [Back to the README](../REA
   of the counts, and you can read its ports to decide.
 - A `demonstrated` claim rests on an approved change that the target answered with a 2xx or 3xx status. AIRT
   does not read the answer to judge whether the change took effect; the reviewer does.
+- `access_replay` counts the families it tried, not the ones it cannot try. `verb_drift` is counted after the
+  GET variant alone: PUT, PATCH and DELETE variants are never sent by it, so on a surface that is no GET the
+  depth floor can be met with those verbs untried (`methods_not_tried` lists them). The other-tenant, sibling
+  route, older route, transport and batch families stay the model's. A met floor closes no cell: the model
+  still records the expected and observed outcome for every session.
 - Recovery after an outage is narrow on purpose. A refusal is lifted only when `target_health` itself sees the
   target answer, only for a GET whose class and family ask no work of the server, and only once: a request
   that makes the server work, one with a timing family, any POST or other method, and a request that began a

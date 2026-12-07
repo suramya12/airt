@@ -5,6 +5,15 @@ release keeps the same limits: scope from the manifest, a run-level approval for
 
 ## Unreleased
 
+- **The access grid counts toward depth (FIX_SPEC A4, part 7).** `access_replay` sent the request with no
+  session and under every other session, but none of it counted toward the depth floor of the
+  `access_control_matrix` cell: the model had to send the same pairs again with `test_family`. Each answered
+  pair is now recorded as the family it tried: `anonymous_replay`, `per_session_replay`, and `verb_drift` for
+  the GET variant of a request that is no GET. The pair in the result carries `test_family`. The OPTIONS
+  request, a pair the firewall blocked and a request of the model's that stands in for a pair count for
+  nothing. A grid recorded by an earlier version gets its families on the next `access_replay` call, which
+  sends nothing for it. The floor of three families still needs one the model tries itself on a GET surface,
+  and the verdict stays the model's (`record_coverage` with `matrix`).
 - **Recovery after an outage (FIX_SPEC A4, parts 3, 5 and 6).** After an outage the cells closed with
   `preceded_outage` stayed not tested for the rest of the run, even when the target came back, and the model
   sat out a hold with a sleeping shell command. Now: `target_health` takes `wait_seconds` and waits on the host

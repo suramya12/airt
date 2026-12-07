@@ -86,7 +86,8 @@ infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to t
   assumptions it relies on into business-logic test cells. With two or more sessions, `access_matrix` lists every
   signed-in page against every session and anonymous; a cell closes only with one request per session and an
   expected-versus-observed outcome. `access_replay` records observations from eligible signed-in requests as
-  anonymous and under other available sessions. Similar responses are leads for review.
+  anonymous and under other available sessions. Similar responses are leads for review. Each answered replay
+  counts toward the cell's depth floor as the family it tried.
 - **Shell and pentest tools** (autonomous mode). `run_shell` runs commands and the toolbelt (sqlmap, ffuf, nuclei,
   katana, dalfox, arjun, sslscan, jwt_tool, commix, wafw00f) in a per-run work folder. AIRT adds the proxy and a
   rate limit, checks every target URL against scope, and refuses dangerous flags (`--os-shell`, out-of-band

@@ -320,6 +320,9 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   `denied`, evidence id; never a body). A pair that got the owner's answer is a `lead`, a question for you: a public
   page answers everyone alike. Judge it, confirm with one more request if needed, then `record_coverage` with
   `matrix`. It also asks OPTIONS and tries a GET on a non-GET surface; a state-changing variant is never sent by it.
+  Each answered pair carries `test_family` and counts toward the cell's depth floor (`anonymous_replay`,
+  `per_session_replay`, `verb_drift` for the GET variant): do not send those pairs again to tag them. The
+  families it did not try are yours, and so is the verdict: the grid closes no cell.
 - **GraphQL APIs.** An endpoint that takes GraphQL documents is one URL with many operations, so the matrix would hold
   it as one surface. `import_graphql(run_id)` (a saved introspection result with `path`, else one introspection
   request) adds a surface for every query and mutation, shown in `coverage_status` as `<endpoint>#query:<field>` or
