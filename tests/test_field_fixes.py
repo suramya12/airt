@@ -17,7 +17,7 @@ from airt.store import Store
 from airt.worker import Worker
 
 from .conftest import KIT, SYNTHETIC, start_args
-from .test_coverage_report import code, crawl, go, model_rows, send, surface_id, surfaces
+from .test_coverage_report import code, crawl, go, mark_looked, model_rows, send, surface_id, surfaces
 from .test_decisions import FakeProvider
 
 pytestmark = pytest.mark.live
@@ -114,7 +114,7 @@ def test_closing_a_class_proposes_the_row_verdict(workspace):
                                                  "AND vuln_class='sqli'", (run_id,))]
     finally:
         s.close()
-    assert cells
+    assert mark_looked(ws, run_id, cells)
     out = ops.call("record_coverage", {"run_id": run_id, "cells": [
         {**c, "status": "not_applicable", "note": "demo page has no database behind it"} for c in cells]})
     assert row["row_id"] in out["rows_closed_from_coverage"]
@@ -148,7 +148,7 @@ def close_cells(ws, run_id):
                                                  "AND status='open'", (run_id,))]
     finally:
         s.close()
-    if cells:
+    if mark_looked(ws, run_id, cells):
         ops.call("record_coverage", {"run_id": run_id, "cells": [
             {**c, "status": "not_applicable", "note": "closed by the test: nothing to test here"} for c in cells]})
 

@@ -66,6 +66,7 @@ def test_a_cell_that_still_needs_requests_comes_before_one_that_only_needs_recor
 def test_pace_says_what_fits_in_the_time_left(workspace, site):
     ws, run_id = start(workspace, site, IMPACT)
     sid = send(run_id, site + "/search?q=1", test_class="sqli", test_param="q")["coverage"]["surface_id"]
+    send(run_id, site + "/search?q=%3Cb%3E", test_class="xss_reflected", test_param="q", test_family="html_context")
     rec(run_id, {"surface_id": sid, "param": "q", "vuln_class": "xss_reflected",
                  "status": "not_applicable", "note": "the answer is plain text and never reflects the parameter"})
     store = Store(data_root())

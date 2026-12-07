@@ -77,7 +77,7 @@ def _finding_entry(e: Any) -> Any:
 def coverage_status(r: dict) -> dict:
     out: dict[str, Any] = {k: v for k, v in r.items() if k in _STATUS_KEEP or (k not in _STATUS_OWN and _small(v))}
     cells = r.get("cells") or {}
-    out["cells"] = {**{k: cells[k] for k in ("total", "by_status", "summary", "not_tested_by_reason", "family_attempts", "auto_not_applicable") if k in cells},
+    out["cells"] = {**{k: cells[k] for k in ("total", "by_status", "summary", "not_tested_by_reason", "family_attempts", "auto_not_applicable", "not_applicable_by") if k in cells},
                     "open_by_class": {c: s["open"] for c, s in (cells.get("by_class") or {}).items()
                                       if isinstance(s, dict) and s.get("open")}}
     out["rows"] = {k: v for k, v in (r.get("rows") or {}).items() if k != "model_testing_without_class_ids"}

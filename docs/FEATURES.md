@@ -53,7 +53,9 @@ infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to t
 - **A coverage matrix.** While crawling, AIRT lists every page, form, endpoint and parameter, and the classes each
   one needs (SQL injection and XSS on every parameter, IDOR on ID-like ones, open redirect and SSRF on URL-like
   ones, and more). A `tested_clean` or `vulnerable` cell needs evidence that matches the surface, including
-  recon evidence for host and service cells. A `not_applicable` cell needs a recorded reason, and
+  recon evidence for host and service cells. A `not_applicable` cell of a page needs a recorded reason and one
+  request of that class at the cell (`not_shown` until then; the report says how many were closed by AIRT, after
+  a request, or stated with no request by an earlier build), and
   a `blocked` cell needs a note naming the refusal. A `blocked` cell is reported as not tested, never as done: the report
   counts tested, not applicable, not tested and open cells, and lists the untested ones by reason.
 - **A payload sweep.** `sweep_param` and `sweep_surface` cover ten classes, including XPath injection. A

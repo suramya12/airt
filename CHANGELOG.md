@@ -3,6 +3,20 @@
 What changed for the analyst in each release, newest first. AIRT only tests targets you are authorized to test; every
 release keeps the same limits: scope from the manifest, a run-level approval for active work, secrets never in results or logs.
 
+## Unreleased
+
+- **Not applicable is shown, not said.** In two measured runs a third to a half of the coverage matrix left the
+  work list as "not applicable" on a note alone (143 of 278 cells in one run, 319 of 1015 in the other), and whole
+  classes closed with no request sent. `record_coverage` now refuses `not_applicable` on a page's cell with
+  `not_shown` until one request of that class has reached the cell: a `send_request` with `test_class`,
+  `test_param` and a `test_family`, a sweep entry, an imported tool run or, for the access matrix, a replayed
+  pair. The note then says what the answer showed. A request the firewall blocked shows nothing. The classes
+  AIRT closes by itself (no token, no XML, no GraphQL, no websocket, no SAML or OAuth endpoint seen) and host
+  and service cells, which close on recon evidence, are unchanged. `coverage_status` returns
+  `cells.not_applicable_by` (`automatic`, `shown`, `stated`), and the report's coverage sentence carries the same
+  split; `stated` counts cells an earlier build closed on a note alone. The `depth_not_met` refusal no longer
+  offers `not_applicable` as the way out.
+
 ## 2.6.4 (2026-12-06)
 
 - **Hypothesis ledger.** The model now writes down its own ideas about a target before testing them. `hypothesis`

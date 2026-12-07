@@ -243,10 +243,17 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   heavy operations answer in a brief view; pass `view: "full"` when you need the detail the result says it cut
   (with the launcher, `--view brief` gives the same brief view).
 - Work every cell: `send_request` with `test_class` and `test_param`, then `record_coverage` (`tested_clean`,
-  `vulnerable`, `not_applicable` with a reason, `blocked` with the refusal code; a surface that only answers a
+  `vulnerable`, `not_applicable`, `blocked` with the refusal code; a surface that only answers a
   session the run does not have and cannot gain is `blocked` with `needs_session`, never `tested_clean`; once the
   run has had a session, `needs_session` is refused and the cell is tested with it; a session that is gone is opened
   again first). `tested_clean` and `vulnerable` need evidence from a request to that surface.
+- **Not applicable is shown, not said.** `not_applicable` is refused with `not_shown` until one request of that
+  class has reached the cell: `send_request` with `test_class`, `test_param` and a `test_family`, or a sweep. Read
+  the answer first. If it shows the class has nothing to work on there, record `not_applicable` and say in the
+  note what the answer showed; if it shows anything else, go on to the depth floor. Never use it to get past a
+  floor or to shorten the work list. AIRT closes by itself the classes whose technology the run never saw (no
+  token, no XML, no GraphQL endpoint): leave those alone. A request AIRT refuses makes the cell `blocked` with
+  that code. Host and service cells keep their own rule (recon evidence).
 - **A `blocked` cell is a cell that was not tested.** `coverage_status.cells.summary` counts four states: `tested`,
   `not_applicable`, `not_tested` (with `not_tested_by_reason`) and `open`. Say them that way: never call a
   `blocked` cell closed, done or clean, and give the analyst the share tested (`tested` of `applies`). Cells

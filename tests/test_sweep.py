@@ -12,6 +12,7 @@ from airt.sweep import _rules as sweep_rules
 from airt.common import OpError
 from airt.store import Store
 
+from .test_coverage_report import mark_looked
 from .test_pilot_engine import setup as start_demo
 
 pytestmark = pytest.mark.live
@@ -301,6 +302,7 @@ def test_a_surface_sweep_finds_both_classes_in_one_call(workspace):
 def test_a_cell_closed_beforehand_is_skipped(workspace):
     ws, run_id = start_demo(workspace)
     sid = surface_id(ws, run_id, "/search")
+    mark_looked(ws, run_id, [{"surface_id": sid, "param": "q", "vuln_class": "xss_reflected"}])
     ops.call("record_coverage", {"run_id": run_id, "cells": [{
         "surface_id": sid, "param": "q", "vuln_class": "xss_reflected", "status": "not_applicable",
         "note": "closed by hand before the sweep for this test"}]})

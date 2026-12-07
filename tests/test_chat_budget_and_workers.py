@@ -403,9 +403,10 @@ def owned_by(body):
     return m.group(1).split(", ") if m else None
 
 
-def cell(c, note="closed by a fake worker in the test"):
+def cell(c, note="blocked: closed by a fake worker in the test"):
+    # A fake worker sends nothing, so it cannot call a cell not applicable (not_shown): it records it not tested.
     return {"surface_id": c["surface_id"], "param": c["param"], "vuln_class": c["vuln_class"],
-            "status": "not_applicable", "note": note}
+            "status": "blocked", "note": note}
 
 
 def test_three_concurrent_workers_split_the_classes_and_finish(pretend, workspace, local, monkeypatch):

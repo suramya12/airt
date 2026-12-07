@@ -62,7 +62,8 @@ say which and what the analyst can change.**
    `coverage_status.tech` suggests a framework skill `airt-fw-<name>`, read that too) -> test **each family**
    with `send_request` (`--test-class`, `--test-param`, `--test-family` tie the request to its cell and to the
    family it tries; a minimal, non-destructive probe plus a control) -> `record_coverage` in batches
-   (`tested_clean`, `vulnerable`, `not_applicable` with a reason, `blocked` with the refusal code) -> repeat.
+   (`tested_clean`, `vulnerable`, `not_applicable` once a request of the class showed it has nothing to work on
+   there (`not_shown` until then), `blocked` with the refusal code) -> repeat.
    A `blocked` cell is a cell that was not tested, and the report says so. Before recording `needs_session`, get
    the session: `session_from_account`, a sign-in flaw you proved (`session=gained:<name>`), the API's own sign-in
    with `capture_token`, or `session_reopen` when the run had one and lost it.
