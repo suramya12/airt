@@ -59,8 +59,10 @@ release keeps the same limits: scope from the manifest, a run-level approval for
   `dvga`) starts the lab alone and fresh from an image pinned by digest, on the lab network with no published
   port, creates the test accounts where the lab has sign-in, and writes the folder a model works in. That
   folder and AIRT's image for the model hold nothing of the answer sheet. `--model-score` scores the run with
-  the sheet and writes the lab image beside the AIRT commit. Not yet tried against the running images: the
-  start of the two containers under the lab's restrictions, the account request and the sign-in journey.
+  the sheet and writes the lab image beside the AIRT commit. Tried against the pinned images on 2026-12-07: both
+  containers start under the lab's restrictions and answer on the lab network, `--model-up` for Juice Shop runs
+  to the end, both accounts are created (201) and the sign-in journey ends signed in for each. Not tried:
+  `--model-up` for DVGA to the end, and `--model-score` on a real run.
 
 ## 2.6.4 (2026-12-06)
 
