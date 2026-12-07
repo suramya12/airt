@@ -7,7 +7,7 @@ import os
 import re
 import secrets as _secrets
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
@@ -15,7 +15,7 @@ from typing import Callable
 from . import __version__, auditlog, credentials, decisions
 from .checklist import mapping
 from .checklist.importer import import_checklist
-from .common import OpError, approval_command, data_root, kit_root, now_iso, projects_dir, truthy
+from .common import OpError, approval_command, data_root, data_root_flag, kit_root, now_iso, projects_dir, truthy
 from .scope import load_manifest
 from .store import Store, row_counts
 from .trust.provider import PresenceUnavailable, get_platform_provider
@@ -45,14 +45,16 @@ class Op:
     doc: str
     human_only: bool = False
     exposure: str = "passive"   # "passive" runs autonomously; "active" needs a run authorization
+    values: dict = field(default_factory=dict)      # input name -> the values it takes, for inputs that are a choice
 
 
 OPS: dict[str, Op] = {}
 
 
-def op(required=(), optional=(), doc="", human_only=False, exposure="passive"):
+def op(required=(), optional=(), doc="", human_only=False, exposure="passive", values=None):
     def deco(fn):
-        OPS[fn.__name__] = Op(fn.__name__, fn, tuple(required), tuple(optional), doc, human_only, exposure)
+        OPS[fn.__name__] = Op(fn.__name__, fn, tuple(required), tuple(optional), doc, human_only, exposure,
+                              dict(values or {}))
         return fn
     return deco
 
@@ -104,7 +106,7 @@ def _require_active_authorization(run_id: str) -> None:
         if not ok:
             raise OpError(
                 f"active testing is not authorized for run {run_id} ({reason}); the analyst must run "
-                f"`authorize_active --run-id {run_id}` and approve the popup",
+                f"`authorize_active --run-id {run_id}{data_root_flag()}` and approve the popup",
                 "active_not_authorized")
     finally:
         store.close()
@@ -119,7 +121,13 @@ def call(name: str, args: dict | None = None) -> dict:
         raise OpError(f"{name}: unknown input(s) {sorted(unknown)}; accepts {list(o.required + o.optional)}", "bad_input")
     missing = [k for k in o.required if args.get(k) in (None, "")]
     if missing:
-        raise OpError(f"{name}: missing required input(s) {missing}", "bad_input")
+        choices = "".join(f" {k} is one of: {' | '.join(o.values[k])}." for k in missing if k in o.values)
+        about = " ".join(str(o.doc).split())
+        raise OpError(f"{name}: missing required input(s) {missing}.{choices} {name}: "
+                      f"{about[:300] + ('...' if len(about) > 300 else '')}", "bad_input")
+    for k, allowed in o.values.items():
+        if args.get(k) not in (None, "") and str(args[k]).strip().lower() not in allowed:
+            raise OpError(f"{name}: {k} must be one of: {' | '.join(allowed)} (got '{args[k]}')", "bad_input")
     if o.exposure == "active":
         run_id = args.get("run_id")
         if not run_id:
@@ -394,7 +402,7 @@ def waiting(run_id):
         for d in store.conn.execute("SELECT * FROM decisions WHERE run_id=? AND status='pending' ORDER BY rowid",
                                     (run_id,)):
             v = decisions.public_view(dict(d))
-            v["how_to_confirm"] = (f".\\airt.ps1 decide --decision-id {v['decision_id']} (run it yourself in your own "
+            v["how_to_confirm"] = (f".\\airt.ps1 decide --decision-id {v['decision_id']}{data_root_flag()} (run it yourself in your own "
                                    "terminal; a popup will ask you to approve or decline)")
             pending.append(v)
         parked = [{"row_id": r["row_id"], "title": r["title"], "route": r["route"], "state": r["state"],
@@ -830,7 +838,7 @@ def authz_status(run_id):
                                     "operation, it answers approved, and go on. Never end a turn to wait for the "
                                     "analyst.")
         if not ok:
-            out["next_action"] = f"authorize_active --run-id {run_id}"
+            out["next_action"] = f"authorize_active --run-id {run_id}{data_root_flag()}"
         if not ok and reason == "stale_manifest":
             from . import isolation
             out["stale"] = isolation.stale_detail(store, run)
@@ -933,7 +941,9 @@ def doctor():
         probe.unlink()
         s = Store(root)
         s.close()
-        add("data_root", True, str(root))
+        flag = data_root_flag()
+        add("data_root", True, str(root) + (" (not the folder a plain terminal in this kit reads; the commands AIRT "
+                                            "prints for the analyst carry --data-root)" if flag else ""))
     except Exception as e:
         add("data_root", False, f"{type(e).__name__}: {e}")
     try:

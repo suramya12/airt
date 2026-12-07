@@ -114,7 +114,8 @@ def _net_action(request: dict) -> str:
 
 
 def _command(run_id: str, amendment_id: str) -> str:
-    return f"{launcher()} amend_scope --run-id {run_id} --amendment-id {amendment_id}"
+    from .common import analyst_op
+    return f"{launcher()} " + analyst_op(f"amend_scope --run-id {run_id} --amendment-id {amendment_id}")
 
 
 def _events(store: Store, run_id: str, types: tuple) -> list[tuple[str, dict]]:

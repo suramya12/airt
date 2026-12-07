@@ -13,7 +13,7 @@ import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from .common import OpError, data_root, now_iso, sha256_bytes
+from .common import OpError, data_root, data_root_flag, now_iso, sha256_bytes
 from .store import Store
 
 CLOSED = ("finished", "stopped", "stopping")
@@ -233,7 +233,7 @@ def cleanup(close=None) -> dict:
         out = {"data_root": str(data_root()), "orphaned": left, "closed": wanted}
         if left:
             out["next_action"] = ("Nothing more is closed until you name the runs: cleanup_runs --close "
-                                  + ",".join(r["run_id"] for r in left) + " (or --close all)")
+                                  + ",".join(r["run_id"] for r in left) + data_root_flag() + " (or --close all)")
         elif not wanted:
             out["note"] = "No run is in 'created' without an approval and idle for an hour."
         return out

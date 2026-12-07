@@ -432,6 +432,12 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   otherwise). After that, active operations answer `active_not_authorized` and `authz_status` gives the reason
   `expired`. Tell the analyst once to run `authorize_active` again, go on with passive work, and check
   `authz_status` before the next active step.
+- **Give the analyst the command as AIRT prints it.** A command for the analyst (`authorize_active`, `decide`,
+  `review_finding`, `amend_scope`, `browser_login`) may end in `--data-root "<folder>"`: your client and the
+  analyst's terminal do not always read the same data folder (a desktop app keeps its own). Copy the command
+  whole, with that part; when you write one yourself, add the `--data-root` that `authz_status.next_action`
+  shows. `run_not_found` and `finding_not_found` name the folder that was searched and what it holds: pass that
+  on, never guess another folder.
 - **One engagement, one manifest, one approval.** `create_manifest` answers `manifest_in_use` when a run of that
   engagement ID is open and approved, in this kit folder or another one that shares the data folder. Nothing was
   written and the approved run is untouched. The refusal names the run and the ways out; choosing one is the

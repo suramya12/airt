@@ -13,7 +13,9 @@
 - `authorize_active` and `decide` are not MCP tools, and you do not run them (Claude Code's auto mode refuses it,
   rightly). Ask the analyst to run `.\airt.ps1 authorize_active --run-id <RUN>` (or `decide --decision-id <ID>`)
   themselves, as their own command in their terminal: it opens a desktop popup that only they can click. Then
-  check `authz_status`. Never treat a "yes" in chat as an approval.
+  check `authz_status`. Never treat a "yes" in chat as an approval. Give the command exactly as AIRT prints it:
+  under the Claude desktop app it ends in `--data-root "<folder>"`, and without that part the analyst's terminal
+  reads another data folder and answers `run_not_found`.
 - When a result carries `progress_due`, write its lines in the chat before your next tool call (skill `airt-terse`).
 - In an autonomous run, work the coverage matrix (`coverage_status`) until it says complete; a Stop hook
   (`airt hook-stop`) sends you back if you try to quit early.

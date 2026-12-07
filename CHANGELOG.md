@@ -29,6 +29,20 @@ release keeps the same limits: scope from the manifest, a run-level approval for
   `active_not_authorized` message say which manifest file changed, when, both digests, what last re-pointed the
   record, and the way out. New analyst command `cleanup_runs`: it lists the runs left in `created` that were never
   approved and have been idle for an hour, and closes only the ones the analyst names with `--close`.
+- **The data folder under a desktop app.** A client that runs inside a packaged desktop app (the Claude desktop
+  app on Windows) writes below `%LOCALAPPDATA%` into the package's own folder, while the analyst's terminal reads
+  the plain path. The approval command AIRT printed then answered `run_not_found`, and `review_finding` calls
+  missed the run's database. AIRT now resolves the folder a write really lands in and uses that path. Every
+  command it prints for the analyst (`authorize_active`, `decide`, `amend_scope`,
+  `browser_login`, `cleanup_runs`) and every `active_not_authorized` message ends in `--data-root "<folder>"`
+  whenever a plain terminal in the kit would not reach that folder by itself. `run_not_found` and
+  `finding_not_found` name the folder searched, how many runs it holds and the latest one. A missing input now
+  says what the operation is for, and an input that is a choice lists its values (`review_finding`: `confirmed |
+  false_positive | reopen`). `review_finding` reads the status back from the database on a fresh connection,
+  returns it as `read_back` with the folder, and fails with `review_not_stored` if it is not there. `doctor` says
+  when the data folder is not the one a plain terminal reads. The exit code 255 reported for a successful call
+  with `--data-root` did not reproduce; a test now runs the launcher that way and pins exit code 0. Also fixed:
+  the built-in chat's approval hint held a bell character where a backslash was meant.
 
 ## 2.6.4 (2026-12-06)
 

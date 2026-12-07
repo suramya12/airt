@@ -319,7 +319,11 @@ class Store:
     def get_run(self, run_id: str) -> sqlite3.Row:
         r = self.conn.execute("SELECT * FROM runs WHERE run_id=?", (run_id,)).fetchone()
         if not r:
-            raise OpError(f"unknown run '{run_id}'", "run_not_found")
+            from .common import not_found_hint
+            held = self.conn.execute("SELECT run_id FROM runs ORDER BY rowid DESC").fetchall()
+            holds = (f" It holds {len(held)} run{'' if len(held) == 1 else 's'}"
+                     + (f", the latest {held[0][0]}" if held else "") + ".")
+            raise OpError(f"unknown run '{run_id}'{not_found_hint()}.{holds}", "run_not_found")
         return r
 
     def get_engagement(self, engagement_id: str) -> sqlite3.Row:
