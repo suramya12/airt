@@ -122,7 +122,9 @@ infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to t
   `in scope` or `out of scope`. A lead is never an order: it keeps no run open and never enters `next`. A lead
   outside the scope comes with the `request_scope_amendment` call that prints the analyst's `amend_scope`
   command, and nothing is sent there before the analyst approves it. When a turn ends without a block, the hook
-  shows the analyst the list once, and again only when a lead is new.
+  shows the analyst the list once, and again only when a lead is new. The report keeps the leads of its own
+  engagement in the appendix "Related leads (not tested)", beside the unvalidated leads, and `report.json` holds
+  them as `related_leads`. A lead that points at another engagement is counted there and never listed.
 - **Parallel workers.** The built-in chat can split open cells by class across 2 to 4 workers that share every
   limit, and fall back to other models when a provider rate-limits.
 - **Pilot mode for free and small models.** In the built-in chat AIRT can drive the whole loop itself and give the

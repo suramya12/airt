@@ -15,7 +15,7 @@ import re
 import uuid
 from pathlib import Path
 
-from . import __version__, auditlog, components, report_cells, report_engagement, coverage as coverage_engine, critique, drift, findings, impact_step, paths, markers, reach, report_approvals, report_components, report_drift, report_hypotheses, report_markers, report_paths, report_reach, report_scorecard, report_silence, report_surface, scorecard, silence, standing
+from . import __version__, auditlog, components, report_cells, report_engagement, coverage as coverage_engine, critique, drift, findings, impact_step, paths, markers, reach, report_approvals, report_components, report_drift, report_hypotheses, report_leads, report_markers, report_paths, report_reach, report_scorecard, report_silence, report_surface, scorecard, silence, standing
 from .common import OpError, data_root, local_stamp, now_iso, time_display, truthy
 from .evidence import checked_bytes
 from .ops import op
@@ -89,6 +89,10 @@ SCHEMA_DOC = {
     "hypotheses": "The model's hypothesis ledger: total, counts (active|confirmed|killed|deferred) and ruled_out[] "
                   "(killed and deferred ideas: statement, disprove_if, verdict_note, revisit_when, evidence_ids). A "
                   "confirmed idea is not a finding; it is counted only.",
+    "related_leads": "What AIRT saw beside the run's work list and did not test: total, leads[] (lead_id, kind "
+                     "chain|same_engagement, from_run, scope, lead, findings[] finding ids, and for a sibling run "
+                     "surfaces[] with surfaces_total) and left_out, the number of leads that point at another "
+                     "engagement on the data folder. Those are counted and never listed in a report.",
     "findings[].severity": "critical|high|medium|low|info as given by the source; unrated when empty.",
     "findings[].source_kind": "tool (scanner import), model (propose_finding) or analyst.",
     "findings[].review_status": "proposed|validated|model_false_positive|confirmed|false_positive|duplicate. "
@@ -364,6 +368,7 @@ def collect(store: Store, run_id: str, out_dir: Path | None = None) -> dict:
         "engagement_runs": report_engagement.data(store, run_id),
         "drift": drift.report_data(store, run_id),
         "hypotheses": report_hypotheses.report_data(store, run_id),
+        "related_leads": report_leads.report_data(store, run_id),
         "model_verdicts": [{"row_id": r["row_id"], "title": r["title"], "airt_verdict": r["verdict"],
                             **notes[r["row_id"]]} for r in rows if r["row_id"] in notes],
         "findings": entries, "scanner_imports": scanner, "integrity_warnings": sorted(warnings),
@@ -641,6 +646,8 @@ def render_md(d: dict, ctx: dict) -> str:
         out += ["## Unvalidated leads", ""]
         for e in ctx["leads"]:
             out += _md_finding(e, dups)
+    if report_leads.has_section(d.get("related_leads")):
+        out += report_leads.render_md(d["related_leads"])
     if ctx["rejected"]:
         out += ["## Rejected findings (false positives)", ""]
         for e in ctx["rejected"]:

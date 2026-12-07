@@ -169,3 +169,39 @@ def test_the_chain_rules_name_only_classes_the_catalog_has():
         assert r["id"] not in seen and r["lead"].strip()
         seen.add(r["id"])
         assert set(r["first"]) <= known and set(r["second"]) <= known and r["first"] and r["second"]
+
+
+def test_the_report_keeps_the_leads_of_this_engagement_and_no_other(workspace):
+    ws = workspace(build="b1", demo_idle=300)
+    auto(ws)
+    mine = start(ws)
+    read = lambda res, kind: open(res["files"][kind], encoding="utf-8").read()   # noqa: E731
+    res = ops.call("build_report", {"run_id": mine, "formats": "md,html,json"})
+    assert "Related leads (not tested)" not in read(res, "md") + read(res, "html")   # no lead: no appendix
+    assert json.loads(read(res, "json"))["related_leads"] == {"total": 0, "leads": [], "left_out": 0}
+    way_in = finding(ws, mine, "SQL injection in the sign-in form", "89", "/login", "username")
+    target = finding(ws, mine, "Administration API answers any signed-in user", "862", "/api/admin/users")
+    sibling = start(ws)
+    surface(sibling, "/reports")
+    other, origin = other_engagement(ws)                                  # another engagement on the data folder
+    surface(other, "/search")
+    assert [x for x in related(ws, mine) if x["from_run"] == other]       # the tester is told about it
+    res = ops.call("build_report", {"run_id": mine, "formats": "md,html,docx,json"})
+    import docx
+    document = docx.Document(res["files"]["docx"])
+    word = "\n".join([p.text for p in document.paragraphs]
+                     + [c.text for t in document.tables for row in t.rows for c in row.cells])
+    assert "Related leads (not tested)" in word and "GET /reports" in word and origin not in word
+    for text, heading in ((read(res, "md"), "## "), (read(res, "html"), "<h3>")):
+        part = text.split(heading + "Related leads (not tested)")[1].split(heading)[0]   # the appendix alone
+        assert way_in in part and target in part and sibling in part and "GET /reports" in part
+        assert "propose_finding" not in part and "add_surface" not in part   # a reader runs no operation
+        assert other not in part and "other-local" not in part and origin not in text
+    data = json.loads(read(res, "json"))
+    assert "related_leads" in data["schema_doc"]
+    kept = data["related_leads"]
+    assert [x["kind"] for x in kept["leads"]] == ["chain", "same_engagement"] and kept["total"] == 2
+    assert kept["left_out"] == 1                                          # counted, never named
+    assert kept["leads"][0]["findings"] == [way_in, target] and kept["leads"][1]["from_run"] == sibling
+    assert all(x["scope"] == "in scope" for x in kept["leads"])
+    assert other not in json.dumps(kept) and origin not in read(res, "json")

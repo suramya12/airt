@@ -61,12 +61,16 @@ What AIRT does not do, and what is not verified yet. [Back to the README](../REA
 - The Stop hook knows a session's runs from the guard hook's record. Without the guard hook it falls back to
   the latest active run of the data folder, whoever started it. A resumed session with a new session ID is
   held to its run again from its first AIRT call that names the run.
-- Related leads are questions built from class pairs and from what runs share. No lead is tested by AIRT, and
-  none is in the report yet: a lead that nobody follows is lost when the run ends. A lead outside the scope
-  shows the `request_scope_amendment` call, not a finished `amend_scope` command, because that command needs
-  the request's ID. Every run on a data folder with open cells or findings is listed to every other run on it,
-  with its engagement ID and origin: keep two clients' work in two data folders if one must not see the other's
-  name.
+- Related leads are questions built from class pairs and from what runs share. No lead is tested by AIRT. The
+  report's appendix keeps the pairs of the run's own findings and the open work of other runs of the same
+  engagement. A lead that points at another engagement on the data folder is only counted in `report.json`
+  (`related_leads.left_out`); the tester sees it in `coverage_status` for as long as the data folder holds
+  that run. A lead
+  outside the scope shows the `request_scope_amendment` call, not a finished `amend_scope` command, because
+  that command needs the request's ID. Every run on a data folder with open cells or findings is listed to
+  every other run on it, with its engagement ID and origin, in `coverage_status` and the Stop hook: keep two
+  clients' work in two data folders if one must not see the other's name. The appendix leaves those out, but
+  the report's table of engagement runs lists every run whose scope shares a host with this one.
 - The built-in chat is tested against fake provider servers and a local keychain stub. No paid
   provider account or real OS keychain has been used yet; tool-calling quality depends on the model.
 - Eight common ZAP passive alerts (CSP, clickjacking, X-Content-Type-Options, server banner, and

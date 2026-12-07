@@ -11,7 +11,7 @@ import html
 import io
 import re
 
-from . import report_approvals, report_cells, report_engagement, report_components, report_drift, report_hypotheses, report_markers, report_paths, report_reach, report_scorecard, report_silence, report_surface
+from . import report_approvals, report_cells, report_engagement, report_components, report_drift, report_hypotheses, report_leads, report_markers, report_paths, report_reach, report_scorecard, report_silence, report_surface
 from .common import OpError, local_stamp, time_display
 
 BLUE, DARK, BORDER, INK = "1F4E79", "1F4E79", "2E75B6", "1A1A1A"
@@ -320,6 +320,8 @@ def build_html(d: dict, ctx: dict, pngs: dict) -> str:
               + "".join(f"<tr><td>{_e(x['finding_id'])}</td><td>{_e(_marked_title(x))}</td><td>{_e(_lead_severity(x))}</td>"
                         f"<td>{_e(x['review_status'])}</td><td>{_e(x['url'])}</td></tr>" for x in ctx["leads"])
               + "</table>") if ctx["leads"] else "<p>None.</p>")
+    if report_leads.has_section(d.get("related_leads")):
+        b.append(report_leads.render_html(d["related_leads"]))
     b.append("<h3>B. False positives and rejected findings</h3>")
     b.append(("<table class='plain'><tr><th>ID</th><th>Title</th><th>Status</th><th>Note</th></tr>"
               + "".join(f"<tr><td>{_e(x['finding_id'])}</td><td>{_e(_marked_title(x))}</td><td>{_e(x['review_status'])}</td>"
@@ -690,6 +692,8 @@ def build_docx(d: dict, ctx: dict, pngs: dict, path) -> None:
     _docx_table(doc, ("ID", "Title", "Severity", "Status", "URL"),
                 [(x["finding_id"], _marked_title(x), _lead_severity(x), x["review_status"], x["url"]) for x in ctx["leads"]]
                 or [("None", "", "", "", "")])
+    if report_leads.has_section(d.get("related_leads")):
+        report_leads.render_docx(doc, _docx_table, d["related_leads"])
     doc.add_heading("B. False positives and rejected findings", 2)
     _docx_table(doc, ("ID", "Title", "Status", "Note"),
                 [(x["finding_id"], _marked_title(x), x["review_status"], x["triage_note"] or x["likely_false_positive"] or "")

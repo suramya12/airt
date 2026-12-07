@@ -14,8 +14,14 @@ release keeps the same limits: scope from the manifest, a run-level approval for
   lead never enters `next` and keeps no run open. A lead outside the scope carries the `request_scope_amendment`
   call and the words "needs analyst approval"; the scope proxy refuses traffic there until the analyst approves.
   When a turn ends without a block, the hook shows the analyst the list once per session, and again only when a
-  lead is new. A lead's text holds run IDs, class IDs, finding IDs and addresses, never a finding's title. The
-  report appendix of the same request is not in this change.
+  lead is new. A lead's text holds run IDs, class IDs, finding IDs and addresses, never a finding's title.
+- **The report keeps the leads.** A lead nobody followed was lost when the run ended. The report now has an
+  appendix "Related leads (not tested)" after the unvalidated leads, in Markdown, HTML, PDF and Word, and
+  `report.json` holds the same list as `related_leads`. It lists the pairs of the run's own findings that may
+  combine and the open work of other runs of the same engagement, each with where it came from and what it
+  rests on, in words for a reader who runs no operation. A lead that points at another engagement on the data
+  folder is counted (`left_out`) and never listed: one engagement's hosts do not belong in another one's
+  report. The appendix is left out when there is no lead to list.
 
 ## 2.6.5 (2026-12-07)
 

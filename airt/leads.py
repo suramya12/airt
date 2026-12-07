@@ -96,8 +96,9 @@ def _where(f: dict) -> str:
 
 
 # ------------------------------------------------------------------ this run's own findings
-def chain_leads(store: Store, run_id: str) -> list[dict]:
-    """One lead for each pair of live findings a rule fits, unless one was chained from the other already."""
+def chain_leads(store: Store, run_id: str, plain: bool = False) -> list[dict]:
+    """One lead for each pair of live findings a rule fits, unless one was chained from the other already.
+    `plain` leaves out the operation that follows a lead up: the text for a reader who runs none."""
     from . import coverage
     live = [(f, coverage.finding_class(store, f)) for f in _live(store, run_id)]
     live = [(f, c) for f, c in live if c]
@@ -122,8 +123,9 @@ def chain_leads(store: Store, run_id: str) -> list[dict]:
                 out.append({
                     "lead_id": _id("chain", run_id, rule["id"], a["id"], b["id"]), "kind": "chain", "rule": rule["id"],
                     "from_run": run_id, "scope": "in scope", "findings": [a["id"], b["id"]],
-                    "lead": f"{a['id']} ({ca}, {_where(a)}) with {b['id']} ({cb}, {_where(b)}): {rule['lead']} "
-                            f"Link new proof with propose_finding(chained_from=[\"{a['id']}\", \"{b['id']}\"])."})
+                    "lead": f"{a['id']} ({ca}, {_where(a)}) with {b['id']} ({cb}, {_where(b)}): {rule['lead']}"
+                            + ("" if plain else " Link new proof with propose_finding(chained_from="
+                                                f"[\"{a['id']}\", \"{b['id']}\"]).")})
     return out
 
 
@@ -152,6 +154,10 @@ def _facts(store: Store, run_id: str) -> dict:
     except Exception:
         pass
     return out
+
+
+def _n(n: int, word: str) -> str:
+    return f"{n} {word}{'' if n == 1 else 's'}"
 
 
 def _names(values) -> str:
@@ -192,7 +198,7 @@ def _unmapped(store: Store, run_id: str, other: str, scope, same: bool) -> list[
     return out
 
 
-def run_leads(store: Store, run_id: str, run, scope) -> list[dict]:
+def run_leads(store: Store, run_id: str, run, scope, plain: bool = False) -> list[dict]:
     from . import coverage
     mine, my_hosts, out = None, {_host(o) for o in scope.origins}, []
     rows = store.conn.execute("SELECT run_id, engagement_id, status FROM runs WHERE run_id<>? "
@@ -210,7 +216,7 @@ def run_leads(store: Store, run_id: str, run, scope) -> list[dict]:
         inside = [o for o in theirs.origins if o in scope.origins]
         outside = [o for o in theirs.origins if o not in scope.origins]
         engagement = str(r["engagement_id"]).split("@")[0]
-        state = f"{open_cells} open test cells, {len(found)} findings"
+        state = f"{_n(open_cells, 'open test cell')}, {_n(len(found), 'finding')}"
         if inside:
             new = _unmapped(store, run_id, other, scope, same)
             if open_cells or found or new:
@@ -222,10 +228,10 @@ def run_leads(store: Store, run_id: str, run, scope) -> list[dict]:
                                       "endpoint": _where(f)} for f in found[:MAX_NAMES]],
                         "lead": f"run {other} ({engagement}) on {', '.join(_show(o) for o in inside)}: {state}."}
                 if new:
-                    lead["lead"] += (f" It mapped {len(new)} endpoints this run has not ({', '.join(new[:3])}"
-                                     f"{', ...' if len(new) > 3 else ''}): register the ones worth testing here with "
-                                     "add_surface.")
-                if found:
+                    lead["lead"] += (f" It mapped {_n(len(new), 'endpoint')} this run has not ({', '.join(new[:3])}"
+                                     f"{', ...' if len(new) > 3 else ''})"
+                                     + ("." if plain else ": register the ones worth testing here with add_surface."))
+                if found and not plain:
                     lead["lead"] += " Its findings are listed in `findings`: see whether they chain with this run's."
                 out.append(lead)
         if outside and (open_cells or found):
@@ -247,11 +253,12 @@ def run_leads(store: Store, run_id: str, run, scope) -> list[dict]:
 
 
 # ------------------------------------------------------------------ the list, its text, and saying it once
-def related(store: Store, run_id: str, limit: int = MAX_LEADS) -> dict:
-    """{'related_leads': the first `limit` leads, 'related_leads_total': how many there are}."""
+def related(store: Store, run_id: str, limit: int = MAX_LEADS, plain: bool = False) -> dict:
+    """{'related_leads': the first `limit` leads, 'related_leads_total': how many there are}. `plain` is the text
+    for the report: what each lead is, without the operation that follows it up."""
     from . import coverage
     run, scope = coverage._run_scope(store, run_id)
-    items = chain_leads(store, run_id) + run_leads(store, run_id, run, scope)
+    items = chain_leads(store, run_id, plain) + run_leads(store, run_id, run, scope, plain)
     return {"related_leads": items[:max(0, int(limit))], "related_leads_total": len(items)}
 
 
