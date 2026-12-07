@@ -70,7 +70,8 @@ Checklist rows have their own states and verdicts.
 - **Hints and reflection lenses** flag questions for the tester. The coverage gate checks for lens answers after
   the other completion requirements are met. A hard stop can end the run with coverage gaps.
 - **Target silence** stops a request batch from starting further items, which return `not_sent`. AIRT refuses
-  repeats of suspect tests with `preceded_outage`. The silence section of the report lists what ran beforehand.
+  repeats of suspect tests with `preceded_outage`; once `target_health` sees the target answer again, a GET that
+  asked no work of the server may go out once more. The silence section of the report lists what ran beforehand.
 
 [Coverage classes and depth floors](docs/FEATURES.md#vulnerability-classes)
 

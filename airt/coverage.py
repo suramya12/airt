@@ -661,6 +661,24 @@ def reopen_unavailable(store: Store, run_id: str) -> int:
     return n
 
 
+def reopen_outage(store: Store, run_id: str, lifted: list[dict], kept: list[dict]) -> int:
+    """Cells recorded blocked with preceded_outage re-open when the request that closed them may go out again
+    (silence.lift). `lifted` and `kept` are suspects: a cell stays blocked while a suspect of its class is still
+    closed on its surface."""
+    def where(r: dict) -> tuple:
+        return str(r["method"]).upper(), _template_of(str(r["url"])), r["test_class"]
+    n = 0
+    for method, template, cls in sorted({where(r) for r in lifted} - {where(r) for r in kept}):
+        n += store.conn.execute(
+            "UPDATE coverage SET status='open', note=NULL, updated_at=? WHERE run_id=? AND vuln_class=? AND "
+            "status='blocked' AND note LIKE '%preceded_outage%' AND surface_id IN (SELECT id FROM surface WHERE "
+            "run_id=? AND method=? AND path_template=?)", (now_iso(), run_id, cls, run_id, method, template)).rowcount
+    if n:
+        store.emit(run_id, "coverage.reopened", {"cells": n, "reason": "the target answered again and the request "
+                                                                       "that went unanswered may go out once more"})
+    return n
+
+
 def apply_applicability(store: Store, run_id: str) -> dict:
     """Open cells of classes whose precondition was never observed become not_applicable with an automatic reason;
     cells that already hold evidence are left alone. When the evidence appears the automatic ones re-open. A

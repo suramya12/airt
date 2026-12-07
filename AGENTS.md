@@ -136,6 +136,8 @@ evidence shows.
 - More scope: `request_scope_amendment(run_id, reason, origins, paths)` records the request and returns the
   analyst's `amend_scope` command. Never test the new origins or paths before `authz_status` shows the new digest.
 - After `target_unavailable`, honor the hold `target_health` reports; `probe: true` checks recovery with two canaries.
+  To sit out a hold, call `target_health` with `wait_seconds`: AIRT waits (at most 45 seconds a call) and then
+  probes. Never wait with a sleeping `run_shell` command. Its `meanwhile` lists work that needs no target.
 - `send_request` returns evidence but sets no verdict. Report what the response shows, cite the
   evidence ID, and say what it does not establish.
 
@@ -398,6 +400,11 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   for the rest of the run, and you record the cell `blocked` with the code `preceded_outage`. A fetch of the
   application's own origin is tried once. Record the outage once as an availability observation with the evidence id of
   the request that got no answer; never send it again and never alter it to get past the refusal.
+- **When the target answers again.** `target_health` returns `lifted` once it has seen an answer: the unanswered
+  GET requests that asked no work of the server. Each may go out once more, and the cells you recorded `blocked`
+  with `preceded_outage` for them are open again (`reopened_cells`): test them. Everything else stays refused (a
+  request that makes the server work, a timing family, any method but GET), and so does a lifted request that
+  begins a second silence. Only AIRT lifts a refusal; never treat an answer you saw as a lift.
 - **Components and leaked secrets.** `list_components` lists what the target runs and each known-vulnerable version
   as a lead with a harmless confirmation step. `secrets_seen` on a result and `list_secrets` list keys and tokens the
   target leaked, masked. Both are leads: confirm, report (the masked form only), and never use a found value.

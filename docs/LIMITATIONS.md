@@ -98,6 +98,14 @@ What AIRT does not do, and what is not verified yet. [Back to the README](../REA
   of the counts, and you can read its ports to decide.
 - A `demonstrated` claim rests on an approved change that the target answered with a 2xx or 3xx status. AIRT
   does not read the answer to judge whether the change took effect; the reviewer does.
+- Recovery after an outage is narrow on purpose. A refusal is lifted only when `target_health` itself sees the
+  target answer, only for a GET whose class and family ask no work of the server, and only once: a request
+  that makes the server work, one with a timing family, any POST or other method, and a request that began a
+  second silence stay refused for the run, and their cells stay not tested. A cell re-opens only when no other
+  request of its class is still closed on that page. `wait_seconds` waits at most 45 seconds per call, so a
+  ten-minute hold takes several calls. `meanwhile` counts what the run holds; it does not judge which of it is
+  worth the time. The tests use a fake target and a fake clock: no live target has been through an outage and a
+  recovery with this yet.
 - Pacing covers `send_requests` batches. Separate `send_request` calls made at the same time, `run_shell`
   tools, the browser and the scanners are not paced by it. The limit moves after a batch, not inside one, and it
   reads only what AIRT's own requests show: no answer, or slower answers. A target that answers a rate limit with

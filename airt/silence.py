@@ -121,13 +121,52 @@ def suspects(store: Store, run_id: str) -> list[dict]:
     reached HEALTH_ERROR_THRESHOLD when it was a test (it carries a class), and every other unanswered request of it
     whose class makes the server do work for the request (batch.SERVER_WORK_CLASSES). A plain request (a page load, a
     health canary) is never a suspect: a target that went down for its own reasons must not close the run's ordinary
-    traffic. Several requests in flight at once make the first one a guess."""
+    traffic. Several requests in flight at once make the first one a guess. A suspect that `lift` let go is left
+    out, unless it began a second stretch of silence: then it is closed for the rest of the run."""
     from .batch import SERVER_WORK_CLASSES
     out: list[dict] = []
     for s in _stretches(store, run_id):
         out += [r for i, r in enumerate(s["requests"])
                 if (i == 0 and r["test_class"]) or r["test_class"] in SERVER_WORK_CLASSES]
+    let_go = _lifted(store, run_id)
+    if let_go:
+        times = Counter(r["fingerprint"] for r in out)
+        out = [r for r in out if not (r["fingerprint"] in let_go and times[r["fingerprint"]] == 1)]
     return out
+
+
+LIFTED = "outage.lifted"
+
+
+def liftable(request: dict) -> bool:
+    """A suspect that may go out once more when the target answers again: a GET that asks no work of the server
+    (no class of batch.SERVER_WORK_CLASSES, no timing family)."""
+    from .batch import SERVER_WORK_CLASSES
+    return (str(request["method"]).upper() == "GET" and request["test_class"] not in SERVER_WORK_CLASSES
+            and "time" not in str(request["test_family"] or "").lower())
+
+
+def _lifted(store: Store, run_id: str) -> set[str]:
+    out: set[str] = set()
+    for row in store.conn.execute("SELECT payload_json FROM events WHERE run_id=? AND type=?", (run_id, LIFTED)):
+        try:
+            out |= {str(f) for f in json.loads(row["payload_json"])["fingerprints"]}
+        except (ValueError, KeyError, TypeError):
+            continue
+    return out
+
+
+def lift(store: Store, run_id: str) -> list[dict]:
+    """Let the liftable suspects go, once each: `probe._refuse_repeat` no longer refuses them. The caller is
+    `target_health`, and only when the latest request of the run was answered, so no stretch is still running.
+    Returns the suspects lifted by this call."""
+    done = _lifted(store, run_id)
+    now = [r for r in suspects(store, run_id) if r["fingerprint"] and r["fingerprint"] not in done and liftable(r)]
+    if now:
+        store.emit(run_id, LIFTED, {
+            "fingerprints": sorted({r["fingerprint"] for r in now}),
+            "requests": [{k: r[k] for k in ("method", "url", "test_class", "test_family", "evidence_id")} for r in now]})
+    return now
 
 
 def streaks(store: Store, run_id: str) -> list[dict]:

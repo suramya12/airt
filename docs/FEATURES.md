@@ -141,6 +141,11 @@ infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to t
   doubling up to 10 minutes); `target_health` shows the hold. When nothing has answered for ten minutes the run
   reaches a hard stop. The report lists the requests and other active steps before the silence.
   AIRT refuses repeats of suspect tests with `preceded_outage`.
+- **It picks up again when the target does.** `target_health` with `wait_seconds` waits out a hold on the host
+  and then probes, so the model does not fill a hold with a sleeping command. During a hold, `meanwhile` lists
+  work that sends nothing to the target: report fields, reading stored answers, related leads. Once the target
+  answers again, the unanswered GET requests that asked no work of the server may go out once more (`lifted`),
+  and the cells recorded blocked with `preceded_outage` for them re-open.
 
 ### Prove what it finds
 

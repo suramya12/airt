@@ -5,6 +5,19 @@ release keeps the same limits: scope from the manifest, a run-level approval for
 
 ## Unreleased
 
+- **Recovery after an outage (FIX_SPEC A4, parts 3, 5 and 6).** After an outage the cells closed with
+  `preceded_outage` stayed not tested for the rest of the run, even when the target came back, and the model
+  sat out a hold with a sleeping shell command. Now: `target_health` takes `wait_seconds` and waits on the host
+  for the hold's remaining seconds, at most 45 in one call (`waited_seconds`), then sends its two canaries.
+  During a hold it returns `meanwhile`: work that sends nothing to the target, with the run's own numbers
+  (findings that lack report fields, stored answers and open hypotheses to read, related leads). When it sees
+  the target answer again it returns `lifted`: each unanswered GET that asked no work of the server may go out
+  once more, and the cells recorded blocked with `preceded_outage` for it re-open (`reopened_cells`). Kept
+  closed: a request of a server-work class, a timing family, any method but GET, and a request that began a
+  second silence. A cell stays blocked while another request of its class is still closed on that page. The
+  lift is the run's `outage.lifted` event (`airt/silence.py`); the wait and the suggestions are in
+  `airt/recovery.py`. The `target_unavailable` refusal now names `wait_seconds`. The `access_replay` family tag
+  (part 7) is not in this change.
 - **Pacing before an outage (FIX_SPEC A4, parts 1, 2 and 4).** In a measured run a target went silent right
   after a burst of signed-in requests, AIRT backed off only after the timeouts, and 34 of 88 rows were never
   finished. A `send_requests` batch now starts at 2 at once instead of the manifest's limit. The limit halves on

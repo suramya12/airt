@@ -268,7 +268,9 @@ def _require_target_available(store: Store, run_id: str):
     if after:
         down = target_down(store, run_id)
         raise OpError(f"model requests paused after consecutive network errors; retry after {after} seconds"
-                      + (f". {down[0].upper() + down[1:]}" if down else ""), "target_unavailable")
+                      + (f". {down[0].upper() + down[1:]}" if down else "")
+                      + ". target_health with wait_seconds waits here and then checks the target; its `meanwhile` "
+                        "lists work that needs no answer from it", "target_unavailable")
 
 
 def _canary_urls(store: Store, run_id: str, scope) -> dict:
@@ -286,7 +288,7 @@ def _canary_urls(store: Store, run_id: str, scope) -> dict:
     return {"static": pick(True), "dynamic": pick(False)}
 
 
-@op(("run_id",), ("probe",),
+@op(("run_id",), ("probe", "wait_seconds"),
     "Read the model-request backoff and last recorded outcome. Sends no traffic by default. With probe true it "
     "sends one static and one dynamic in-scope GET canary (counted in the request budget, same rules as "
     "send_request, so it needs model requests approved) and reports each answer; while a back-off hold is running "
@@ -294,13 +296,24 @@ def _canary_urls(store: Store, run_id: str, scope) -> dict:
     "target_unavailable. `failing_since` and `last_answer` say when the failing streak began and which evidence "
     "holds the last answer; a streak of ten minutes becomes the run's hard stop, for the analyst to look at. While "
     "the state is target_unavailable, `before_silence` lists what ran just before the target stopped answering, and "
-    "`possible_block` says when that looked like a rate limit or a block: the requests came fast, or carried a session.",
+    "`possible_block` says when that looked like a rate limit or a block: the requests came fast, or carried a "
+    "session; `meanwhile` lists work that sends nothing to the target (report fields, reading stored answers, "
+    "related leads). wait_seconds makes AIRT wait here first, for the hold's remaining seconds and at most 45 in one "
+    "call (`waited_seconds`), and then probe: use it to sit out a hold, never a sleeping run_shell command. Once "
+    "the target answers again, `lifted` lists the unanswered GET requests that asked no work of the server and may "
+    "go out once more (their cells recorded blocked with preceded_outage re-open, counted in `reopened_cells`); a "
+    "request that makes the server work, or is no GET, stays refused, and so does one that began a second silence.",
     exposure="passive")
-def target_health(run_id, probe=False):
+def target_health(run_id, probe=False, wait_seconds=None):
+    from . import recovery
     store = Store(data_root())
     try:
         run = store.get_run(run_id)
         health = _target_health(store, run_id)
+        waited = None
+        if wait_seconds not in (None, ""):
+            waited = recovery.wait(wait_seconds, health["retry_after_seconds"])
+            probe = True
         canary = None
         if truthy(probe):
             scope = load_manifest(store.get_engagement(run["engagement_id"])["manifest_path"])
@@ -315,10 +328,21 @@ def target_health(run_id, probe=False):
                 except OpError as e:
                     canary[kind] = {"url": url, "error": e.code, "detail": str(e)[:200]}
             health = _target_health(store, run_id)
-        from . import coverage
+        from . import coverage, silence
         if health["state"] == "response_received":
             health["reopened_cells"] = coverage.reopen_unavailable(store, run_id)
-        from . import silence
+            lifted = silence.lift(store, run_id)
+            if lifted:
+                health["reopened_cells"] += coverage.reopen_outage(store, run_id, lifted,
+                                                                   silence.suspects(store, run_id))
+                health["lifted"] = {
+                    "count": len(lifted),
+                    "requests": [{k: r[k] for k in ("method", "url", "test_class", "test_family", "evidence_id")}
+                                 for r in lifted[:5]],
+                    "note": "the target answers again. These GET requests got no answer before it went silent and "
+                            "ask no work of the server: each may go out once more, and the cells recorded blocked "
+                            "with preceded_outage for them are open again. One that begins a second silence stays "
+                            "closed for the rest of the run"}
         found = silence.suspects(store, run_id)
         if found:
             health["suspects"] = {"count": len(found), "requests": found[:5],
@@ -339,7 +363,9 @@ def target_health(run_id, probe=False):
                 note = pace.block_note(store, run_id, latest["before"])
                 if note:
                     health["possible_block"] = note
-        return {**health, **({"canary": canary} if canary is not None else {})}
+            health["meanwhile"] = recovery.meanwhile(store, run_id, health["retry_after_seconds"])
+        return {**health, **({"waited_seconds": waited} if waited is not None else {}),
+                **({"canary": canary} if canary is not None else {})}
     finally:
         store.close()
 
