@@ -132,7 +132,7 @@ def chain_leads(store: Store, run_id: str, plain: bool = False) -> list[dict]:
 # ------------------------------------------------------------------ other runs on the same data folder
 def _facts(store: Store, run_id: str) -> dict:
     """What a run knows that another run can share. Each part is read on its own: a failure leaves it empty."""
-    out = {"tech": set(), "components": set(), "secrets": set(), "addresses": set()}
+    out: dict[str, set] = {"tech": set(), "components": set(), "secrets": set(), "addresses": set()}
     try:
         from . import coverage
         out["tech"] = set(coverage.tech_summary(store, run_id)["detected"])
