@@ -3,7 +3,7 @@
 What changed for the analyst in each release, newest first. AIRT only tests targets you are authorized to test; every
 release keeps the same limits: scope from the manifest, a run-level approval for active work, secrets never in results or logs.
 
-## Unreleased
+## 2.6.5 (2026-12-07)
 
 - **Not applicable is shown, not said.** In two measured runs a third to a half of the coverage matrix left the
   work list as "not applicable" on a note alone (143 of 278 cells in one run, 319 of 1015 in the other), and whole

@@ -1,6 +1,6 @@
 # AIRT build status
 
-Updated 2026-12-06. v2.6.4 (what each release added is in the [changelog](../CHANGELOG.md); this page says how each part was tested).
+Updated 2026-12-07. v2.6.5 (what each release added is in the [changelog](../CHANGELOG.md); this page says how each part was tested).
 
 Tested on: Windows 11 Home (build 26300), Python 3.12.10, Playwright 1.49.1 (Chromium 1148),
 Codex CLI 0.172.0. Linux: lint, type check, release checks, 703 unit tests and 109 live tests pass in a Debian 12
