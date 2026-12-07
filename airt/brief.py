@@ -17,6 +17,7 @@ MAX_MISSING = 3
 TITLE_CUT = 90
 MAX_NEXT_CELLS = 12            # cells of `next` a brief coverage_status lists; the rest is a count
 SAY_CUT = 220
+MAX_LEADS = 5                  # related leads a brief coverage_status lists; the total is a count
 
 
 def _marked(note: str, body: dict) -> dict:
@@ -32,7 +33,8 @@ def _small(value: Any) -> bool:
 _STATUS_KEEP = ("run_id", "run_status", "complete", "incomplete_because", "hard_stop", "warnings", "frontier", "pace", "note",
                 "chat_spend", "waf", "packet", "tech", "surfaces")
 _STATUS_OWN = {"cells", "rows", "recon", "lenses_open", "lens_groups", "impact_open", "next", "hints_open", "findings_failing_checks",
-               "findings_with_open_class_cells", "findings_unvalidated", "findings_missing_report_fields"}
+               "findings_with_open_class_cells", "findings_unvalidated", "findings_missing_report_fields",
+               "related_leads"}
 
 
 def _group_hints(hints: Any) -> list[dict]:
@@ -105,7 +107,11 @@ def coverage_status(r: dict) -> dict:
     for key in ("findings_with_open_class_cells", "findings_unvalidated", "findings_missing_report_fields"):
         if key in r:
             out[key] = [_finding_entry(e) for e in r[key]]
-    return _marked(f"Cut: per-class counts, cell playbook and depth detail, finding titles and reasons, hints grouped by id, `next` after "
+    if r.get("related_leads"):       # beside the work list: the tag, the source and the way to ask stay whole
+        out["related_leads"] = [{k: x[k] for k in ("lead_id", "kind", "from_run", "scope", "lead", "to_test", "needs")
+                                 if k in x} for x in r["related_leads"][:MAX_LEADS]]
+    return _marked(f"Cut: per-class counts, cell playbook and depth detail, finding titles and reasons, hints grouped by id, "
+                   f"related leads after the first {MAX_LEADS} (related_leads_total counts them), `next` after "
                    f"its first {MAX_NEXT_CELLS} cells (next_more counts the rest of the cells asked for).", out)
 
 

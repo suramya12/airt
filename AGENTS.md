@@ -465,6 +465,14 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   writes the ledger for the defence team, and `detection_scorecard` shows the verdicts they gave. A verdict is the
   defenders' statement: you never record one (`record_detection` and `import_detections` are the analyst's), and an
   action nobody reviewed stays `not_reviewed`, never "not detected".
+- **Related leads.** `coverage_status.related_leads` (and the Stop hook, under the same label) lists what lies
+  beside the work list. It is never an order: `next` comes first, and a lead keeps no run open. Each lead names
+  the run it came from and its `scope`. An `in scope` lead you may test like any idea: a `chain` lead pairs two of
+  your findings (test the pair, link new proof with `propose_finding(chained_from=[...])`); a lead from another
+  run lists endpoints to register with `add_surface` and that run's findings. Never call an operation with another
+  run's ID to read more. An `out of scope` lead is not yours to test: if it matters, call
+  `request_scope_amendment` as the lead says, give the analyst the command it returns, and send nothing there
+  before `authz_status` shows the new digest.
 - **Little time.** With `autonomy.order: impact` in the manifest, `coverage_status.next` and `next_task` offer the
   first-tier cells of every surface first, and `coverage_status.pace` says how many open cells fit in the time
   left. Cells still open at the end stay open: the report lists them as untested.

@@ -3,6 +3,20 @@
 What changed for the analyst in each release, newest first. AIRT only tests targets you are authorized to test; every
 release keeps the same limits: scope from the manifest, a run-level approval for active work, secrets never in results or logs.
 
+## Unreleased
+
+- **Related leads: AIRT looks beside the run, labelled.** Looking beyond the current run was wanted, but it
+  happened by accident and as orders. `coverage_status` and the Stop hook now carry a separate list, "Related
+  leads", fed from three places: pairs of the run's own findings whose classes fit together and that were not
+  chained yet (eight pair rules in `airt/catalog/chain-leads.yaml`), other runs of the same engagement (their
+  findings and the endpoints they mapped that this run has not), and other runs on the same data folder with
+  what they share with this one. Each lead names the run it came from and says `in scope` or `out of scope`. A
+  lead never enters `next` and keeps no run open. A lead outside the scope carries the `request_scope_amendment`
+  call and the words "needs analyst approval"; the scope proxy refuses traffic there until the analyst approves.
+  When a turn ends without a block, the hook shows the analyst the list once per session, and again only when a
+  lead is new. A lead's text holds run IDs, class IDs, finding IDs and addresses, never a finding's title. The
+  report appendix of the same request is not in this change.
+
 ## 2.6.5 (2026-12-07)
 
 - **Not applicable is shown, not said.** In two measured runs a third to a half of the coverage matrix left the

@@ -113,6 +113,16 @@ infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to t
   chat an auto-continue loop, sends the model back to work until coverage is complete or a hard stop applies.
   The Stop hook decides on the session's own runs: the runs that Claude Code session named in an AIRT call.
   Another session's run on the same data folder never holds a session back.
+- **It looks beside the run, and says so.** `coverage_status` and the Stop hook carry a separate list, "Related
+  leads": pairs of the run's own findings that fit together (a way in beside a function that needs one, a
+  server-side fetch beside a service that should not answer from outside; the pairs are in
+  `airt/catalog/chain-leads.yaml`), other runs of the same engagement with what they found and the endpoints
+  they mapped that this run has not, and other runs on the same data folder with what they share with this one
+  (host, address, technology, component, a leaked secret). Every lead names the run it came from and says
+  `in scope` or `out of scope`. A lead is never an order: it keeps no run open and never enters `next`. A lead
+  outside the scope comes with the `request_scope_amendment` call that prints the analyst's `amend_scope`
+  command, and nothing is sent there before the analyst approves it. When a turn ends without a block, the hook
+  shows the analyst the list once, and again only when a lead is new.
 - **Parallel workers.** The built-in chat can split open cells by class across 2 to 4 workers that share every
   limit, and fall back to other models when a provider rate-limits.
 - **Pilot mode for free and small models.** In the built-in chat AIRT can drive the whole loop itself and give the

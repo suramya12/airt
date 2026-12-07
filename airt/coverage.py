@@ -1199,8 +1199,11 @@ def _class_list(value) -> list | None:
     "close each with record_impact, a stop line or a chained finding; `impact_open_total` counts them), "
     "`lenses_open` (reflection questions per surface group, listed once everything else is done; answer them "
     "with record_lens), `chat_spend` (the built-in chat's tokens and USD spent on this run against its per-run caps, when it has "
-    "any) and `complete` (true only when nothing is left). Never end your turn while complete is false unless "
-    "hard_stop is set.")
+    "any), `related_leads` (beside the work list, never part of `next`: chain ideas from this run's findings, "
+    "sibling runs of the engagement and other runs on the data folder, each with the run it came from and "
+    "`scope`; an `out of scope` lead needs the analyst's approval through request_scope_amendment before anything "
+    "is sent there; `related_leads_total` counts them) and `complete` (true only when nothing is left). Never end "
+    "your turn while complete is false unless hard_stop is set.")
 def coverage_status(run_id, limit=30, classes=None):
     store = Store(data_root())
     try:
@@ -1231,6 +1234,11 @@ def coverage_status(run_id, limit=30, classes=None):
                 out["chat_spend"] = spend
         except Exception:
             pass
+        try:                         # what lies beside the work list: labelled, tagged, never an order
+            from . import leads
+            out.update(leads.related(store, run_id))
+        except Exception:
+            out.update({"related_leads": [], "related_leads_total": 0})
         try:                         # offer the default sign-in check on a form when the power is granted
             from . import hints
             out = hints.attach(out, hints.default_sign_in_offer(store, run_id))
@@ -1767,12 +1775,35 @@ def gate_decision(store: Store, run_id: str | None = None, session_id: str | Non
         store.conn.execute("INSERT INTO gate_state(run_id,blocks,fingerprint,released,updated_at) VALUES (?,?,?,NULL,?) "
                            "ON CONFLICT(run_id) DO UPDATE SET blocks=excluded.blocks, fingerprint=excluded.fingerprint, "
                            "released=NULL, updated_at=excluded.updated_at", (run_id, blocks, fp, now_iso()))
-    return {"block": True, "reason": _gate_text(st), "run_id": run_id, "why_allowed": None, "blocks": blocks}
+    return {"block": True, "reason": _gate_text(st) + _leads_text(store, run_id), "run_id": run_id,
+            "why_allowed": None, "blocks": blocks}
+
+
+def _leads_text(store: Store, run_id: str) -> str:
+    """The labelled "Related leads" section after the gate's own text. It is never part of `Next:`."""
+    try:
+        from . import leads
+        text = leads.section(leads.related(store, run_id, 3))
+        return "\n" + text if text else ""
+    except Exception:
+        return ""
+
+
+def _notice_run(store: Store, decision: dict, session_id) -> str | None:
+    """The run whose related leads a turn that ends may hear about: the one the gate decided on, else the last
+    run this session named (a paused or finished run is no longer active, and is still the session's own)."""
+    if decision.get("run_id"):
+        return decision["run_id"]
+    for run_id in reversed(session_runs(session_id) or []):
+        if store.conn.execute("SELECT 1 FROM runs WHERE run_id=?", (run_id,)).fetchone():
+            return run_id
+    return None
 
 
 def hook_stop_main(stdin_text: str | None = None) -> int:
-    """`airt hook-stop`: Claude Code Stop hook. Prints a block decision, or nothing. ANY error means nothing
-    printed and exit 0: the gate must never trap the user."""
+    """`airt hook-stop`: Claude Code Stop hook. Prints a block decision; or, when the turn may end and the
+    session's run has related leads this session has not heard yet, a message that lists them; or nothing.
+    ANY error means nothing printed and exit 0: the gate must never trap the user."""
     store = None
     try:
         try:
@@ -1785,6 +1816,13 @@ def hook_stop_main(stdin_text: str | None = None) -> int:
         if d["block"]:
             sys.stdout.write(json.dumps({"decision": "block", "reason": d["reason"]}) + "\n")
             sys.stdout.flush()
+        elif os.environ.get("AIRT_NO_STOP_GATE") != "1":   # the turn ends: say the related leads once, as a note
+            from . import leads
+            run_id = _notice_run(store, d, session_id)
+            text = leads.notice(store, run_id, str(session_id) if session_id else None) if run_id else ""
+            if text:
+                sys.stdout.write(json.dumps({"systemMessage": text}) + "\n")
+                sys.stdout.flush()
     except Exception:
         return 0
     finally:
