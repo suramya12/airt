@@ -1,6 +1,6 @@
 # AIRT
 
-[![Version 2.6.4](https://img.shields.io/badge/version-2.6.4-1E3A5F)](CHANGELOG.md)
+[![Version 2.6.5](https://img.shields.io/badge/version-2.6.5-1E3A5F)](CHANGELOG.md)
 
 AIRT runs checklist-driven web security assessments and records what it tested, what it found, and what needs
 review. Use it through an AI coding client such as Claude Code or Codex, or through AIRT's built-in chat.
