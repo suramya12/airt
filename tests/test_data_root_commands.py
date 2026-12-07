@@ -100,7 +100,7 @@ def test_the_launcher_exits_zero_with_a_data_root(workspace, tmp_path):
         done = subprocess.run([sys.executable, "-m", "airt", *argv], cwd=str(KIT), env=env, capture_output=True,
                               text=True, encoding="utf-8", timeout=120)
         assert done.returncode == 0 and '"authorized": true' in done.stdout, (done.stdout, done.stderr)
-    if os.name == "nt":
+    if os.name == "nt" and (KIT / ".venv" / "Scripts" / "python.exe").is_file():   # the launcher needs setup.ps1 to have run
         done = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
                                str(KIT / "airt.ps1"), "--data-root", str(ws.data), "authz_status", "--run-id",
                                run_id], env=env, capture_output=True, text=True, encoding="utf-8", timeout=120)
