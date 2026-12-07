@@ -16,6 +16,19 @@ release keeps the same limits: scope from the manifest, a run-level approval for
   `cells.not_applicable_by` (`automatic`, `shown`, `stated`), and the report's coverage sentence carries the same
   split; `stated` counts cells an earlier build closed on a note alone. The `depth_not_met` refusal no longer
   offers `not_applicable` as the way out.
+- **Run isolation.** Two kit folders on one machine share a data folder, and an engagement record was keyed by
+  its ID alone. A second kit that started the same engagement ID pointed the record at its own manifest, and the
+  first kit's approved run went to `stale_manifest` in the middle of its work, with no word on why. An engagement
+  record is now keyed by its ID and the folder its manifest lives in: the first folder keeps the plain ID, any
+  other folder gets a record of its own, and the analyst still sees the manifest's ID everywhere. A run in one
+  folder can no longer change the manifest, the approval or the signed-in browser state of a run in another.
+  `create_manifest` answers `manifest_in_use` while a run of that engagement ID is open and approved, names the
+  run, the kit folder and the ways out, and writes nothing; that covers an overwrite in the same folder too, which
+  used to end the run's own approval. `start_engagement` warns `other_run_open` when another folder has an
+  approved run on the same engagement. When an approval is stale, `authz_status.stale` and the
+  `active_not_authorized` message say which manifest file changed, when, both digests, what last re-pointed the
+  record, and the way out. New analyst command `cleanup_runs`: it lists the runs left in `created` that were never
+  approved and have been idle for an hour, and closes only the ones the analyst names with `--close`.
 
 ## 2.6.4 (2026-12-06)
 

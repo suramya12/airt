@@ -209,6 +209,8 @@ def _apply(store: Store, run, eng, request: dict, ref: str) -> dict:
     old_powers = authz.granted_powers(store, run, load_manifest(old_path)) if was_authorized else []
     rebound = None
     with store.tx():
+        from . import isolation
+        isolation.record_pointer(store, eng["id"], new_path, new_digest, "amend_scope")
         store.conn.execute("UPDATE engagements SET manifest_path=?, manifest_digest=? WHERE id=?",
                            (str(new_path), new_digest, eng["id"]))
         store.conn.execute("UPDATE runs SET manifest_digest=? WHERE run_id=?", (new_digest, run["run_id"]))

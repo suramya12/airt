@@ -74,6 +74,7 @@ launcher prints the full result; `--view brief` gives it the same brief view.
 | `check_default_sign_ins` | Try AIRT's short fixed catalog of vendor default sign-ins on the run's sign-in forms (or one surface_id). | active | None | Unit tests |
 | `check_secret` | Run the ONE identity-only check the analyst approved for a leaked credential (request_secret_check first). | passive | None | Unit tests |
 | `class_families` | The payload families of a vulnerability class: {vuln_class, min_families, families: [{id, what}]}. | passive | None | Unit tests |
+| `cleanup_runs` | Analyst only: list the runs left in 'created' that were never approved and have been idle for an hour, with the kit folder each was started from. | human_only | None | Unit tests |
 | `confirm_secret_status` | Analyst only: record what the client said about one secret AIRT noticed (a fingerprint from list_secrets). | human_only | None | Unit tests |
 | `create_manifest` | Write an approved engagement manifest from intake fields. | passive | None | Unit tests |
 | `decide` | HUMAN ONLY. Approve or decline a pending decision in a popup window. | human_only | None | Unit tests |

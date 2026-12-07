@@ -97,6 +97,10 @@ def _require_active_authorization(run_id: str) -> None:
         if getattr(scope, "active_testing", "approve") == "auto":
             return
         ok, reason, _ = authz.is_authorized(store, run, "active")
+        if not ok and reason == "stale_manifest":
+            from . import isolation
+            raise OpError(f"active testing is not authorized for run {run_id} (stale_manifest)"
+                          f"{isolation.stale_text(store, run)}", "active_not_authorized")
         if not ok:
             raise OpError(
                 f"active testing is not authorized for run {run_id} ({reason}); the analyst must run "
@@ -195,15 +199,19 @@ def _prepare(target_url, scope_id, credential_profile, checklist_path, column_ma
 @op(("target_url", "scope_id", "credential_profile", "checklist_path"), ("column_map",),
     "Import a checklist, map rows to checks, create a run (no network).")
 def start_engagement(target_url, scope_id, credential_profile, checklist_path, column_map=None):
-    from . import authz, guard
+    from . import authz, guard, isolation
 
     harness = guard.check_start()          # in Claude Code or Codex: no run without the guard hook (guard_missing)
     p = _prepare(target_url, scope_id, credential_profile, checklist_path, column_map)
     scope, store = p["scope"], Store(data_root())
+    # The record key: the manifest's ID in the manifest's own folder, so another kit folder never shares a record.
+    key = isolation.engagement_key(store, scope.engagement_id, p["manifest_path"])
+    others = isolation.other_open_runs(store, scope.engagement_id, key)
     run_id = f"RUN-{datetime.now(timezone.utc):%Y%m%d-%H%M%S}-{_secrets.token_hex(2)}"
     ts = now_iso()
     try:
         with store.tx():
+            isolation.record_pointer(store, key, p["manifest_path"], scope.digest, "start_engagement")
             store.conn.execute(
                 "INSERT INTO engagements(id,scope_id,project,target_url,account_alias,credential_profile,"
                 "manifest_path,manifest_digest,environment,created_at) VALUES (?,?,?,?,?,?,?,?,?,?) "
@@ -211,16 +219,16 @@ def start_engagement(target_url, scope_id, credential_profile, checklist_path, c
                 "target_url=excluded.target_url, account_alias=excluded.account_alias, "
                 "credential_profile=excluded.credential_profile, manifest_path=excluded.manifest_path, "
                 "manifest_digest=excluded.manifest_digest, environment=excluded.environment",
-                (scope.engagement_id, scope_id, p["project"], target_url, p["alias"], p["profile"],
+                (key, scope_id, p["project"], target_url, p["alias"], p["profile"],
                  str(p["manifest_path"]), scope.digest, scope.environment, ts))
             store.conn.execute(
                 "INSERT OR IGNORE INTO inputs(engagement_id,name,path,sha256,rows_total,column_map_json,imported_at) "
                 "VALUES (?,?,?,?,?,?,?)",
-                (scope.engagement_id, p["path"].name, str(p["path"]), p["sha"], len(p["rows"]),
+                (key, p["path"].name, str(p["path"]), p["sha"], len(p["rows"]),
                  json.dumps(column_map or {}), ts))
             input_id = store.conn.execute("SELECT id FROM inputs WHERE engagement_id=? AND sha256=?",
-                                          (scope.engagement_id, p["sha"])).fetchone()[0]
-            store.insert("runs", dict(run_id=run_id, engagement_id=scope.engagement_id, input_id=input_id,
+                                          (key, p["sha"])).fetchone()[0]
+            store.insert("runs", dict(run_id=run_id, engagement_id=key, input_id=input_id,
                                       account_alias=p["alias"], credential_profile=p["profile"],
                                       manifest_digest=scope.digest, build=None, status="created",
                                       created_at=ts, updated_at=ts))
@@ -255,10 +263,11 @@ def start_engagement(target_url, scope_id, credential_profile, checklist_path, c
         next_action = f"Analyst approval: {approval_command(run_id)}, then {next_action}"
     from . import assets, recon
     no_recon = recon.runner_problem() if assets.recon_expected(scope) else None
+    warnings = others + ([f"recon_unavailable: this manifest asks for a port scan before anything is tested, and "
+                          f"{no_recon}. Until then no active operation runs in this run. Tell the analyst now"]
+                         if no_recon else [])
     return {
-        **({"warnings": [f"recon_unavailable: this manifest asks for a port scan before anything is tested, and "
-                         f"{no_recon}. Until then no active operation runs in this run. Tell the analyst now"]}
-           if no_recon else {}),
+        **({"warnings": warnings} if warnings else {}),
         "engagement": scope.engagement_id, "scope_id": scope_id, "environment": scope.environment,
         "target": target_url, "account_alias": p["alias"], "open_target": p["open_target"],
         "checklist": {"name": p["path"].name, "sha256": p["sha"]}, "run_id": run_id,
@@ -771,7 +780,18 @@ def authorize_active(run_id, decline=False):
     return authorize_active_with_provider(get_platform_provider(), run_id, decline)
 
 
-@op(("run_id",), (), "Whether active testing is authorized for a run, and what is needed if not.")
+@op((), ("close",),
+    "Analyst only: list the runs left in 'created' that were never approved and have been idle for an hour, with "
+    "the kit folder each was started from. Lists only, and closes nothing, unless close names run ids from that "
+    "list (comma-separated) or 'all'; a named run that is not on the list closes nothing (not_orphaned). A closed "
+    "run is set to stopped. Sends nothing.", human_only=True)
+def cleanup_runs(close=None):
+    from . import isolation
+    return isolation.cleanup(close)
+
+
+@op(("run_id",), (), "Whether active testing is authorized for a run, and what is needed if not. When the reason "
+    "is stale_manifest, `stale` says which manifest changed, when, and the way out.")
 def authz_status(run_id):
     from . import authz
     store = Store(data_root())
@@ -811,6 +831,10 @@ def authz_status(run_id):
                                     "analyst.")
         if not ok:
             out["next_action"] = f"authorize_active --run-id {run_id}"
+        if not ok and reason == "stale_manifest":
+            from . import isolation
+            out["stale"] = isolation.stale_detail(store, run)
+            out["next_action"] = out["stale"]["way_out"]
         return out
     finally:
         store.close()

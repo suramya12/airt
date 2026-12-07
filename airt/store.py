@@ -256,6 +256,13 @@ class Store:
             "THEN 'false_positive' ELSE 'proposed' END, f.created_at FROM findings f "
             "WHERE f.url IS NOT NULL AND f.url!='' AND COALESCE(f.review_status,'proposed')!='duplicate' "
             "AND NOT EXISTS (SELECT 1 FROM finding_instances i WHERE i.finding_id=f.id)")
+        have = {r[1] for r in self.conn.execute("PRAGMA table_info(engagements)")}
+        for col in ("manifest_changed_at", "manifest_changed_by"):      # run isolation: what re-pointed a record
+            if col not in have:
+                try:
+                    self.conn.execute(f"ALTER TABLE engagements ADD COLUMN {col} TEXT")
+                except sqlite3.OperationalError:  # another process added it first
+                    pass
         have = {r[1] for r in self.conn.execute("PRAGMA table_info(decisions)")}
         for col in DECISION_COLS:
             if col not in have:

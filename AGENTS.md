@@ -432,6 +432,14 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   otherwise). After that, active operations answer `active_not_authorized` and `authz_status` gives the reason
   `expired`. Tell the analyst once to run `authorize_active` again, go on with passive work, and check
   `authz_status` before the next active step.
+- **One engagement, one manifest, one approval.** `create_manifest` answers `manifest_in_use` when a run of that
+  engagement ID is open and approved, in this kit folder or another one that shares the data folder. Nothing was
+  written and the approved run is untouched. The refusal names the run and the ways out; choosing one is the
+  analyst's step, so stop and tell them. Never pick another scope ID yourself to get past it. For more origins or
+  paths inside your own run use `request_scope_amendment`. When `authz_status` gives the reason `stale_manifest`,
+  its `stale` block says which manifest file changed and when: tell the analyst that, once, and never edit or
+  rewrite a manifest to repair it. A `start_engagement` warning `other_run_open` means another kit folder has an
+  approved run on the same engagement: report it in your first reply.
 - **Hop limit.** `hop_limit` in the manifest is how many steps a chain of findings may take. Past it
   `propose_finding` answers `hop_limit`: record the untaken step with `record_stop_line` (`why_stopped: hop_limit`)
   and tell the analyst. Do not look for another way to continue the chain.

@@ -21,7 +21,8 @@ NOT_OPS = {
     "target_unavailable", "run_not_active", "zap_auth_failed", "burp_chain_note", "guard_missing",                # error codes, notes
     "test_class", "test_param", "test_family", "token_variant",                                     # send_request fields
     "token_origin_mismatch", "token_use",                                                           # error code, a field
-    "check_docs", "check_release",                                                                  # scripts in scripts/
+    "cleanup_failed",                                                                               # a marker outcome
+    "check_docs", "check_release",                                                                 # scripts in scripts/
     "send_this", "session_gained",                                                                  # result fields
 }
 
