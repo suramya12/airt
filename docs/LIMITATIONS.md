@@ -58,6 +58,9 @@ What AIRT does not do, and what is not verified yet. [Back to the README](../REA
   in the built-in chat, which sees `read_skill`; Claude Code and Codex open skill files directly.
 - The coverage stop gate is a Claude Code `Stop` hook and an API-chat loop. Codex has a `PreToolUse` guard, but no
   coverage `Stop` hook, so there the rule to keep going is written instructions only.
+- The Stop hook knows a session's runs from the guard hook's record. Without the guard hook it falls back to
+  the latest active run of the data folder, whoever started it. A resumed session with a new session ID is
+  held to its run again from its first AIRT call that names the run.
 - The built-in chat is tested against fake provider servers and a local keychain stub. No paid
   provider account or real OS keychain has been used yet; tool-calling quality depends on the model.
 - Eight common ZAP passive alerts (CSP, clickjacking, X-Content-Type-Options, server banner, and

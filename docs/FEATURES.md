@@ -111,6 +111,8 @@ infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to t
   decisions that Sonnet-, Haiku- and open-model-class models handle well. Pilot prompts use the same packets.
 - **It doesn't stop early.** `coverage_status` reports what's left. In Claude Code a Stop hook, and in the built-in
   chat an auto-continue loop, sends the model back to work until coverage is complete or a hard stop applies.
+  The Stop hook decides on the session's own runs: the runs that Claude Code session named in an AIRT call.
+  Another session's run on the same data folder never holds a session back.
 - **Parallel workers.** The built-in chat can split open cells by class across 2 to 4 workers that share every
   limit, and fall back to other models when a provider rate-limits.
 - **Pilot mode for free and small models.** In the built-in chat AIRT can drive the whole loop itself and give the

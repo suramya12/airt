@@ -1688,14 +1688,33 @@ def _release(store: Store, run_id: str, reason: str) -> None:
         store.emit(run_id, "coverage.gate_released", {"reason": reason})
 
 
-def find_active_run(store: Store) -> str | None:
-    """Latest running or active autonomous run with a live approval and activity in the last 12 hours."""
+def session_runs(session_id) -> list[str] | None:
+    """The runs a client session named in an AIRT call: the guard hook keeps the list per session. None when
+    nothing can be said (no session id, or no guard hook has run on this data folder); an empty list for a
+    session that never called AIRT."""
+    if not session_id:
+        return None
+    from . import guard
+    folder = data_root() / "guard"
+    if not folder.is_dir():
+        return None
+    record = guard._read(guard._session_file(str(session_id)))
+    if record:
+        return [str(r) for r in record.get("runs") or []]
+    return [] if (folder / "heartbeat.json").is_file() else None
+
+
+def find_active_run(store: Store, only: list[str] | None = None) -> str | None:
+    """Latest running or active autonomous run with a live approval and activity in the last 12 hours. `only`
+    narrows the search to these runs."""
     from . import authz
     now = datetime.now(timezone.utc)
     cands = store.conn.execute(
         "SELECT r.run_id, COALESCE((SELECT MAX(ts_utc) FROM events e WHERE e.run_id=r.run_id), r.created_at) last "
         "FROM runs r WHERE r.status NOT IN ('finished','stopped','stopping','paused') ORDER BY last DESC").fetchall()
     for c in cands:
+        if only is not None and c["run_id"] not in only:
+            continue
         try:
             last = datetime.fromisoformat(str(c["last"]).replace("Z", "+00:00"))
             if last.tzinfo is None:
@@ -1713,14 +1732,17 @@ def find_active_run(store: Store) -> str | None:
     return None
 
 
-def gate_decision(store: Store, run_id: str | None = None) -> dict:
+def gate_decision(store: Store, run_id: str | None = None, session_id: str | None = None) -> dict:
     """{'block': bool, 'reason': text, 'run_id': id|None, 'why_allowed': str|None}. Never raises for a
-    missing run: no active run means the stop is allowed."""
+    missing run: no active run means the stop is allowed. With a session id the decision is about the runs that
+    session named, never about another session's run on the same data folder."""
     if os.environ.get("AIRT_NO_STOP_GATE") == "1":
         return {"block": False, "reason": "", "run_id": run_id, "why_allowed": "AIRT_NO_STOP_GATE=1"}
-    run_id = run_id or find_active_run(store)
+    own = None if run_id else session_runs(session_id)
+    run_id = run_id or find_active_run(store, own)
     if not run_id:
-        return {"block": False, "reason": "", "run_id": None, "why_allowed": "no active autonomous run"}
+        return {"block": False, "reason": "", "run_id": None, "why_allowed": "no active autonomous run"
+                + ("" if own is None else " of this session")}
     run, scope = _run_scope(store, run_id)
     if not scope.autonomy.get("stop_gate", True):
         _release(store, run_id, "manifest autonomy.stop_gate is false")
@@ -1754,11 +1776,12 @@ def hook_stop_main(stdin_text: str | None = None) -> int:
     store = None
     try:
         try:
-            json.loads(stdin_text if stdin_text is not None else sys.stdin.read() or "{}")
+            event = json.loads(stdin_text if stdin_text is not None else sys.stdin.read() or "{}")
         except ValueError:
             return 0                                    # malformed input: let the stop through
+        session_id = event.get("session_id") if isinstance(event, dict) else None
         store = Store(data_root())
-        d = gate_decision(store)
+        d = gate_decision(store, session_id=str(session_id) if session_id else None)
         if d["block"]:
             sys.stdout.write(json.dumps({"decision": "block", "reason": d["reason"]}) + "\n")
             sys.stdout.flush()

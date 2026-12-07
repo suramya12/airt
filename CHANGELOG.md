@@ -48,6 +48,13 @@ release keeps the same limits: scope from the manifest, a run-level approval for
   missing limit is tolerated) score a run with the lab's own scorer: `lab/score.py --truth <sheet> --target
   <lab>`. `lab/sheets/README.md` gives the commands and says what is not yet checked against a pinned image. No
   run has been scored on either lab yet.
+- **The Stop hook decides on the session's own run.** With two sessions on one data folder the hook read the
+  latest active run, whoever had started it: a session whose run was at a hard stop was sent back eight times
+  with another run's open cells and next steps on a host outside its scope. The hook now reads the Claude Code
+  session ID and decides on the runs that session named in an AIRT call (the guard hook keeps that list, now
+  with the data folder). A session that never called AIRT is never held. Without a session ID or without the
+  guard's record the hook works as before. The labelled "Related leads" list of the same request is not in
+  this change.
 - **The two outside labs are bench targets.** `python lab/bench.py --model-up <folder> --target juice-shop` (or
   `dvga`) starts the lab alone and fresh from an image pinned by digest, on the lab network with no published
   port, creates the test accounts where the lab has sign-in, and writes the folder a model works in. That

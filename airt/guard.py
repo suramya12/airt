@@ -315,7 +315,8 @@ def decide(event: dict, host: str, env=None) -> tuple[bool, str]:
             return False, (f"{airt_call['op']} is run by the analyst in their own terminal, not from this session. "
                            "Ask them to run it, then check authz_status or waiting.")
         now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-        session.update({"session_id": session_id, "host": host, "cwd": cwd, "seen_at": now})
+        session.update({"session_id": session_id, "host": host, "cwd": cwd, "seen_at": now,
+                        "data_root": str(data_root())})
         if airt_call.get("run_id"):
             session["runs"] = sorted(set(session.get("runs") or []) | {str(airt_call["run_id"])})[-50:]
         if airt_call["op"] == "start_engagement" and not session.get("first_start"):
