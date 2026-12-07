@@ -3,6 +3,67 @@
 What changed for the analyst in each release, newest first. AIRT only tests targets you are authorized to test; every
 release keeps the same limits: scope from the manifest, a run-level approval for active work, secrets never in results or logs.
 
+## Unreleased
+
+- **Not applicable is shown, not said.** In two measured runs a third to a half of the coverage matrix left the
+  work list as "not applicable" on a note alone (143 of 278 cells in one run, 319 of 1015 in the other), and whole
+  classes closed with no request sent. `record_coverage` now refuses `not_applicable` on a page's cell with
+  `not_shown` until one request of that class has reached the cell: a `send_request` with `test_class`,
+  `test_param` and a `test_family`, a sweep entry, an imported tool run or, for the access matrix, a replayed
+  pair. The note then says what the answer showed. A request the firewall blocked shows nothing. The classes
+  AIRT closes by itself (no token, no XML, no GraphQL, no websocket, no SAML or OAuth endpoint seen) and host
+  and service cells, which close on recon evidence, are unchanged. `coverage_status` returns
+  `cells.not_applicable_by` (`automatic`, `shown`, `stated`), and the report's coverage sentence carries the same
+  split; `stated` counts cells an earlier build closed on a note alone. The `depth_not_met` refusal no longer
+  offers `not_applicable` as the way out.
+- **Run isolation.** Two kit folders on one machine share a data folder, and an engagement record was keyed by
+  its ID alone. A second kit that started the same engagement ID pointed the record at its own manifest, and the
+  first kit's approved run went to `stale_manifest` in the middle of its work, with no word on why. An engagement
+  record is now keyed by its ID and the folder its manifest lives in: the first folder keeps the plain ID, any
+  other folder gets a record of its own, and the analyst still sees the manifest's ID everywhere. A run in one
+  folder can no longer change the manifest, the approval or the signed-in browser state of a run in another.
+  `create_manifest` answers `manifest_in_use` while a run of that engagement ID is open and approved, names the
+  run, the kit folder and the ways out, and writes nothing; that covers an overwrite in the same folder too, which
+  used to end the run's own approval. `start_engagement` warns `other_run_open` when another folder has an
+  approved run on the same engagement. When an approval is stale, `authz_status.stale` and the
+  `active_not_authorized` message say which manifest file changed, when, both digests, what last re-pointed the
+  record, and the way out. New analyst command `cleanup_runs`: it lists the runs left in `created` that were never
+  approved and have been idle for an hour, and closes only the ones the analyst names with `--close`.
+- **The data folder under a desktop app.** A client that runs inside a packaged desktop app (the Claude desktop
+  app on Windows) writes below `%LOCALAPPDATA%` into the package's own folder, while the analyst's terminal reads
+  the plain path. The approval command AIRT printed then answered `run_not_found`, and `review_finding` calls
+  missed the run's database. AIRT now resolves the folder a write really lands in and uses that path. Every
+  command it prints for the analyst (`authorize_active`, `decide`, `amend_scope`,
+  `browser_login`, `cleanup_runs`) and every `active_not_authorized` message ends in `--data-root "<folder>"`
+  whenever a plain terminal in the kit would not reach that folder by itself. `run_not_found` and
+  `finding_not_found` name the folder searched, how many runs it holds and the latest one. A missing input now
+  says what the operation is for, and an input that is a choice lists its values (`review_finding`: `confirmed |
+  false_positive | reopen`). `review_finding` reads the status back from the database on a fresh connection,
+  returns it as `read_back` with the folder, and fails with `review_not_stored` if it is not there. `doctor` says
+  when the data folder is not the one a plain terminal reads. The exit code 255 reported for a successful call
+  with `--data-root` did not reproduce; a test now runs the launcher that way and pins exit code 0. Also fixed:
+  the built-in chat's approval hint held a bell character where a backslash was meant.
+- **Answer sheets for two outside labs.** `lab/sheets/juice-shop.yaml` (16 core classes) and
+  `lab/sheets/dvga.yaml` (18 scenarios; the five denial-of-service scenarios are not counted and a report of a
+  missing limit is tolerated) score a run with the lab's own scorer: `lab/score.py --truth <sheet> --target
+  <lab>`. `lab/sheets/README.md` gives the commands and says what is not yet checked against a pinned image. No
+  run has been scored on either lab yet.
+- **The Stop hook decides on the session's own run.** With two sessions on one data folder the hook read the
+  latest active run, whoever had started it: a session whose run was at a hard stop was sent back eight times
+  with another run's open cells and next steps on a host outside its scope. The hook now reads the Claude Code
+  session ID and decides on the runs that session named in an AIRT call (the guard hook keeps that list, now
+  with the data folder). A session that never called AIRT is never held. Without a session ID or without the
+  guard's record the hook works as before. The labelled "Related leads" list of the same request is not in
+  this change.
+- **The two outside labs are bench targets.** `python lab/bench.py --model-up <folder> --target juice-shop` (or
+  `dvga`) starts the lab alone and fresh from an image pinned by digest, on the lab network with no published
+  port, creates the test accounts where the lab has sign-in, and writes the folder a model works in. That
+  folder and AIRT's image for the model hold nothing of the answer sheet. `--model-score` scores the run with
+  the sheet and writes the lab image beside the AIRT commit. Tried against the pinned images on 2026-12-07: both
+  containers start under the lab's restrictions and answer on the lab network, `--model-up` for Juice Shop runs
+  to the end, both accounts are created (201) and the sign-in journey ends signed in for each. Not tried:
+  `--model-up` for DVGA to the end, and `--model-score` on a real run.
+
 ## 2.6.4 (2026-12-06)
 
 - **Hypothesis ledger.** The model now writes down its own ideas about a target before testing them. `hypothesis`

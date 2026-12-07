@@ -243,10 +243,17 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   heavy operations answer in a brief view; pass `view: "full"` when you need the detail the result says it cut
   (with the launcher, `--view brief` gives the same brief view).
 - Work every cell: `send_request` with `test_class` and `test_param`, then `record_coverage` (`tested_clean`,
-  `vulnerable`, `not_applicable` with a reason, `blocked` with the refusal code; a surface that only answers a
+  `vulnerable`, `not_applicable`, `blocked` with the refusal code; a surface that only answers a
   session the run does not have and cannot gain is `blocked` with `needs_session`, never `tested_clean`; once the
   run has had a session, `needs_session` is refused and the cell is tested with it; a session that is gone is opened
   again first). `tested_clean` and `vulnerable` need evidence from a request to that surface.
+- **Not applicable is shown, not said.** `not_applicable` is refused with `not_shown` until one request of that
+  class has reached the cell: `send_request` with `test_class`, `test_param` and a `test_family`, or a sweep. Read
+  the answer first. If it shows the class has nothing to work on there, record `not_applicable` and say in the
+  note what the answer showed; if it shows anything else, go on to the depth floor. Never use it to get past a
+  floor or to shorten the work list. AIRT closes by itself the classes whose technology the run never saw (no
+  token, no XML, no GraphQL endpoint): leave those alone. A request AIRT refuses makes the cell `blocked` with
+  that code. Host and service cells keep their own rule (recon evidence).
 - **A `blocked` cell is a cell that was not tested.** `coverage_status.cells.summary` counts four states: `tested`,
   `not_applicable`, `not_tested` (with `not_tested_by_reason`) and `open`. Say them that way: never call a
   `blocked` cell closed, done or clean, and give the analyst the share tested (`tested` of `applies`). Cells
@@ -425,6 +432,20 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   otherwise). After that, active operations answer `active_not_authorized` and `authz_status` gives the reason
   `expired`. Tell the analyst once to run `authorize_active` again, go on with passive work, and check
   `authz_status` before the next active step.
+- **Give the analyst the command as AIRT prints it.** A command for the analyst (`authorize_active`, `decide`,
+  `review_finding`, `amend_scope`, `browser_login`) may end in `--data-root "<folder>"`: your client and the
+  analyst's terminal do not always read the same data folder (a desktop app keeps its own). Copy the command
+  whole, with that part; when you write one yourself, add the `--data-root` that `authz_status.next_action`
+  shows. `run_not_found` and `finding_not_found` name the folder that was searched and what it holds: pass that
+  on, never guess another folder.
+- **One engagement, one manifest, one approval.** `create_manifest` answers `manifest_in_use` when a run of that
+  engagement ID is open and approved, in this kit folder or another one that shares the data folder. Nothing was
+  written and the approved run is untouched. The refusal names the run and the ways out; choosing one is the
+  analyst's step, so stop and tell them. Never pick another scope ID yourself to get past it. For more origins or
+  paths inside your own run use `request_scope_amendment`. When `authz_status` gives the reason `stale_manifest`,
+  its `stale` block says which manifest file changed and when: tell the analyst that, once, and never edit or
+  rewrite a manifest to repair it. A `start_engagement` warning `other_run_open` means another kit folder has an
+  approved run on the same engagement: report it in your first reply.
 - **Hop limit.** `hop_limit` in the manifest is how many steps a chain of findings may take. Past it
   `propose_finding` answers `hop_limit`: record the untaken step with `record_stop_line` (`why_stopped: hop_limit`)
   and tell the analyst. Do not look for another way to continue the chain.

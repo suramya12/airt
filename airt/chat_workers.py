@@ -84,7 +84,8 @@ def worker_text(run_id: str, owned, resumed: bool = False) -> str:
 
 def worker_nudge(run_id: str, owned) -> str:
     return (f"Your classes ({', '.join(owned)}) still have open cells. Keep testing them, or close them with "
-            "record_coverage (not_applicable with a reason, blocked with the refusal). Some of them:\n"
+            "record_coverage (not_applicable after one request of the class showed it has nothing to work on "
+            "there, blocked with the refusal). Some of them:\n"
             + owned_cells(run_id, owned))
 
 

@@ -759,6 +759,49 @@ def depth_state(store: Store, run_id: str, surface_id: str, param: str, vuln_cla
             "missing": [f for f in fams if f not in tried], "met": len(tried & set(fams)) >= need}
 
 
+INFRA_METHODS = ("HOST", "SERVICE")
+
+
+def class_tried(store: Store, run_id: str, surface_id: str, param: str, vuln_class: str, evidence_ids=(),
+                matrix_json=None) -> bool:
+    """Whether the run looked for this class at this cell at least once. A cell may be called not applicable only
+    after that: the answer to one request of the class is what shows the class has nothing to work on there. A
+    class with families needs a counted family (a request with test_family, a sweep entry, an imported tool run); a
+    class without families needs evidence a request with test_class attached to the cell, or a recorded access
+    pair. A request the firewall blocked is never counted, so it never shows anything."""
+    if store.conn.execute(
+            "SELECT 1 FROM coverage_attempts WHERE run_id=? AND surface_id=? AND vuln_class=? AND (param=? OR "
+            "source='tool') LIMIT 1", (run_id, surface_id, vuln_class, param)).fetchone():
+        return True
+    if any(tool_families(tool, vuln_class) for tool in (_shell_tool(store, ev) for ev in evidence_ids) if tool):
+        return True
+    if matrix_json:
+        return True
+    if class_families(vuln_class):
+        return False
+    cell = store.conn.execute("SELECT evidence_ids FROM coverage WHERE run_id=? AND surface_id=? AND param=? AND "
+                              "vuln_class=?", (run_id, surface_id, param, vuln_class)).fetchone()
+    return bool(cell and json.loads(cell["evidence_ids"] or "[]"))
+
+
+def not_applicable_by(store: Store, run_id: str) -> dict:
+    """How each not applicable cell got there: `automatic` (AIRT closed it: the run never saw the technology),
+    `shown` (the model recorded it after a request of the class at that cell, or it is a host or service cell,
+    which closes on recon evidence) and `stated` (a note and no request; only runs of an earlier build hold these)."""
+    out = {"automatic": 0, "shown": 0, "stated": 0}
+    for r in store.conn.execute(
+            "SELECT c.surface_id, c.param, c.vuln_class, c.note, c.matrix_json, s.method FROM coverage c JOIN surface s "
+            "ON s.run_id=c.run_id AND s.id=c.surface_id WHERE c.run_id=? AND c.status='not_applicable'", (run_id,)):
+        if str(r["note"] or "").startswith(AUTO_NA):
+            out["automatic"] += 1
+        elif r["method"] in INFRA_METHODS or class_tried(store, run_id, r["surface_id"], r["param"],
+                                                         r["vuln_class"], (), r["matrix_json"]):
+            out["shown"] += 1
+        else:
+            out["stated"] += 1
+    return out
+
+
 # ------------------------------------------------------------------ sessions
 def session_names(store: Store, run_id: str) -> list[str]:
     """Names of every session the run holds, the ones `session_list` shows: cookie jars (account:, manual:, captured:,
@@ -1124,6 +1167,7 @@ def status_data(store: Store, run_id: str, limit: int = 30, classes=None) -> dic
             "cells": {"total": sum(totals.values()), "by_status": totals, "summary": honest_counts(totals),
                       "not_tested_by_reason": untested, "by_class": by_class,
                       "family_attempts": attempts,
+                      "not_applicable_by": not_applicable_by(store, run_id),
                       "auto_not_applicable": store.conn.execute(
                           "SELECT COUNT(*) FROM coverage WHERE run_id=? AND status='not_applicable' AND note LIKE "
                           "'auto: not applicable - %'", (run_id,)).fetchone()[0]},
@@ -1329,7 +1373,9 @@ def _check_matrix(store: Store, run_id: str, s, raw, status: str, bad) -> tuple[
     "the surface (run_shell evidence is accepted when the note names the tool and the URL; tested_clean without "
     "evidence_ids takes the requests AIRT counted for that cell, such as a sweep's); vulnerable also "
     "needs finding_id (the affected URL is added to that finding); not_applicable needs a note of at least "
-    "15 characters saying why; blocked needs a note naming the refusal (out_of_scope, budget_exhausted, ...; "
+    "15 characters saying what the answer showed, and is refused with not_shown until one request of that class "
+    "has reached the cell (send_request with test_class, test_param and test_family, or a sweep); "
+    "blocked needs a note naming the refusal (out_of_scope, budget_exhausted, ...; "
     "needs_session when the surface only answers a signed-in session the run does not have: such a cell was not "
     "tested, so never record it tested_clean). "
     "tested_clean is refused with depth_not_met until requests to that surface, parameter and class (send_request "
@@ -1453,7 +1499,8 @@ def _record_cells(run_id, cells, dry_run=False, rejected=None):
                         f"families before tested_clean ({len(d['tried'])} tried: {d['tried'] or 'none'}). Missing "
                         f"families: {d['missing']}. Send requests with test_class={cls}, test_param and "
                         "test_family for them (the skill " + playbook_skill(cls) + " describes each), then record "
-                        "again; if the class cannot apply here use not_applicable with a reason." + fw,
+                        "again. not_applicable is for a class that has nothing to work on here, shown by a request "
+                        "of the class; it is not a way past the floor." + fw,
                         "depth_not_met")
                 depth = "met"
             fid = str(c.get("finding_id") or "").strip() or None
@@ -1466,6 +1513,18 @@ def _record_cells(run_id, cells, dry_run=False, rejected=None):
                     raise bad(f"finding {fid} is {f['review_status']}; use a live finding")
             if status == "not_applicable" and len(note) < 15:
                 raise bad("not_applicable needs a note of at least 15 characters saying why")
+            if status == "not_applicable" and s["method"] not in INFRA_METHODS and not class_tried(
+                    store, run_id, sid, param, cls, ids, cell["matrix_json"]):
+                fams = [f["id"] for f in class_families(cls)]
+                how = (f"test_class={cls}, test_param={param} and a test_family ({', '.join(fams)})" if fams else
+                       f"test_class={cls} and test_param={param}")
+                raise OpError(
+                    f"cells[{i}]: not_shown: no request of class {cls} has reached this cell, so nothing shows the "
+                    f"class does not apply here. Send one first (send_request with {how}; sweep_surface or "
+                    "sweep_param where the class has a sweep), read the answer, then record not_applicable with "
+                    "what it showed, or go on to the depth floor. AIRT closes by itself the classes whose "
+                    "technology the run never saw. A request that is refused makes the cell blocked with that "
+                    "refusal code, never not_applicable.", "not_shown")
             if status == "blocked":
                 hay = (note + " " + " ".join(json.dumps(findings.evidence_request(store, e) or {}) for e in ids)).lower()
                 if not note or not any(t in hay for t in REFUSALS):
@@ -1629,14 +1688,33 @@ def _release(store: Store, run_id: str, reason: str) -> None:
         store.emit(run_id, "coverage.gate_released", {"reason": reason})
 
 
-def find_active_run(store: Store) -> str | None:
-    """Latest running or active autonomous run with a live approval and activity in the last 12 hours."""
+def session_runs(session_id) -> list[str] | None:
+    """The runs a client session named in an AIRT call: the guard hook keeps the list per session. None when
+    nothing can be said (no session id, or no guard hook has run on this data folder); an empty list for a
+    session that never called AIRT."""
+    if not session_id:
+        return None
+    from . import guard
+    folder = data_root() / "guard"
+    if not folder.is_dir():
+        return None
+    record = guard._read(guard._session_file(str(session_id)))
+    if record:
+        return [str(r) for r in record.get("runs") or []]
+    return [] if (folder / "heartbeat.json").is_file() else None
+
+
+def find_active_run(store: Store, only: list[str] | None = None) -> str | None:
+    """Latest running or active autonomous run with a live approval and activity in the last 12 hours. `only`
+    narrows the search to these runs."""
     from . import authz
     now = datetime.now(timezone.utc)
     cands = store.conn.execute(
         "SELECT r.run_id, COALESCE((SELECT MAX(ts_utc) FROM events e WHERE e.run_id=r.run_id), r.created_at) last "
         "FROM runs r WHERE r.status NOT IN ('finished','stopped','stopping','paused') ORDER BY last DESC").fetchall()
     for c in cands:
+        if only is not None and c["run_id"] not in only:
+            continue
         try:
             last = datetime.fromisoformat(str(c["last"]).replace("Z", "+00:00"))
             if last.tzinfo is None:
@@ -1654,14 +1732,17 @@ def find_active_run(store: Store) -> str | None:
     return None
 
 
-def gate_decision(store: Store, run_id: str | None = None) -> dict:
+def gate_decision(store: Store, run_id: str | None = None, session_id: str | None = None) -> dict:
     """{'block': bool, 'reason': text, 'run_id': id|None, 'why_allowed': str|None}. Never raises for a
-    missing run: no active run means the stop is allowed."""
+    missing run: no active run means the stop is allowed. With a session id the decision is about the runs that
+    session named, never about another session's run on the same data folder."""
     if os.environ.get("AIRT_NO_STOP_GATE") == "1":
         return {"block": False, "reason": "", "run_id": run_id, "why_allowed": "AIRT_NO_STOP_GATE=1"}
-    run_id = run_id or find_active_run(store)
+    own = None if run_id else session_runs(session_id)
+    run_id = run_id or find_active_run(store, own)
     if not run_id:
-        return {"block": False, "reason": "", "run_id": None, "why_allowed": "no active autonomous run"}
+        return {"block": False, "reason": "", "run_id": None, "why_allowed": "no active autonomous run"
+                + ("" if own is None else " of this session")}
     run, scope = _run_scope(store, run_id)
     if not scope.autonomy.get("stop_gate", True):
         _release(store, run_id, "manifest autonomy.stop_gate is false")
@@ -1695,11 +1776,12 @@ def hook_stop_main(stdin_text: str | None = None) -> int:
     store = None
     try:
         try:
-            json.loads(stdin_text if stdin_text is not None else sys.stdin.read() or "{}")
+            event = json.loads(stdin_text if stdin_text is not None else sys.stdin.read() or "{}")
         except ValueError:
             return 0                                    # malformed input: let the stop through
+        session_id = event.get("session_id") if isinstance(event, dict) else None
         store = Store(data_root())
-        d = gate_decision(store)
+        d = gate_decision(store, session_id=str(session_id) if session_id else None)
         if d["block"]:
             sys.stdout.write(json.dumps({"decision": "block", "reason": d["reason"]}) + "\n")
             sys.stdout.flush()

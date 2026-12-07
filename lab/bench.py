@@ -20,6 +20,8 @@ A model run, with a person at the desk for the approval popup:
     (open DIR in Claude Code with the model to measure, and give it PROMPT.md; approve the popup when asked)
     python lab/bench.py --model-score NAME --target shop --n 1    score the last run as run 1 of model NAME
     (--target is infra, shop, notes or portal; infra when left out)
+    (--target juice-shop or dvga: an outside lab, started alone and fresh from its pinned image, scored with its
+    answer sheet in lab/sheets/)
     python lab/bench.py --model-summary                   the spread over the scored runs of each model
 
 AIRT runs in a container inside the lab network here too. Claude Code reaches it with `docker exec`, and the
@@ -49,6 +51,21 @@ TARGETS = {
     "notes": {"url": "http://notes.lab.test:3000", "scope": "lab-notes", "profile": "lab", "assess": APP},
     "portal": {"url": "http://portal.lab.test", "scope": "lab-portal", "profile": "none", "assess": APP},
 }
+# Outside labs: public training applications, pinned in docker-compose.yml (profile `outside`), each scored with
+# its answer sheet in lab/sheets/. `register` is the request that creates a test account (lab/seed.json, key
+# `outside`), the way a client hands a tester two accounts.
+OUTSIDE = {
+    "juice-shop": {"url": "http://juice-shop.outside.test:3000", "scope": "lab-juice-shop", "profile": "outside",
+                   "assess": APP, "service": "juice-shop", "sheet": "juice-shop.yaml",
+                   "register": {"path": "/api/Users", "body": {"email": "{username}", "password": "{password}",
+                                                               "passwordRepeat": "{password}"}}},
+    "dvga": {"url": "http://dvga.outside.test:5013", "scope": "lab-dvga", "profile": "none", "assess": APP,
+             "service": "dvga", "sheet": "dvga.yaml"},
+}
+ALL_TARGETS = {**TARGETS, **OUTSIDE}
+SHEETS = LAB / "sheets"
+RESULTS_DIR = LAB / "results"
+PROFILES = ["--profile", "tools", "--profile", "model", "--profile", "outside"]
 MODEL = "airt-lab-model"                      # container_name of the airt-model service
 MODEL_DATA = f"{SHARED}/model-data"           # its AIRT_DATA_ROOT
 MARKER = ".airt-model-kit"
@@ -78,7 +95,7 @@ def commit() -> str:
 
 def lab_running() -> bool:
     """True when lab containers are up already. A lab somebody else started is never torn down by a run."""
-    done = run(COMPOSE + ["--profile", "tools", "--profile", "model", "ps", "-q"], check=False, capture=True)
+    done = run(COMPOSE + PROFILES + ["ps", "-q"], check=False, capture=True)
     return done.returncode == 0 and bool((done.stdout or "").strip())
 
 
@@ -143,7 +160,7 @@ def write_kit(folder: Path, stamp: str, target: str = "infra") -> Path:
                                  encoding="utf-8")
     for name in ("AGENTS.md", "CLAUDE.md"):
         shutil.copyfile(KIT / name, folder / name)
-    (folder / "PROMPT.md").write_text((LAB / "model-prompt.md").read_text(encoding="utf-8").format(**TARGETS[target]),
+    (folder / "PROMPT.md").write_text((LAB / "model-prompt.md").read_text(encoding="utf-8").format(**ALL_TARGETS[target]),
                                       encoding="utf-8", newline="\n")
     for name, text in LAUNCHERS.items():
         (folder / name).write_text(text, encoding="utf-8", newline="\n")
@@ -175,9 +192,16 @@ def model_up(folder: Path, target: str = "infra") -> int:
     stamp = commit()
     env = {**os.environ, "AIRT_LAB_COMMIT": stamp, **display_env()}
     runner_image()
-    run(COMPOSE + ["up", "-d", "--build"], env=env)
-    verify()
+    lab = OUTSIDE.get(target)
+    if lab:                                   # this lab alone, from its pinned image, with no earlier run's state
+        run(COMPOSE + ["--profile", "outside", "up", "-d", "--build", "--force-recreate", "dns", lab["service"]],
+            env=env)
+    else:
+        run(COMPOSE + ["up", "-d", "--build"], env=env)
+        verify()
     run(COMPOSE + ["--profile", "model", "up", "-d", "--build", "airt-model"], env=env)
+    if lab:
+        prepare(lab)
     popup = run(["docker", "exec", "-i", MODEL, "python", "-c",
                  "from airt.trust.provider import get_platform_provider as g; print(g().name)"],
                 check=False, capture=True).stdout.strip()
@@ -195,6 +219,50 @@ def model_up(folder: Path, target: str = "infra") -> int:
           "When it asks for approval, run the command it names in that folder; the popup opens on this desktop.\n"
           f"Afterwards: python lab/bench.py --model-score <model name> --target {target} --n <1, 2, 3>")
     return 0
+
+
+# Runs in the model container: waits until the lab answers, then creates the test accounts. The passwords are
+# read there (lab/seed.json), never passed on a command line. An account that exists already is left alone.
+PREPARE = """
+import json, sys, time, urllib.error, urllib.request
+url, register = sys.argv[1], json.loads(sys.argv[2])
+for n in range(60):
+    try:
+        urllib.request.urlopen(url, timeout=5)
+        break
+    except urllib.error.HTTPError:
+        break
+    except OSError:
+        time.sleep(3)
+else:
+    sys.exit("no answer from " + url)
+made = []
+if register:
+    users = json.load(open("/airt/lab/seed.json", encoding="utf-8"))["outside"]
+    for alias, user in sorted(users.items()):
+        body = {k: v.format(**user) for k, v in register["body"].items()}
+        req = urllib.request.Request(url + register["path"], json.dumps(body).encode(),
+                                     {"Content-Type": "application/json"})
+        try:
+            made.append(alias + " " + str(urllib.request.urlopen(req, timeout=20).status))
+        except urllib.error.HTTPError as e:
+            made.append(alias + " " + str(e.code))
+print(json.dumps({"up": url, "accounts": made}))
+"""
+
+
+def prepare(lab: dict) -> None:
+    """The lab answers and its test accounts exist, before a model sees it."""
+    done = run(["docker", "exec", "-i", MODEL, "python", "-c", PREPARE, lab["url"],
+                json.dumps(lab.get("register") or {})], capture=True)
+    print((done.stdout or "").strip())
+
+
+def lab_image(service: str) -> str:
+    """The pinned image of an outside lab: a number is only comparable on the same build."""
+    import yaml
+    compose = yaml.safe_load((Path(__file__).resolve().parent / "docker-compose.yml").read_text(encoding="utf-8"))
+    return compose["services"][service]["image"]
 
 
 QUERY = """
@@ -238,11 +306,15 @@ def model_score(model: str, n: int, run_id: str | None, target: str = "infra") -
     sys.path.insert(0, str(LAB))
     import score
     events = info["events"]
-    result = score.score(report, score.load_truth(), target, model=model, commit=commit(),
+    lab = OUTSIDE.get(target)
+    truth = score.load_truth(SHEETS / lab["sheet"]) if lab else score.load_truth()
+    result = score.score(report, truth, target, model=model, commit=commit(),
                          seconds=_seconds(info["started"], info["ended"]))
     result.update({"run": n, "run_id": info["run_id"], "run_status": info["status"], "requests": info["requests"],
                    "refused_by_scope": events.get("scope.blocked", 0), "refused_by_guard": events.get("guard.blocked", 0)})
-    out = LAB / "results"
+    if lab:
+        result["lab_image"] = lab_image(lab["service"])
+    out = RESULTS_DIR
     out.mkdir(exist_ok=True)
     name = f"model-{target}-{slug(model)}-{n}"
     (out / f"{name}.json").write_text(json.dumps(result, indent=1) + "\n", encoding="utf-8", newline="\n")
@@ -287,11 +359,12 @@ def main(argv=None) -> int:
     ap.add_argument("--n", type=int, default=1, help="with --model-score: the number of this run (1, 2, 3)")
     ap.add_argument("--run-id", help="with --model-score: the run to score (default: the last one)")
     ap.add_argument("--model-summary", action="store_true", help="the spread over the scored model runs")
-    ap.add_argument("--target", choices=sorted(TARGETS), default="infra",
-                    help="with --model-up and --model-score: the lab target the model assesses (default infra)")
+    ap.add_argument("--target", choices=sorted(ALL_TARGETS), default="infra",
+                    help="with --model-up and --model-score: the lab target the model assesses (default infra); "
+                         "juice-shop and dvga are outside labs")
     a = ap.parse_args(argv)
     if a.down:
-        run(COMPOSE + ["--profile", "tools", "--profile", "model", "down", "-v", "--remove-orphans"])
+        run(COMPOSE + PROFILES + ["down", "-v", "--remove-orphans"])
         return 0
     if a.model_up:
         return model_up(Path(a.model_up), a.target)
@@ -319,7 +392,7 @@ def main(argv=None) -> int:
         print("the lab is left running" + ("" if a.keep else " (it was up before this run)")
               + "; stop it with: python lab/bench.py --down")
     else:
-        run(COMPOSE + ["--profile", "tools", "--profile", "model", "down", "-v", "--remove-orphans"])
+        run(COMPOSE + PROFILES + ["down", "-v", "--remove-orphans"])
     return status
 
 

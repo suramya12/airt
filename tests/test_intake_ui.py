@@ -8,6 +8,7 @@ import pytest
 from playwright.sync_api import expect, sync_playwright
 
 from airt import bridge, ui
+from airt.common import data_root_flag
 from airt.store import Store
 
 from .test_builtin_chat import http, running
@@ -39,7 +40,7 @@ def test_intake_creates_run_without_model_or_target_traffic(workspace, monkeypat
         assert run["checklist"]["name"] == "checklist-wstg-blackbox.csv"
         assert run["rows"]["total"] > 0
         launcher = ".\\airt.cmd" if os.name == "nt" else "./airt.sh"
-        command = f"{launcher} authorize_active --run-id {run['run_id']}"
+        command = f"{launcher} authorize_active --run-id {run['run_id']}{data_root_flag()}"
         assert run["approval_command"] == command
         ok, manifest = invoke("describe_scope", {"scope_id": run["scope_id"]})
         assert ok and manifest["authorization_ref"] == reference
@@ -143,7 +144,7 @@ def test_intake_accepts_autonomy_full_and_auto_active_testing(workspace):
         approval = json.loads(http(server, "/panel", {"id": chat["id"], "action": "authz_status"})[1])
         # the analyst still has to approve the run in the popup: nothing is authorized by the form
         assert approval["autonomy"] == "full" and approval["model_requests"] and not approval["authorized"]
-        assert approval["approval_command"].endswith(f"authorize_active --run-id {run['run_id']}")
+        assert approval["approval_command"].endswith(f"authorize_active --run-id {run['run_id']}{data_root_flag()}")
 
 
 # --------------------------------------------------------------------------- pilot panel endpoints
@@ -272,7 +273,7 @@ def test_real_engine_on_an_unapproved_run_reports_the_analyst_command(workspace,
         assert http(server, "/pilot/start", {"run_id": run_id})[0] == 200
         done = wait_for(lambda: (lambda v: v if v["summary"] else None)(progress(server, run_id)))
         assert done["summary"]["stopped"] == "preflight"
-        assert done["summary"]["command"].endswith(f"authorize_active --run-id {run_id}")
+        assert done["summary"]["command"].endswith(f"authorize_active --run-id {run_id}{data_root_flag()}")
         assert any(e["stage"] == "preflight" and not e["ok"] for e in done["events"])
 
 

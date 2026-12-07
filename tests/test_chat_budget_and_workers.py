@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from airt import bridge, chat_workers, coverage, ops, providers, redact, review_chat
-from airt.common import OpError
+from airt.common import OpError, data_root_flag
 from airt.login import login_session
 from airt.proxy import ScopeProxy
 from airt.scope import load_manifest
@@ -136,7 +136,7 @@ def test_request_browser_login_only_records_a_waiting_item(workspace):
                                              "reason": "The admin account uses SSO with MFA"})
     assert out["session"] == "manual:admin"
     assert out["command"] == (f".\\airt.ps1 browser_login --run-id {run_id} --name admin "
-                              f"--url '{ws.target}/login?next=1'")
+                              f"--url '{ws.target}/login?next=1'{data_root_flag()}")
     (item,) = ops.call("waiting", {"run_id": run_id})["login_requests"]
     assert item["session"] == "manual:admin" and item["reason"].startswith("The admin account")
     assert ops.call("session_list", {"run_id": run_id})["sessions"] == []        # nothing was opened or created
@@ -403,9 +403,10 @@ def owned_by(body):
     return m.group(1).split(", ") if m else None
 
 
-def cell(c, note="closed by a fake worker in the test"):
+def cell(c, note="blocked: closed by a fake worker in the test"):
+    # A fake worker sends nothing, so it cannot call a cell not applicable (not_shown): it records it not tested.
     return {"surface_id": c["surface_id"], "param": c["param"], "vuln_class": c["vuln_class"],
-            "status": "not_applicable", "note": note}
+            "status": "blocked", "note": note}
 
 
 def test_three_concurrent_workers_split_the_classes_and_finish(pretend, workspace, local, monkeypatch):

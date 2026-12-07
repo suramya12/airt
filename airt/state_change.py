@@ -15,7 +15,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 
 from . import decisions, redact
-from .common import OpError, data_root, launcher
+from .common import OpError, data_root, data_root_flag, launcher
 from .ops import op
 from .probe import MAX_BODY, _headers
 from .scope import load_manifest
@@ -168,7 +168,7 @@ def propose(run_id, finding_id, request, undo, category):
                     "request_sha256": digest, "standing": grant,
                     "note": standing.note(grant) + " One send_request with state_changing true and this "
                             "finding_id is allowed."}
-        command = f"{launcher()} decide --decision-id {d['id']}"
+        command = f"{launcher()} decide --decision-id {d['id']}{data_root_flag()}"
         return {"run_id": run_id, "decision_id": d["id"], "finding_id": str(finding_id), "status": "pending",
                 "request_sha256": digest, "waiting_for": "the analyst", "command": command,
                 "note": "Ask the analyst to run this command in their own terminal and approve the popup. After that "

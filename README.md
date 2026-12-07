@@ -49,12 +49,14 @@ flowchart TD
     Cell["A surface, parameter and applicable class"] --> Open["Open"]
     Open --> Evidence["Matching evidence"]
     Evidence -->|Clean depth floor met or finding linked| Tested["Tested: clean or vulnerable"]
-    Open -->|Record why the class does not apply| NA["Not applicable"]
+    Open -->|One request of the class shows it has nothing to work on| NA["Not applicable"]
     Open -->|Record a refusal| Skipped["Not tested"]
 ```
 
 A clean result needs evidence that meets the class's depth floor, the minimum number of distinct test families.
-A vulnerable cell needs evidence and a linked finding. AIRT reports the share of applicable cells tested.
+A vulnerable cell needs evidence and a linked finding. A cell is recorded not applicable only after one request of
+the class reached it (`not_shown` until then); AIRT itself closes the classes whose technology the run never saw.
+AIRT reports the share of applicable cells tested.
 Checklist rows have their own states and verdicts.
 
 - **Payload sweeps** use deterministic detectors. A strong signal becomes a candidate after it repeats and a fresh

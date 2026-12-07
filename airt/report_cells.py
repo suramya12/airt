@@ -54,8 +54,13 @@ def cells_sentence(cells: dict) -> str:
     reasons = ", ".join(f"{k} {v}" for k, v in cells["not_tested_by_reason"].items())
     share = (f" Tested {s['tested']} of the {s['applies']} cells that apply ({s['tested_percent']}%)."
              if s["applies"] else "")
+    how = cells.get("not_applicable_by") or {}
+    split = ", ".join(f"{label} {how[k]}" for k, label in (
+        ("automatic", "closed by AIRT"), ("shown", "after a request of the class"),
+        ("stated", "stated with no request")) if how.get(k))
     return (f"Test cells: {cells['total']}. Tested: {s['tested']} (clean {by.get('tested_clean', 0)}, vulnerable "
-            f"{by.get('vulnerable', 0)}). Not applicable: {s['not_applicable']}. Not tested: {s['not_tested']}"
+            f"{by.get('vulnerable', 0)}). Not applicable: {s['not_applicable']}" + (f" ({split})" if split else "")
+            + f". Not tested: {s['not_tested']}"
             + (f" ({reasons})" if reasons else "") + f". Open: {s['open']}." + share)
 
 

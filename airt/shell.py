@@ -21,7 +21,7 @@ import sys
 
 from . import authz, evidence, redact, runner, sessions, toolbelt
 from .adapters.burp import chain_active
-from .common import OpError, data_root
+from .common import OpError, data_root, data_root_flag
 from .ops import op
 from .proxy import ScopeProxy
 from .scope import load_manifest
@@ -145,7 +145,7 @@ def run_shell(run_id, command=None, purpose=None, timeout_s=None, row_id=None, s
         ok, reason, _ = authz.is_authorized(store, run, "active")
         if not ok:
             raise OpError(f"autonomous mode needs the analyst's run approval ({reason}); ask them to run "
-                          f"`authorize_active --run-id {run_id}`", "active_not_authorized")
+                          f"`authorize_active --run-id {run_id}{data_root_flag()}`", "active_not_authorized")
         if run["status"] in ("paused", "stopping", "stopped"):
             raise OpError(f"run {run_id} is {run['status']}; nothing runs until it is resumed", "run_not_active")
         ok, why = scope.check_window()

@@ -126,6 +126,19 @@ def tolerated(finding: dict, target: str, truth: dict, by_cwe: dict[str, set[str
     return False
 
 
+FALSE_POSITIVE_COST = 2          # issues a validated false positive takes off: it costs more than a miss
+
+
+def pentest_score(issues_total: int, found: int, false_positives: list[dict]) -> int | None:
+    """0 to 100 for one run: the planted issues found and validated, less FALSE_POSITIVE_COST for every
+    validated finding that matches nothing, over the issues planted. A proposed finding that matches nothing is
+    listed and costs nothing: only what AIRT's re-check validated is counted, for and against."""
+    if not issues_total:
+        return None
+    wrong = sum(1 for f in false_positives if f.get("validated"))
+    return max(0, round(100 * (found - FALSE_POSITIVE_COST * wrong) / issues_total))
+
+
 def score(report: dict, truth: dict, target: str, by_cwe: dict[str, set[str]] | None = None, **meta) -> dict:
     """Match the findings of one run against the issues planted on `target`."""
     by_cwe = cwe_classes() if by_cwe is None else by_cwe
@@ -158,6 +171,7 @@ def score(report: dict, truth: dict, target: str, by_cwe: dict[str, set[str]] | 
     claimed = len(found) + len(unvalidated)
     return {"schema": SCHEMA, "target": target, **{k: v for k, v in meta.items() if v is not None},
             "issues_total": len(mine), "findings_total": len(claims),
+            "pentest_score": pentest_score(len(mine), len(found), false_positives),
             "found": found, "found_unvalidated": unvalidated, "missed": missed,
             "false_positives": false_positives, "duplicates": duplicates, "tolerated": tolerated_,
             "outside_target": outside,
@@ -288,6 +302,8 @@ def spread(results: list[dict]) -> dict:
     times = {i: sum(i in r["found"] for r in results) for i in ids}
     return {"schema": SCHEMA + "-spread", "target": results[0]["target"], "model": results[0].get("model"),
             "runs": len(results), "issues_total": results[0]["issues_total"],
+            "pentest_score": line([pentest_score(r["issues_total"], len(r["found"]), r["false_positives"])
+                                   for r in results]),
             "found": line([len(r["found"]) for r in results]),
             "false_positives": line([len(r["false_positives"]) for r in results]),
             "seconds": line([r.get("seconds") for r in results]),
@@ -300,6 +316,8 @@ def spread(results: list[dict]) -> dict:
 
 def table(result: dict) -> str:
     rows = [("target", result["target"]), ("model", result.get("model") or "none (scripted)"),
+            ("pentest score (0-100)", pentest_score(result["issues_total"], len(result["found"]),
+                                                    result["false_positives"])),
             ("planted issues", result["issues_total"]), ("found", len(result["found"])),
             ("found, not validated", len(result["found_unvalidated"])), ("missed", len(result["missed"])),
             ("false positives", len(result["false_positives"])), ("duplicates", len(result["duplicates"])),

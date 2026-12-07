@@ -192,6 +192,8 @@ def create_manifest(project, scope_id, origins, authorization_ref, environment,
     dest = projects_dir() / project / "engagements" / f"{scope_id}.yaml"
     if dest.exists() and not truthy(overwrite):
         raise OpError(f"manifest already exists: {dest} (pass overwrite to replace)", "exists")
+    from . import isolation
+    isolation.guard_manifest_write(str(scope_id), dest)     # never under an open approved run of this engagement
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(".yaml.tmp")
     header = (f"# Engagement manifest written by AIRT intake. Authorization: {authorization_ref}\n"

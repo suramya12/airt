@@ -167,6 +167,32 @@ services:
     networks:
       inner: {ipv4_address: 10.78.0.34, aliases: [records-old.corp.test]}
 
+  # ------------------------------------------------------------------ outside labs (started on demand, never by `up`)
+  # Public training applications, pinned by digest and scored with lab/sheets/ (python lab/bench.py --model-up DIR
+  # --target juice-shop). On the lab network only: no port is published and there is no route out. Docker's own
+  # resolver answers the alias; the lab's DNS zone does not name them and their addresses lie outside the
+  # infrastructure scope (10.77.0.0/27), so the infrastructure target is unchanged.
+  juice-shop:
+    profiles: [outside]
+    image: bkimminich/juice-shop:v20.5.0@sha256:c9fee339f833aafdcd7da115c9b99409f2766de5e2882f0267838efafbfedd09
+    restart: "no"
+    mem_limit: 1g
+    pids_limit: 400
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: {lab: {ipv4_address: 10.77.0.131, aliases: [juice-shop.outside.test]}}
+
+  dvga:
+    profiles: [outside]
+    image: dolevf/dvga:2.2.0@sha256:040aa33c199d99f3380c9ff9a1ee5d725e9abca7b189c63a35a2a73bda79c957
+    restart: "no"
+    mem_limit: 512m
+    pids_limit: 400
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment: {WEB_HOST: 0.0.0.0}
+    networks: {lab: {ipv4_address: 10.77.0.132, aliases: [dvga.outside.test]}}
+
   # ------------------------------------------------------------------ tools (started on demand, never by `up`)
   verify:
     profiles: [tools]

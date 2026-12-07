@@ -31,7 +31,7 @@ from typing import Any
 
 from . import authz, evidence, redact, sessions, token_variants
 from .adapters.burp import chain_active, chain_declared
-from .common import data_root, now_iso, OpError, truthy
+from .common import OpError, data_root, data_root_flag, now_iso, truthy
 from .ops import op
 from .scope import ExcludedAddress, checked_connect, load_manifest, origin_of
 from .store import Store
@@ -586,7 +586,7 @@ def _perform(store: Store, run_id, method, url, headers=None, body=None, row_id=
     ok, reason, _ = authz.is_authorized(store, run, "active")
     if not ok:
         raise OpError(f"model-written requests need the analyst's run approval ({reason}); ask them to "
-                      f"run `authorize_active --run-id {run_id}`", "active_not_authorized")
+                      f"run `authorize_active --run-id {run_id}{data_root_flag()}`", "active_not_authorized")
     if run["status"] in ("paused", "stopping", "stopped"):
         raise OpError(f"run {run_id} is {run['status']}; nothing is sent until it is resumed", "run_not_active")
     method = str(method).upper().strip()

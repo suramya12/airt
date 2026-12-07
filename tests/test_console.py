@@ -14,6 +14,7 @@ from http.client import HTTPConnection
 from pathlib import Path
 
 import pytest
+from airt.common import data_root_flag
 import yaml
 from playwright.sync_api import expect, sync_playwright
 
@@ -710,7 +711,7 @@ def test_intake_attack_path_writes_the_recon_block_for_the_effort(workspace, eff
         assert data["network"]["recon"] == intake.RECON_PRESETS[preset]["recon"]
         assert data["network"]["ports"] == intake.RECON_PRESETS[preset]["ports"]
         assert data["budgets"] == intake.BUDGET_PRESETS[preset]["budgets"]
-        assert run["approval_command"].endswith(f"authorize_active --run-id {run['run_id']}")
+        assert run["approval_command"].endswith(f"authorize_active --run-id {run['run_id']}{data_root_flag()}")
         chat_id = call(server, "/sessions", {"run_id": run["run_id"]})[1]["id"]
         assert call(server, "/panel", {"id": chat_id, "action": "authz_status"})[1]["authorized"] is False
 

@@ -28,7 +28,7 @@ from urllib.parse import urlsplit
 import yaml
 
 from . import decisions, leaks, redact
-from .common import OpError, data_root, launcher
+from .common import OpError, data_root, data_root_flag, launcher
 from .ops import op
 from .scope import load_manifest
 from .store import Store
@@ -341,7 +341,7 @@ def request_secret_check(run_id, fingerprint):
                     "does_not_prove": provider["does_not_prove"],
                     "note": standing.note(grant) + " One check_secret call with this fingerprint is allowed."}
         return {"run_id": run_id, "decision_id": d["id"], "fingerprint": fp, "provider": provider["id"], "host": host,
-                "status": "pending", "waiting_for": "the analyst", "command": f"{launcher()} decide --decision-id {d['id']}",
+                "status": "pending", "waiting_for": "the analyst", "command": f"{launcher()} decide --decision-id {d['id']}{data_root_flag()}",
                 "proves": provider["proves"], "does_not_prove": provider["does_not_prove"],
                 "note": "Ask the analyst to run this command in their own terminal and answer the popup. After that "
                         "one check_secret call with this fingerprint is allowed."}

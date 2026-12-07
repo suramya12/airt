@@ -77,7 +77,8 @@ class LoginScope:
 
 def _command(run_id: str, name: str, url: str) -> str:
     quoted = "'" + url.replace("'", "''") + "'"
-    return f".\\airt.ps1 browser_login --run-id {run_id} --name {name} --url {quoted}"
+    from .common import analyst_op
+    return ".\\airt.ps1 " + analyst_op(f"browser_login --run-id {run_id} --name {name} --url {quoted}")
 
 
 def _wait_for_human(page, ctx, snapshot, timeout_s):

@@ -58,6 +58,9 @@ Recovery:
   for it; do not invent one.
 - `manifest already exists`: show it with `describe_scope`; only pass `--overwrite` if the
   analyst explicitly wants to replace it.
+- `manifest_in_use`: a run of this engagement ID is open and approved (the message names the run and the kit
+  folder it was started from). Nothing was written. Stop and give the analyst the message; the way out is theirs
+  to choose. Never retry with another scope ID on your own.
 - Validation error on load: the manifest was not saved. AIRT validates a temporary manifest before it atomically replaces the destination, so a failure leaves the destination untouched.
   Report the field the error names and re-collect it.
 - Never widen scope on your own: new origins or paths mean a new authorization reference.

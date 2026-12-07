@@ -136,7 +136,8 @@ def _own_evidence(store: Store, run_id: str, ids: list[str], name="evidence_ids"
 def _finding(store: Store, finding_id: str):
     r = store.conn.execute("SELECT * FROM findings WHERE id=?", (str(finding_id).strip(),)).fetchone()
     if not r:
-        raise OpError(f"unknown finding '{finding_id}'", "finding_not_found")
+        from .common import not_found_hint
+        raise OpError(f"unknown finding '{finding_id}'{not_found_hint()}", "finding_not_found")
     return r
 
 
@@ -692,15 +693,27 @@ def review_finding_with_provider(provider, finding_id, decision, note="") -> dic
                  triage_note=note or f["triage_note"])
             store.emit(f["run_id"], "finding.reviewed", {"finding_id": f["id"], "decision": decision,
                                                          "review_status": status, "reviewer": who, "note": note})
+        check = Store(data_root())                          # read back on a fresh connection: what is stored now
+        try:
+            stored = check.conn.execute("SELECT review_status, reviewer, reviewed_at FROM findings WHERE id=?",
+                                        (f["id"],)).fetchone()
+        finally:
+            check.close()
+        if stored is None or stored["review_status"] != status:
+            raise OpError(f"the review of {f['id']} was not stored in the data folder {data_root()}: it reads "
+                          f"{stored['review_status'] if stored is not None else 'nothing'}", "review_not_stored")
         return {"finding_id": f["id"], "status": "recorded", "review_status": status, "reviewer": who,
-                "reviewed_at": ts}
+                "reviewed_at": ts, "read_back": {"review_status": stored["review_status"],
+                                                 "reviewer": stored["reviewer"], "data_root": str(data_root())}}
     finally:
         store.close()
 
 
 @op(("finding_id", "decision"), ("note",),
     "HUMAN ONLY. The analyst's final word on a finding: confirmed, false_positive or reopen. Confirmed in a "
-    "popup on this machine; records the reviewer and time.", human_only=True)
+    "popup on this machine; records the reviewer and time. The result's read_back is the status as stored, read "
+    "again from the data folder it names.", human_only=True,
+    values={"decision": ("confirmed", "false_positive", "reopen")})
 def review_finding(finding_id, decision, note=""):
     return review_finding_with_provider(get_platform_provider(), finding_id, decision, note)
 

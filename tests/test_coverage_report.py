@@ -57,6 +57,24 @@ def send(run_id, url, **kw):
     return ops.call("send_request", {"run_id": run_id, "method": "GET", "url": url, **kw})
 
 
+def mark_looked(ws, run_id, cells):
+    """Stand in for one request of the class at each cell (a row in coverage_attempts), where a test closes cells
+    as not applicable and is not about how they were looked at. record_coverage answers not_shown without it."""
+    from airt import coverage
+    s = Store(ws.data)
+    try:
+        with s.tx():
+            for c in cells:
+                s.conn.execute(
+                    "INSERT OR IGNORE INTO coverage_attempts(run_id,surface_id,param,vuln_class,family,evidence_id,"
+                    "session,source,ts) VALUES (?,?,?,?,?,?,NULL,'send_request','2026-01-01T00:00:00Z')",
+                    (run_id, c["surface_id"], c.get("param") or "*", c["vuln_class"],
+                     coverage.class_families(c["vuln_class"])[0]["id"], "EV-stand-in"))
+    finally:
+        s.close()
+    return cells
+
+
 def surface_id(ws, run_id, template):
     (s,) = [x for x in surfaces(ws, run_id) if x["path_template"] == template]
     return s["id"]
@@ -184,6 +202,10 @@ def test_record_coverage_rules(workspace):
     assert part["rejected"][0]["code"] == "bad_coverage" and "cells[1]" in part["rejected"][0]["error"]
     assert part["rejected"][0]["surface"] == sid and part["rejected"][0]["vuln_class"] == "sqli"
     assert cov(run_id)["cells"]["by_status"]["tested_clean"] == 1
+    encoded = {"surface_id": sid, "param": "q", "vuln_class": "xss_reflected", "status": "not_applicable",
+               "note": "output is encoded by the framework here"}
+    assert code(lambda: rec(encoded)) == "not_shown"              # nobody looked for the class at this cell
+    mark_looked(ws, run_id, [encoded])
     out = rec(cell(status="tested_clean", evidence_ids=[ev], note="no SQL error echoed"),
               {"surface_id": sid, "param": "q", "vuln_class": "xss_reflected", "status": "not_applicable",
                "note": "output is encoded by the framework here"},

@@ -50,7 +50,8 @@ CONFIG_FILES = (*LAUNCHERS, ".mcp.json")
 PROTECTED_DIRS = ("airt", "runner", ".claude", ".codex", ".agents", "projects")
 PROTECTED_FILES = (*LAUNCHERS, "config.yaml", ".mcp.json", "AGENTS.md", "CLAUDE.md")
 # Operations only the analyst runs, in their own terminal (the approval popup, a visible browser, a file attach).
-HUMAN_ONLY = ("amend_scope", "attach_artifact", "authorize_active", "browser_login", "confirm_secret_status",
+HUMAN_ONLY = ("amend_scope", "attach_artifact", "authorize_active", "browser_login", "cleanup_runs",
+              "confirm_secret_status",
               "decide", "decide_retest", "import_detections", "import_secret_queue", "leave_marker",
               "record_detection", "review_finding", "trust_status")
 ROUTE = ("During an AIRT run the only route to the target is an AIRT operation. Use the airt tools "
@@ -314,7 +315,8 @@ def decide(event: dict, host: str, env=None) -> tuple[bool, str]:
             return False, (f"{airt_call['op']} is run by the analyst in their own terminal, not from this session. "
                            "Ask them to run it, then check authz_status or waiting.")
         now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-        session.update({"session_id": session_id, "host": host, "cwd": cwd, "seen_at": now})
+        session.update({"session_id": session_id, "host": host, "cwd": cwd, "seen_at": now,
+                        "data_root": str(data_root())})
         if airt_call.get("run_id"):
             session["runs"] = sorted(set(session.get("runs") or []) | {str(airt_call["run_id"])})[-50:]
         if airt_call["op"] == "start_engagement" and not session.get("first_start"):

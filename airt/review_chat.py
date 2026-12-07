@@ -6,7 +6,7 @@ import uuid
 from contextlib import closing, contextmanager
 
 from . import batch, bridge, handoff, ops, redact, review_skills
-from .common import OpError, data_root, load_config, now_iso
+from .common import OpError, data_root, data_root_flag, load_config, now_iso
 from .providers.client import Provider, number, rate_limited
 from .review import id_list
 from .store import Store
@@ -409,7 +409,7 @@ def _tool_result(call, run_id, owned=None, role=None):
     message = {"role": "tool", "id": call["id"], "content": bridge.dumps(result), "error": not ok}
     card = {"type": "tool", "name": call["name"], "args": args, "result": result}
     if run_id and call["name"] == "authorize_active":
-        card["manual"] = f".\\airt.ps1 authorize_active --run-id {run_id}"
+        card["manual"] = f".\\airt.ps1 authorize_active --run-id {run_id}{data_root_flag()}"
     return message, card
 
 
@@ -436,11 +436,11 @@ def _turn(chat_id, text, emit, streaming, worker=None):
     owned = list(worker["classes"]) if worker_mode else None
     from .chat import gate, system_prompt
     system = (system_prompt().replace("`/airt authorize_active --run-id <RUN>`",
-                                      "`.\airt.ps1 authorize_active --run-id <RUN>` in their own terminal")
+                                      "`.\\airt.ps1 authorize_active --run-id <RUN>` in their own terminal")
               + f"\n\nThis is the AIRT built-in chat. The selected run is {run_id or 'none'}. "
               "Skills are not files you can open: call read_skill with a name below before following it.\n"
               + review_skills.catalog())
-    manual = f".\airt.ps1 authorize_active --run-id {run_id}" if run_id else ""
+    manual = f".\\airt.ps1 authorize_active --run-id {run_id}{data_root_flag()}" if run_id else ""
     if manual:
         system += f"\nThe command the analyst runs themselves to approve this run is {manual}."
     if reviewer:

@@ -53,7 +53,9 @@ infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to t
 - **A coverage matrix.** While crawling, AIRT lists every page, form, endpoint and parameter, and the classes each
   one needs (SQL injection and XSS on every parameter, IDOR on ID-like ones, open redirect and SSRF on URL-like
   ones, and more). A `tested_clean` or `vulnerable` cell needs evidence that matches the surface, including
-  recon evidence for host and service cells. A `not_applicable` cell needs a recorded reason, and
+  recon evidence for host and service cells. A `not_applicable` cell of a page needs a recorded reason and one
+  request of that class at the cell (`not_shown` until then; the report says how many were closed by AIRT, after
+  a request, or stated with no request by an earlier build), and
   a `blocked` cell needs a note naming the refusal. A `blocked` cell is reported as not tested, never as done: the report
   counts tested, not applicable, not tested and open cells, and lists the untested ones by reason.
 - **A payload sweep.** `sweep_param` and `sweep_surface` cover ten classes, including XPath injection. A
@@ -109,6 +111,8 @@ infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to t
   decisions that Sonnet-, Haiku- and open-model-class models handle well. Pilot prompts use the same packets.
 - **It doesn't stop early.** `coverage_status` reports what's left. In Claude Code a Stop hook, and in the built-in
   chat an auto-continue loop, sends the model back to work until coverage is complete or a hard stop applies.
+  The Stop hook decides on the session's own runs: the runs that Claude Code session named in an AIRT call.
+  Another session's run on the same data folder never holds a session back.
 - **Parallel workers.** The built-in chat can split open cells by class across 2 to 4 workers that share every
   limit, and fall back to other models when a provider rate-limits.
 - **Pilot mode for free and small models.** In the built-in chat AIRT can drive the whole loop itself and give the

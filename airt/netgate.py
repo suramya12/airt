@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from . import runner
-from .common import OpError, now_iso
+from .common import OpError, data_root_flag, now_iso
 from .netscope import IN_SCOPE, parse_address, special_address
 from .store import Store
 
@@ -74,7 +74,7 @@ def require_power(store: Store, run, scope, power: str) -> Any:
     ok, reason, _ = authz.is_authorized(store, run, "active")
     if not ok:
         raise OpError(f"active testing is not authorized for run {run['run_id']} ({reason}); the analyst must run "
-                      f"`authorize_active --run-id {run['run_id']}` and approve the popup", "active_not_authorized")
+                      f"`authorize_active --run-id {run['run_id']}{data_root_flag()}` and approve the popup", "active_not_authorized")
     if power not in authz.granted_powers(store, run, scope):
         raise refuse(store, run["run_id"], f"the analyst did not grant {power} in the approval popup for this run",
                      "power_not_granted", power=power)

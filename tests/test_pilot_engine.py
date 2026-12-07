@@ -6,6 +6,7 @@ from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 import pytest
 
 from airt import bridge, coverage, findings, ops, pilot
+from airt.common import data_root_flag
 from airt.store import Store
 
 from .test_coverage_report import go
@@ -258,7 +259,7 @@ def test_unapproved_run_stops_at_preflight_with_the_analyst_command(workspace, s
     eng, events = engine(run_id, fake)
     out = eng.run()
     assert out["stopped"] == "preflight" and out["report"] is None
-    assert out["command"].endswith(f"authorize_active --run-id {run_id}")
+    assert out["command"].endswith(f"authorize_active --run-id {run_id}{data_root_flag()}")
     assert out["command"].startswith((".\\airt.cmd", "./airt.sh"))
     assert not fake.calls and not [x for x in spy if x[0] in ("send_request", "browser_crawl")]
     assert events[0]["stage"] == "preflight" and events[0]["command"] == out["command"]

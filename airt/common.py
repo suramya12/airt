@@ -106,7 +106,49 @@ def data_root() -> Path:
     val = _setting("AIRT_DATA_ROOT", "data_root")
     root = Path(os.path.expandvars(os.path.expanduser(val))) if val else default_data_root()
     root.mkdir(parents=True, exist_ok=True)
-    return root
+    return _unredirected(root)
+
+
+def real_path(path) -> str:
+    return os.path.realpath(str(path))
+
+
+def _unredirected(root: Path) -> Path:
+    """The folder a write to `root` really lands in. A client inside a packaged desktop app (MSIX) writes below
+    the user's AppData into the package's own folder, while the analyst's terminal reads the plain path. Only a
+    path below AppData is resolved; any other path is returned as it was spelled."""
+    spelled = os.path.normcase(str(root))
+    bases = [os.environ.get(k) for k in ("LOCALAPPDATA", "APPDATA")]
+    if not any(b and spelled.startswith(os.path.normcase(b.rstrip("\\/")) + os.sep) for b in bases):
+        return root
+    try:
+        real = real_path(root)
+    except OSError:
+        return root
+    return Path(real) if os.path.normcase(real) != spelled else root
+
+
+def data_root_flag() -> str:
+    """` --data-root "<folder>"` when a plain terminal in this kit would not reach the folder this process uses
+    (a redirected folder, or one set by an environment variable the terminal may not have); else ""."""
+    here = data_root()
+    try:
+        val = load_config().get("data_root")
+    except Exception:
+        val = None
+    plain = Path(os.path.expandvars(os.path.expanduser(str(val)))) if val else default_data_root()
+    return "" if os.path.normcase(str(here)) == os.path.normcase(str(plain)) else f' --data-root "{here}"'
+
+
+def analyst_op(text: str) -> str:
+    """An operation the analyst runs in their own terminal, with the data folder it needs to reach this run."""
+    return f"{text}{data_root_flag()}"
+
+
+def not_found_hint() -> str:
+    return (f" in the data folder {data_root()}. A run started from another client, or from the desktop app, "
+            f"lives in that client's data folder: pass --data-root <folder> (start_engagement and authz_status "
+            f"print the command with it)")
 
 
 def projects_dir() -> Path:
@@ -130,7 +172,7 @@ def launcher() -> str:
 
 def approval_command(run_id: str) -> str:
     """The command the analyst runs in their own terminal to open the approval popup of a run."""
-    return f"{launcher()} authorize_active --run-id {run_id}"
+    return f"{launcher()} {analyst_op(f'authorize_active --run-id {run_id}')}"
 
 
 def truthy(v) -> bool:
