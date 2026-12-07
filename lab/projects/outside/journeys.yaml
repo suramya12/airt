@@ -1,0 +1,9 @@
+# Sign-in of the single-page shop: the form sits behind a welcome notice on the first visit.
+journeys:
+  sign_in:
+    - goto: /#/login
+    - click: "button[aria-label='Close Welcome Banner']"
+    - fill: {selector: "#email", secret: username}
+    - fill: {selector: "#password", secret: password}
+    - click: "#loginButton"
+    - wait_url: "**/#/search"

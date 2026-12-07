@@ -4,20 +4,23 @@
 `lab/ground-truth.yaml` and the same scorer.
 
 - A sheet is for scoring only. The folder a model works in must not hold `lab/`.
-- Pin the lab image and write its digest into the result: a number is only comparable on the same build.
+- Both labs are pinned by digest in `lab/docker-compose.yml` (profile `outside`) and run on the lab network: no
+  port is published and they have no route out. A run starts its lab alone and fresh, so no earlier run's state
+  is left in it:
 
-      docker pull bkimminich/juice-shop
-      docker inspect --format "{{index .RepoDigests 0}}" bkimminich/juice-shop
-      docker run -d --name juice-shop -p 3000:3000 <digest>
-      docker pull dolevf/dvga
-      docker inspect --format "{{index .RepoDigests 0}}" dolevf/dvga
-      docker run -d --name dvga -p 5013:5013 -e WEB_HOST=0.0.0.0 <digest>
+      python lab/bench.py --model-up <new folder outside this repository> --target juice-shop
+      python lab/bench.py --model-up <new folder outside this repository> --target dvga
 
-- Score a finished run (the analyst starts and approves every run):
+  The first start pulls the image (Juice Shop about 120 MB, DVGA about 420 MB). For Juice Shop the command also
+  creates the two test accounts of `lab/seed.json` (key `outside`), the way a client hands a tester two accounts.
+- Open the folder in Claude Code with the model to measure and give it `PROMPT.md`. The analyst starts and
+  approves every run. Then score it; the result names the AIRT commit and the lab image:
 
-      python lab/score.py --truth lab/sheets/juice-shop.yaml --target juice-shop --report <run>/findings.json --model "<model>" --commit <image digest> --out lab/results/juice-shop-<model>-<n>.json
-      python lab/score.py --truth lab/sheets/dvga.yaml --target dvga --report <run>/findings.json --model "<model>" --commit <image digest> --out lab/results/dvga-<model>-<n>.json
+      python lab/bench.py --model-score "<model>" --target juice-shop --n 1
+      python lab/bench.py --model-score "<model>" --target dvga --n 1
 
+  A report from elsewhere is scored with `python lab/score.py --truth lab/sheets/<lab>.yaml --target <lab>
+  --report <run>/findings.json`.
 - The number is `pentest_score`: 100 x (found - 2 x validated false positives) / rows on the sheet. Juice Shop has
   16 rows, DVGA 18 (its five denial-of-service scenarios are not counted).
 - The places and text rules in the sheets are written from the projects' public lists and are not yet checked

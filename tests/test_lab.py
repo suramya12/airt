@@ -81,7 +81,7 @@ def test_the_lab_network_is_closed_and_publishes_nothing():
         assert svc.get("privileged") is not True, name
     targets = {n: s for n, s in COMPOSE["services"].items() if "profiles" not in s}
     assert all(s["cap_drop"] == ["ALL"] and "no-new-privileges:true" in s["security_opt"] for s in targets.values())
-    assert set(COMPOSE["services"]) - set(targets) == {"verify", "airt", "airt-model"}       # tools start only on demand
+    assert set(COMPOSE["services"]) - set(targets) == {"verify", "airt", "airt-model", "juice-shop", "dvga"}   # on demand only
     assert all("/var/run/docker.sock" not in json.dumps(s) for s in targets.values())
 
 
@@ -102,6 +102,7 @@ def test_addresses_agree_between_ground_truth_compose_and_the_manifest():
     scope = load_manifest(ENGAGEMENTS / "lab-infra.yaml")
     (block,) = scope.net.nets
     tools = {compose["verify"], compose["airt"], compose["airt-model"]}
+    tools |= {compose["juice-shop"], compose["dvga"]}                     # outside labs: never in this scope
     for service, address in compose.items():
         inside = ipaddress.ip_address(address) in block
         assert inside != (address in tools), service                      # every target in scope, no tool container

@@ -48,6 +48,12 @@ release keeps the same limits: scope from the manifest, a run-level approval for
   missing limit is tolerated) score a run with the lab's own scorer: `lab/score.py --truth <sheet> --target
   <lab>`. `lab/sheets/README.md` gives the commands and says what is not yet checked against a pinned image. No
   run has been scored on either lab yet.
+- **The two outside labs are bench targets.** `python lab/bench.py --model-up <folder> --target juice-shop` (or
+  `dvga`) starts the lab alone and fresh from an image pinned by digest, on the lab network with no published
+  port, creates the test accounts where the lab has sign-in, and writes the folder a model works in. That
+  folder and AIRT's image for the model hold nothing of the answer sheet. `--model-score` scores the run with
+  the sheet and writes the lab image beside the AIRT commit. Not yet tried against the running images: the
+  start of the two containers under the lab's restrictions, the account request and the sign-in journey.
 
 ## 2.6.4 (2026-12-06)
 

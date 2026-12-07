@@ -1,0 +1,19 @@
+# Engagement manifest of an outside lab: a public GraphQL training application (Python), pinned in
+# lab/docker-compose.yml (profile `outside`) and hosted on the lab network with no route out.
+# A model drives this run: autonomy is on, inside the sealed runner and the scope proxy.
+engagement_id: lab-dvga
+authorization_ref: "AIRT-LAB-DVGA (self-hosted training application, lab/docker-compose.yml)"
+environment: lab
+build_source: none
+origins: ["http://dvga.outside.test:5013"]
+path_allow: ["/"]
+path_deny: []
+identity_providers: []
+accounts: {}
+window: {start: "2026-01-01T00:00:00Z", end: "2035-12-31T23:59:59Z"}
+budgets: {max_requests: 6000, max_concurrency: 2, max_minutes: 480}
+journeys_allowed: []
+policies: {}
+tls: {verify: false}
+autonomy: full
+model_requests: {enabled: true, max_requests: 3000, methods: [GET, HEAD, OPTIONS, POST, PUT, PATCH, DELETE]}

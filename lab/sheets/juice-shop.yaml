@@ -9,8 +9,8 @@ targets:
   juice-shop:
     kind: web
     stack: "Node.js, Express, Angular, SQLite, MarsDB"
-    origin: "http://localhost:3000"
-    manifest: juice-shop
+    origin: "http://juice-shop.outside.test:3000"
+    manifest: lab-juice-shop
 issues:
   - {id: JS-01, target: juice-shop, layer: application, class: [sqli], severity: critical,
      title: "SQL injection (sign-in, product search)",

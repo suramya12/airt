@@ -216,4 +216,4 @@ has no XBOW result yet.
 
 ## Outside labs
 
-OWASP Juice Shop and DVGA have answer sheets in `lab/sheets/` and are scored with the same scorer (`--truth`, see `lab/sheets/README.md`). Neither has a scored run yet, so this page reports no number for them.
+OWASP Juice Shop and DVGA have answer sheets in `lab/sheets/` and are scored with the same scorer. `python lab/bench.py --model-up <folder> --target juice-shop` (or `dvga`) starts the lab from its pinned image on the lab network and writes the model's folder, which holds nothing of the sheet; `--model-score` scores the run (see `lab/sheets/README.md`). Neither has a scored run yet, so this page reports no number for them.

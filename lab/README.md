@@ -102,6 +102,9 @@ opened by the container on your desktop through the display socket, so a person 
 The model's image and folder hold no file that names a planted issue. The steps and the scoring commands are in
 [docs/BENCHMARK.md](../docs/BENCHMARK.md), Reproduce.
 
+`--target juice-shop` and `--target dvga` start an outside lab instead: a public training application from a
+pinned image, alone on the lab network, scored with its answer sheet ([sheets/README.md](sheets/README.md)).
+
 ## Scoring a run of your own
 
 ```

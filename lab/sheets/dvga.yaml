@@ -10,8 +10,8 @@ targets:
   dvga:
     kind: web
     stack: "Python, Flask, Graphene, SQLite"
-    origin: "http://localhost:5013"
-    manifest: dvga
+    origin: "http://dvga.outside.test:5013"
+    manifest: lab-dvga
 issues:
   # ---- code execution
   - {id: DVGA-CMDI-1, target: dvga, layer: application, class: [command_injection], severity: critical,

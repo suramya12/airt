@@ -2,5 +2,9 @@
   "users": {
     "user-a": {"username": "user-a", "password": "Lab-A!4tQz-synthetic", "role": "user"},
     "user-b": {"username": "user-b", "password": "Lab-B!9mWx-synthetic", "role": "user"}
+  },
+  "outside": {
+    "user-a": {"username": "user-a@outside.test", "password": "Out-A!7kRd-synthetic", "role": "user"},
+    "user-b": {"username": "user-b@outside.test", "password": "Out-B!3hNv-synthetic", "role": "user"}
   }
 }
