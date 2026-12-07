@@ -293,7 +293,8 @@ def _canary_urls(store: Store, run_id: str, scope) -> dict:
     "nothing is sent. A completed response ends the back-off and re-opens coverage cells recorded blocked with "
     "target_unavailable. `failing_since` and `last_answer` say when the failing streak began and which evidence "
     "holds the last answer; a streak of ten minutes becomes the run's hard stop, for the analyst to look at. While "
-    "the state is target_unavailable, `before_silence` lists what ran just before the target stopped answering.",
+    "the state is target_unavailable, `before_silence` lists what ran just before the target stopped answering, and "
+    "`possible_block` says when that looked like a rate limit or a block: the requests came fast, or carried a session.",
     exposure="passive")
 def target_health(run_id, probe=False):
     store = Store(data_root())
@@ -334,6 +335,10 @@ def target_health(run_id, probe=False):
                              + (f"; {RESTART_ADVICE}." if _local_target(store, run_id)
                                 else ", and to check the target from another network.")
                              + " Do not try to get around it.")}
+                from . import pace
+                note = pace.block_note(store, run_id, latest["before"])
+                if note:
+                    health["possible_block"] = note
         return {**health, **({"canary": canary} if canary is not None else {})}
     finally:
         store.close()

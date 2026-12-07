@@ -384,6 +384,10 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   it is no test of the application and does not count toward depth. Never reshape a request to get past the
   firewall. When only blocked requests reached a cell, close it as `blocked` with the code `waf_blocked` and say
   what the firewall stopped; `coverage_status.waf` counts the blocks.
+- **Pacing.** AIRT sets how many items of a `send_requests` batch run at once: it starts at 2, halves on an
+  unanswered request or slowing answers, and grows after 25 answered requests (`pace` in the result). Items with a
+  session go one at a time. Do not split a batch into parallel calls to go faster. When `target_health` shows
+  `possible_block`, tell the analyst: a block is theirs to check from another network, not yours to get around.
 - **Requests that get no answer.** `send_requests` stops at the first request that gets no answer: the items not yet
   started come back `not_sent`, and `stopped_at` names the first one. A batch with an item that makes the server work
   (ssrf, xxe, command_injection, file_upload, deserialization, a timing family, a multipart body) goes one at a time

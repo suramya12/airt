@@ -98,6 +98,12 @@ What AIRT does not do, and what is not verified yet. [Back to the README](../REA
   of the counts, and you can read its ports to decide.
 - A `demonstrated` claim rests on an approved change that the target answered with a 2xx or 3xx status. AIRT
   does not read the answer to judge whether the change took effect; the reviewer does.
+- Pacing covers `send_requests` batches. Separate `send_request` calls made at the same time, `run_shell`
+  tools, the browser and the scanners are not paced by it. The limit moves after a batch, not inside one, and it
+  reads only what AIRT's own requests show: no answer, or slower answers. A target that answers a rate limit with
+  a status code (429 or 503) is not slowed down for. `possible_block` is a guess from timing and sessions: AIRT
+  still cannot tell an outage from a block. The pacing tests run against a local site that is told how many at
+  once each batch chose, so they do not depend on thread timing; no live target has been paced yet.
 - The activity ledger counts a recon tool's run and the operation that started it as two actions. The noise
   budget of a batch is charged address by address: a batch that stops half way has been charged for what it
   sent, never for less.

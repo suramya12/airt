@@ -130,6 +130,13 @@ infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to t
 - **Pilot mode for free and small models.** In the built-in chat AIRT can drive the whole loop itself and give the
   model only small JSON jobs, so OpenRouter free models and local models finish a run. See
   [Pick your chat client](GUIDE.md#pick-your-chat-client).
+- **It paces itself before a target struggles.** A `send_requests` batch starts at 2 at once, whatever
+  `budgets.max_concurrency` allows. The limit halves when a request gets no answer or when answers slow to three
+  times the first batch's median (and to 1.5 seconds or more), and grows by one after 25 answered requests, up
+  to the manifest's limit. A concurrency at which a request went unanswered is not tried again in the run. Items
+  that carry a session go one at a time, whichever session. `pace` in the batch result says when the limit moved
+  and why. When the target is silent, `target_health` adds `possible_block` if the requests just before came
+  fast or carried a session: the silence may be a rate limit or a block, not an outage.
 - **It backs off a struggling target.** After five network errors in a row AIRT holds model requests (30 seconds,
   doubling up to 10 minutes); `target_health` shows the hold. When nothing has answered for ten minutes the run
   reaches a hard stop. The report lists the requests and other active steps before the silence.

@@ -5,6 +5,17 @@ release keeps the same limits: scope from the manifest, a run-level approval for
 
 ## Unreleased
 
+- **Pacing before an outage (FIX_SPEC A4, parts 1, 2 and 4).** In a measured run a target went silent right
+  after a burst of signed-in requests, AIRT backed off only after the timeouts, and 34 of 88 rows were never
+  finished. A `send_requests` batch now starts at 2 at once instead of the manifest's limit. The limit halves on
+  the first unanswered request, and that concurrency is not tried again in the run; it halves when answers slow
+  to three times the first batch's median and to 1.5 seconds or more; it grows by one after 25 answered requests,
+  up to `budgets.max_concurrency`. Items that carry a session run one at a time, whichever session (before, one
+  lane per session ran side by side). The result's `pace` says when the limit moved and why. `target_health`
+  adds `possible_block` when the requests before a silence came fast or carried a session. The state is the
+  run's latest `pace.changed` event (`airt/pace.py`). One existing test changed with the rule: a batch under a
+  limit of 3 now starts at 2. Outage recovery (parts 3, 5, 6) and the `access_replay` family tag (part 7) are
+  not in this change.
 - **Related leads: AIRT looks beside the run, labelled.** Looking beyond the current run was wanted, but it
   happened by accident and as orders. `coverage_status` and the Stop hook now carry a separate list, "Related
   leads", fed from three places: pairs of the run's own findings whose classes fit together and that were not
