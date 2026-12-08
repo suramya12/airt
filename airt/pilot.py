@@ -35,7 +35,8 @@ METHODS = {"GET", "HEAD", "POST", "PUT", "PATCH", "OPTIONS"}
 # (Listed in the summary; agent mode with a strong model can take them.)
 NOT_PILOTED = {"business_logic", "access_control_matrix", "race_condition", "request_smuggling", "websocket",
                "mfa_bypass", "password_reset", "account_takeover", "rate_limit_bypass", "saml", "oauth_oidc",
-               "jwt", "llm_app", "file_upload", "deserialization"}
+               "jwt", "llm_app", "file_upload", "deserialization", "prompt_injection", "indirect_injection",
+               "goal_hijack", "policy_bypass", "tool_poisoning", "excessive_agency"}
 # Families that need out-of-band infrastructure or several steps; a single request cannot try them.
 SKIP_FAMILIES = {"second_order", "dom_sink", "oob_callback", "parameter_entity_oob", "remote_include",
                  "entity_ssrf", "oob_referral", "second_account_view", "privileged_viewer", "log_session_inclusion",

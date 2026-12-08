@@ -5,7 +5,7 @@ description: Test playbook for LLM and AI assistant features in AIRT runs. Use f
 
 # LLM-backed application features
 
-Closes: `llm_app`. Tie every request to its cell: send_request with test_class, test_param (`*` when the cell has no parameter) and test_family set to one of the family ids below. Send a baseline first, keep its evidence ID as the control, and change one thing per request. 
+Closes: `llm_app`. An agent that decides or acts has classes of its own, keyed by what it reads: record it with `add_agent` and read `airt-pb-ai-agent`. Tie every request to its cell: send_request with test_class, test_param (`*` when the cell has no parameter) and test_family set to one of the family ids below. Send a baseline first, keep its evidence ID as the control, and change one thing per request. 
 
 ## Fingerprint
 - Chat or assistant widgets, summarize-this-page or upload-a-document features, RAG answers with a sources block, agents with fetch, email, database, file or code tools; endpoints that list or execute tools.

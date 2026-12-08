@@ -5,6 +5,22 @@ release keeps the same limits: scope from the manifest, a run-level approval for
 
 ## Unreleased
 
+- **Agent test classes, and cells keyed by what the agent reads (FIX_SPEC A6, parts 3 and 4).** An AI agent was one
+  `llm_app` cell on its chat endpoint, keyed by an HTTP parameter, so nothing asked for depth on the text it
+  acts on. There are now six agent classes, each with its own families and depth floor: `prompt_injection`
+  (3 of 6), `indirect_injection` (3 of 6), `goal_hijack` (2 of 4), `policy_bypass` (3 of 5), `tool_poisoning`
+  (2 of 4) and `excessive_agency` (3 of 6). Their cells are keyed by input channel. `add_agent` records an agent
+  (the URL where its answer or decision is read) and the channels it reads: `chat`, `record_field`,
+  `attachment`, `tool_description`. Each channel gets one cell for every class its kind takes, on the agent's
+  surface, with the channel id as the cell's param (`AG1:chat`, `AG1:record_field:vendor.note`). A request to
+  any in-scope URL counts for a channel's cell when it names the channel in `test_param`: the write that plants
+  a text and the request that makes the agent read it belong to the same cell. A cell closes only with
+  evidence of a request to the agent's own URL. An agent class is tested through a channel only, and a channel
+  takes only the classes of its kind: `send_request` refuses anything else before it sends. No path or name
+  rule makes these cells, so a target without a recorded agent gets none and its matrix is unchanged; a path
+  that looks like a chat still gets its one `llm_app` cell, and the first request on it says once that an
+  agent is recorded with `add_agent`. `add_agent` sends nothing. New playbook skill
+  `airt-pb-ai-agent`. Tested against a local test site, not a real AI agent.
 - **Decision replay: a finding against an agent can be verified (FIX_SPEC A6, part 2).** An agent that approves
   or rejects does not answer the same request alike every time, so one replay and one control proved little, and
   such findings stayed `discovered`. `validate_finding` now takes `decision` (where the answer carries the

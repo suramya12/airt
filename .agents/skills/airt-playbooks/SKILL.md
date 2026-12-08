@@ -18,10 +18,10 @@ sections: Fingerprint, Families, Proof, Traps, Chain ideas, Safe limits.
    with `tested_clean` is refused (`depth_not_met`, listing the missing families) until the class's `min_families`
    distinct families were tried on that surface and parameter; `vulnerable` needs one proving request.
    For the classes it covers, let AIRT take the first pass: `sweep_surface` or `sweep_param` sends curated payloads
-   and confirms each hit with a repeat and a control. Then go deeper by hand: before writing payloads from
-   scratch, call `lookup_payloads` for the class and adapt what it returns.
-4. Compare. `match` on `send_request` already returns up to 120 characters of context either side of each hit in
-   the full stored body, so the regex needs no `.{0,60}` padding.
+   and confirms each hit with a repeat and a control. Then go deeper by hand: call `lookup_payloads` for the class
+   and adapt what it returns.
+4. Compare. `match` on `send_request` already returns up to 120 characters of context either side of each hit,
+   so the regex needs no `.{0,60}` padding.
 5. `propose_finding` with both evidence IDs, then `validate_finding` with `expect_regex` or `expect_status` that the
    probe meets and the control (`control_evidence_id`) does not.
 6. Figures: `capture_evidence_screenshot` (request and response as text, with `--highlight`) and
@@ -98,6 +98,10 @@ any other change of state needs `request_state_change`. Stay inside scope and th
 | `race_condition` | `airt-pb-race-condition` | 7 (3) |
 | `llm_app` | `airt-pb-llm-app` | 8 (4) |
 | `info_disclosure` | `airt-pb-info-disclosure` | 8 (2) |
+
+### AI agents (`add_agent`)
+
+`prompt_injection` `indirect_injection` `goal_hijack` `policy_bypass` `tool_poisoning` `excessive_agency`: `airt-pb-ai-agent`
 
 ### Infrastructure (hosts and services, filled by recon operations)
 

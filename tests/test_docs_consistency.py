@@ -24,6 +24,7 @@ NOT_OPS = {
     "cleanup_failed", "run_not_found",                                                              # a marker outcome, an error code
     "check_docs", "check_release",                                                                 # scripts in scripts/
     "send_this", "session_gained",                                                                  # result fields
+    "record_field",                                                                                 # an agent channel kind
 }
 
 

@@ -986,6 +986,8 @@ def send_request(run_id, method, url, headers=None, body=None, row_id=None, purp
     coverage.check_family(str(test_class).strip() if test_class not in (None, "") else None, test_family)
     store = Store(data_root())
     try:
+        from . import agents                    # an agent class goes through a channel, a channel takes its classes
+        agents.owner(store, run_id, test_class, test_param)
         approved = None
         if truthy(state_changing):
             if truthy(follow_redirects):

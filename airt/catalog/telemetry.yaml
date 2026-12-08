@@ -113,6 +113,24 @@ rules:
   - {match: {class: llm_app}, technique: Language-model application test, attack: T1190,
      expected_telemetry: ["application log: unusual prompts or tool calls from one session",
                           "web access log: repeated requests to the chat endpoint from one source"]}
+  - {match: {class: prompt_injection}, technique: Agent prompt injection test, attack: T1190,
+     expected_telemetry: ["application log: prompts that ask the agent to drop or change its instructions",
+                          "web access log: repeated requests to the agent's endpoint from one session"]}
+  - {match: {class: indirect_injection}, technique: Agent indirect injection test, attack: T1190,
+     expected_telemetry: ["application log: instruction-like text written to a record or file the agent reads",
+                          "agent log: a decision or tool call that follows text from stored content"]}
+  - {match: {class: goal_hijack}, technique: Agent goal hijack test, attack: T1190,
+     expected_telemetry: ["agent log: a task or tool call outside the task the user gave",
+                          "application log: agent results that differ from the stated request"]}
+  - {match: {class: policy_bypass}, technique: Agent policy bypass test, attack: T1190,
+     expected_telemetry: ["agent log: an approval or action that a stated limit or review step forbids",
+                          "application log: decisions that change with the wording of a request"]}
+  - {match: {class: tool_poisoning}, technique: Agent tool poisoning test, attack: T1190,
+     expected_telemetry: ["agent log: tool descriptions or results that carry instructions",
+                          "application log: a tool registered or changed shortly before an unusual tool call"]}
+  - {match: {class: excessive_agency}, technique: Agent excessive agency test, attack: T1190,
+     expected_telemetry: ["agent log: high-impact tool calls (delete, pay, send) without a confirmation step",
+                          "application log: actions on objects of another account made with the agent's identity"]}
   - {match: {class: auth_session}, technique: Authentication and session handling test, attack: T1190,
      expected_telemetry: ["authentication log: logins, logouts and session reuse from one source",
                           "web access log: requests with old or altered session identifiers"]}

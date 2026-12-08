@@ -111,6 +111,13 @@ What AIRT does not do, and what is not verified yet. [Back to the README](../REA
   ten-minute hold takes several calls. `meanwhile` counts what the run holds; it does not judge which of it is
   worth the time. The tests use a fake target and a fake clock: no live target has been through an outage and a
   recovery with this yet.
+- Agent classes and channels: AIRT does not find an agent or its channels by itself. The model records them with
+  `add_agent`, so a channel nobody recorded has no cells, and a path that only looks like a chat gets the one
+  `llm_app` cell. A family counts as tried when a request names it: AIRT does not check that the text sent is
+  of that family. The same request cannot count for two classes, so an agent with four channels has up to 15
+  cells and needs at least 41 counted requests to close them clean, more where a text must be planted first. `add_agent` takes one URL per
+  agent: an agent whose decision is read at several URLs needs the cell's evidence from that one. The tests use
+  a local test site; no AI agent has been through this yet.
 - Decision replay reads the decision from the answer to the replayed request. A decision that shows only on
   another page, or only after the agent worked on a stored record (an indirect injection), is not read by it yet.
   It sends the payload and the control up to ten times each: a request that is not harmless to repeat cannot be

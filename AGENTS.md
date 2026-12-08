@@ -332,6 +332,15 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   `business_logic` cells (param `WF1.A1`); break each one with `test_family` requests on your own test accounts.
   With two or more sessions call `access_matrix`, send one request per session and anonymous for each cell, and
   record `matrix` (session, expected, observed, evidence_id) with `record_coverage`.
+- **Agents and what they read.** When the target has an AI agent that decides or acts, call `add_agent` with the
+  URL where its answer or decision is read and every channel it reads: `chat`, `record_field:<field>`,
+  `attachment:<file>`, `tool_description:<tool>`. Each channel gets one cell per agent class of its kind
+  (`prompt_injection`, `indirect_injection`, `goal_hijack`, `policy_bypass`, `tool_poisoning`,
+  `excessive_agency`), with the channel id as param (`AG1:chat`); each class has its own families and floor.
+  Send requests with `test_class`, `test_param <channel id>` and `test_family`, to the URL that plants the text
+  and then to the agent's own URL; a cell closes only with evidence of a request to the agent's URL. An agent
+  class without a channel, or a channel with a class of another kind, is refused before anything is sent.
+  Skill `airt-pb-ai-agent`.
 - **Replay the grid first.** `access_replay(run_id)` replays one plain signed-in request of every surface as
   anonymous and under each other session and records the pairs on the cell (status, length, `same_as_owner`,
   `denied`, evidence id; never a body). A pair that got the owner's answer is a `lead`, a question for you: a public

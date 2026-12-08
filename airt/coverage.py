@@ -456,8 +456,9 @@ def note_request(store: Store, scope, run_id: str, method: str, url: str, body, 
     """Called after every send_request: the URL joins the surface; test_class/test_param attach the
     request's evidence to that cell (the status stays open until record_coverage). test_family also records
     which payload family the request tried (the depth floor of record_coverage counts them). A business_logic
-    request whose test_param is a workflow assumption (WF1.A2) attaches to that workflow's cell. A request the
-    firewall blocked (waf_blocked) attaches its evidence but is never recorded as a tried family."""
+    request whose test_param is a workflow assumption (WF1.A2) attaches to that workflow's cell, and one whose
+    test_param is an agent's input channel (AG1:chat) to that channel's cell on the agent's surface (airt/agents.py).
+    A request the firewall blocked (waf_blocked) attaches its evidence but is never recorded as a tried family."""
     params = query_params(url) + _body_params(body)
     cls = str(test_class).strip() if test_class not in (None, "") else None
     if cls and cls not in class_order():
@@ -468,6 +469,9 @@ def note_request(store: Store, scope, run_id: str, method: str, url: str, body, 
     if cls == "business_logic" and tp and _WF_PARAM.fullmatch(tp):
         wf = store.conn.execute("SELECT surface_id FROM workflows WHERE run_id=? AND id=?",
                                 (run_id, _WF_PARAM.fullmatch(tp).group(1))).fetchone()
+    from . import agents
+    if not wf:
+        wf = agents.owner(store, run_id, cls, tp)       # the request itself is an ordinary one of its own surface
     if tp and tp != "*" and not wf and not any(p["name"] == tp for p in params):
         params.append({"name": redact.scrub(tp)[:80], "location": "query" if method.upper() in ("GET", "HEAD", "DELETE")
                        else "body", "type_hint": "text"})
@@ -536,6 +540,12 @@ def note_request(store: Store, scope, run_id: str, method: str, url: str, body, 
                     (run_id, cell_sid, cell_param, cls, fam, evidence_id, session or None, now_iso()))
         out["cell"] = {"param": cell_param, "vuln_class": cls, "status": "open", "surface_id": cell_sid,
                        "note": "evidence attached; call record_coverage to close the cell"}
+        if cls == "llm_app" and not ev and agents.classes() and not store.conn.execute(
+                "SELECT 1 FROM agents WHERE run_id=?", (run_id,)).fetchone():
+            # Nothing finds an agent's channels for the model: say once per cell where their cells come from.
+            out["cell"]["agent_hint"] = ("if this feature decides or acts (approves, pays, sends, calls tools), "
+                                         "record it with add_agent: each input channel it reads gets cells of the "
+                                         "agent classes, with depth floors of their own")
         if fam:
             if waf_blocked:
                 out["cell"]["waf_blocked"] = True

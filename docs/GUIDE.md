@@ -566,7 +566,7 @@ error, the requests used and the browser pages visited. `.\airt.ps1 list_finding
 
 ```text
 airt/              engine: typed ops, scope, proxy, checks, worker, approvals, findings, report, adapters, MCP server, chat
-airt/catalog/      checks, coverage rules (39 application and 13 infrastructure classes, families, depth floors), toolbelt, references
+airt/catalog/      checks, coverage rules (45 application and 13 infrastructure classes, families, depth floors), toolbelt, references
 runner/            sealed runner image: Dockerfile, relay, self-test probe, tool downloader
 .agents/skills/    workflow skills, 51 class playbooks, 13 framework packs; mirrored to .claude/skills/
 AGENTS.md          runtime rules for any model driving AIRT (CLAUDE.md imports it)

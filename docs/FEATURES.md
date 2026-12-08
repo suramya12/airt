@@ -1,6 +1,6 @@
 # AIRT features
 
-Everything AIRT does, by stage of an engagement, and the 39 application classes with their depth floors. The 13
+Everything AIRT does, by stage of an engagement, and the 45 application classes with their depth floors. The 13
 infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to the README](../README.md).
 
 [Run and coverage diagrams](../README.md#a-run-from-scope-to-report)
@@ -67,7 +67,7 @@ infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to t
   time blind, union, second order, ORM raw fragment; at least 4). `record_coverage` answers `depth_not_met` for
   `tested_clean` and names the missing families until enough were tried. Toolbelt runs count as the families their
   catalog entry declares.
-- **39 application classes with playbooks, and framework packs.** Every class has an `airt-pb-*` skill (reflected and stored XSS share one): fingerprint, families,
+- **45 application classes with playbooks, and framework packs.** Every class has an `airt-pb-*` skill (reflected and stored XSS share one, the six agent classes share one): fingerprint, families,
   proof, traps, chain ideas and safe limits. When `browser_attack_surface` recognises Spring Boot, Next.js, Django,
   Laravel, ASP.NET, Express, WordPress, or Firebase/Supabase, `coverage_status` suggests the matching `airt-fw-*`
   skill.
@@ -82,6 +82,11 @@ infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to t
 - **A realistic matrix.** Static files collapse into one surface per folder, and classes whose technology never
   appeared (JWT, GraphQL, websockets, XML, SAML, OAuth) start not applicable and re-open the moment it does.
   Injection, XSS, access-control and auth cells are never closed automatically.
+- **AI agents, by what they read.** `add_agent` records an agent and its input channels: what a user types, a
+  field of a stored record, an attached file, a tool description. Each channel gets a test cell for every agent
+  class of its kind (prompt injection, indirect injection, goal hijack, policy bypass, tool poisoning, excessive
+  agency), and each class has its own depth floor. A request to any URL counts for the channel it names, and a
+  cell closes only with a request to the agent itself.
 - **Workflows and an access matrix.** `add_workflow` turns a multi-step flow (signup, checkout, refund) and the
   assumptions it relies on into business-logic test cells. With two or more sessions, `access_matrix` lists every
   signed-in page against every session and anonymous; a cell closes only with one request per session and an
@@ -230,6 +235,7 @@ as clean.
 | Authentication | `auth_session` 4/8 · `jwt` 4/8 · `oauth_oidc` 4/8 · `saml` 4/8 · `mfa_bypass` 3/8 · `password_reset` 4/8 · `account_takeover` 3/7 |
 | Server side | `ssrf` 3/8 · `path_traversal` 3/8 · `file_upload` 4/8 · `request_smuggling` 3/7 · `cache_poisoning` 3/7 · `host_header` 3/7 · `graphql` 4/8 |
 | Exposure and AI | `info_disclosure` 2/8 · `llm_app` 4/8 |
+| AI agents (cells by input channel, from `add_agent`) | `prompt_injection` 3/6 · `indirect_injection` 3/6 · `goal_hijack` 2/4 · `policy_bypass` 3/5 · `tool_poisoning` 2/4 · `excessive_agency` 3/6 |
 
 Framework packs: `airt-fw-springboot`, `airt-fw-nextjs`, `airt-fw-django`, `airt-fw-laravel`, `airt-fw-aspnet`,
 `airt-fw-node-express`, `airt-fw-wordpress`, `airt-fw-firebase-supabase`, and five for what sits around an

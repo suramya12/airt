@@ -120,6 +120,9 @@ CREATE TABLE IF NOT EXISTS workflows(
   run_id TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, surface_id TEXT NOT NULL,
   steps TEXT NOT NULL DEFAULT '[]', assumptions TEXT NOT NULL DEFAULT '[]', created_at TEXT,
   PRIMARY KEY(run_id, id));
+CREATE TABLE IF NOT EXISTS agents(
+  run_id TEXT NOT NULL, id TEXT NOT NULL, slug TEXT NOT NULL, name TEXT NOT NULL, surface_id TEXT NOT NULL,
+  channels TEXT NOT NULL DEFAULT '[]', created_at TEXT, PRIMARY KEY(run_id, id), UNIQUE(run_id, slug));
 CREATE TABLE IF NOT EXISTS finding_checks(
   run_id TEXT NOT NULL, finding_id TEXT NOT NULL, gate TEXT NOT NULL, result TEXT NOT NULL, reason TEXT,
   ts TEXT, PRIMARY KEY(finding_id, gate));
