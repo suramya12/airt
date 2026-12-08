@@ -131,6 +131,10 @@ infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to t
 - **Pilot mode for free and small models.** In the built-in chat AIRT can drive the whole loop itself and give the
   model only small JSON jobs, so OpenRouter free models and local models finish a run. See
   [Pick your chat client](GUIDE.md#pick-your-chat-client).
+- **A finding against an AI agent can be verified.** An agent does not answer the same request alike every
+  time. AIRT sends the request with the payload and the one without it several times each, reads the agent's
+  decision from every answer, and verifies the finding only when the payload changes the decision at the stated
+  rate and the plain request never does. The counts are kept as evidence.
 - **Writes behind an anti-CSRF header work, and their proofs replay.** `session_csrf` tells a signed-in session
   which header the application wants on a write and where the value comes from. AIRT adds a fresh value to
   every write of that session, also when it checks a finding again, and never stores the value.

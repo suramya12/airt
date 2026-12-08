@@ -111,6 +111,15 @@ What AIRT does not do, and what is not verified yet. [Back to the README](../REA
   ten-minute hold takes several calls. `meanwhile` counts what the run holds; it does not judge which of it is
   worth the time. The tests use a fake target and a fake clock: no live target has been through an outage and a
   recovery with this yet.
+- Decision replay reads the decision from the answer to the replayed request. A decision that shows only on
+  another page, or only after the agent worked on a stored record (an indirect injection), is not read by it yet.
+  It sends the payload and the control up to ten times each: a request that is not harmless to repeat cannot be
+  proved this way, and a state change that needs the analyst's approval is sent once, never replayed. Five and
+  five answers are a small sample: zero of five against four of five is a clear difference, and no measure of
+  how often the agent fails in use. Control and payload go out in turn, so a payload that poisons what the agent
+  keeps shows up as a control that also flips, and the finding does not validate. `send_request` waits 20
+  seconds for an answer; an agent that takes longer counts as no answer. The tests use a local test agent that
+  follows a script; no AI agent has been through this yet.
 - The anti-CSRF header covers a value sent in one request header by a cookie session. A value the application
   wants in a body field or in the URL is still the model's to fetch and place, and such a request does not
   replay once the value has run out. A token session (`token:<name>`) carries no anti-CSRF header. AIRT does not

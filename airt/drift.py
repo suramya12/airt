@@ -104,6 +104,10 @@ def _plan(entry: dict, attempts: list[str], now: datetime) -> tuple[str, str]:
     if not isinstance(payload.get("expect"), dict):
         return "no_expectation", (f"finding {fid} was validated before AIRT stored the expectation; validate it "
                                   "again to recheck it")
+    if payload["expect"].get("decision"):
+        return "no_expectation", (f"finding {fid} was validated by decision replay: one replay of an answer that "
+                                  "varies shows nothing. Run validate_finding again with the same decision "
+                                  "arguments to recheck it")
     if payload["expect"].get("withheld"):
         return "no_expectation", (f"finding {fid} was validated with a pattern AIRT does not keep (it holds a "
                                   "secret); it cannot be rechecked")
@@ -268,6 +272,7 @@ def drift(store: Store, run_id: str) -> dict:
         if fid not in status or status[fid] in DEAD:
             continue
         if any(isinstance(e["payload"].get("expect"), dict) and not e["payload"]["expect"].get("withheld")
+               and not e["payload"]["expect"].get("decision")          # rechecked by validating again, not here
                and (fid, k) not in st.rechecks for k, e in keys.items()):
             unchecked += 1
     latest: dict[str, dict] = {}                              # per finding: the latest failure nothing later answered

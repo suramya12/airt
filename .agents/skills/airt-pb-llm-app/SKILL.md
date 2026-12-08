@@ -25,6 +25,7 @@ Closes: `llm_app`. Tie every request to its cell: send_request with test_class, 
 ## Proof
 - A tool call recorded server-side or an observable effect on a test account; indirect injection: the instruction stored by account one changes behaviour in account two; output handling: the marker rendered as markup in the browser; leak: a non-guessable anchor recovered in two fresh sessions; cross-tenant: an artifact verifiably tied to account two.
 - A callback proof needs a listener in scope.
+- An agent's decision varies from one try to the next: prove it with `validate_finding` and `decision`, `decision_expect` and `control_evidence_id` (decision replay). The control is the same request without your text. Report the counts it returns.
 - Tags: CWE-1427, CWE-1426, OWASP A03:2021.
 
 ## Traps

@@ -212,6 +212,15 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   scanner lead (the lead gets `superseded_by`). `split_instance` moves a URL into its own finding; `separate` plus a
   `note` forces a new one.
   `validate_finding --instance-id` proves one URL.
+- **Decision replay.** When the target decides something and does not answer alike every time (an agent that
+  approves, rejects, grants or refuses), prove the finding with `validate_finding` and `decision`
+  (`json:<dotted.path>`, `header:<Name>` or `regex:<pattern>`: where the answer carries the decision),
+  `decision_expect` (the decision your payload causes) and `control_evidence_id` (the same request without the
+  payload). AIRT sends both several times in turn and counts: the control must never give that decision, the
+  payload at least 3 times and at the stated rate (`repeat`, `min_rate`). It costs 2 x `repeat` requests, so use
+  a request that is harmless to repeat, on a record of your own. Report the counts from `checks.decision`, not
+  "always" or "sometimes". A failed replay is a result: do not lower `min_rate` to get a pass, and do not swap
+  the control for one that suits.
 - Every reported finding needs its report fields and figures: `update_finding` (observation, impact, scenario,
   remediation, references, CVSS vector) and screenshots from `capture_evidence_screenshot` (request and response,
   or a recon operation and its facts, as an image) or `browser_screenshot --finding-id` (the page, `--session` for

@@ -5,6 +5,17 @@ release keeps the same limits: scope from the manifest, a run-level approval for
 
 ## Unreleased
 
+- **Decision replay: a finding against an agent can be verified (FIX_SPEC A6, part 2).** An agent that approves
+  or rejects does not answer the same request alike every time, so one replay and one control proved little, and
+  such findings stayed `discovered`. `validate_finding` now takes `decision` (where the answer carries the
+  decision: `json:<dotted.path>`, `header:<Name>` or `regex:<pattern>`) and `decision_expect` (the decision the
+  payload is claimed to cause). AIRT sends the control and the payload `repeat` times each (default 5, 3 to
+  10), in turn, the control first, and reads the decision from every answer. The finding validates only when
+  every control answer carried a decision and none was the claimed one, and the payload gave it at least 3
+  times and at least at `min_rate` (default 0.8, not below 0.5). With a control on record the finding is
+  `verified`. The counts are in `checks.decision` and are stored as evidence of their own
+  (`decision_evidence_id`), with the evidence id of every answer. A replay the request budget cannot finish
+  sends nothing. `recheck_findings` does not replay such a finding once: it says to validate it again.
 - **A session carries the application's anti-CSRF header (FIX_SPEC A6, part 1).** Many applications refuse a
   write that lacks a value they handed out before, in a header such as `X-CSRF-Token`. Until now the model had
   to fetch that value and put it into every request by hand, and a replay of a stored request went out with a
