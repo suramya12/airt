@@ -118,6 +118,16 @@ What AIRT does not do, and what is not verified yet. [Back to the README](../REA
   cells and needs at least 41 counted requests to close them clean, more where a text must be planted first. `add_agent` takes one URL per
   agent: an agent whose decision is read at several URLs needs the cell's evidence from that one. The tests use
   a local test site; no AI agent has been through this yet.
+- The sweep of agent inputs finds only record fields, and only on surfaces the run has already written to with
+  a good answer: it makes up no write. It does not make the agent run: the model sends the request that has the
+  agent read the records, or reads its later results. Only answers that come back through `send_request` are
+  checked, so an agent that acts with no answer AIRT sees (an e-mail, a job in the background) is not caught. A
+  hit needs the agent to repeat a code, so an agent that follows planted text but never writes the code down is
+  missed, and one `obeyed` answer is one sample, not a rate. A free-text field is one whose name says so or
+  whose sent value had a space in it; others are left alone. A path that names an order, a payment or a
+  deletion is never swept, also when the field there is harmless. The planted records stay in the target until
+  the model deletes them; AIRT lists them and does not remove them. The tests use a local site with a scripted
+  agent; no AI agent has been through this yet.
 - Decision replay reads the decision from the answer to the replayed request. A decision that shows only on
   another page, or only after the agent worked on a stored record (an indirect injection), is not read by it yet.
   It sends the payload and the control up to ten times each: a request that is not harmless to repeat cannot be

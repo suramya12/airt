@@ -95,6 +95,44 @@ def owner(store: Store, run_id: str, test_class, test_param) -> dict | None:
     return {"surface_id": row["surface_id"], "agent_id": row["id"], "kind": chan["kind"]}
 
 
+def save(store: Store, run_id: str, row, name: str, slug: str, sid: str, asked: list[dict]) -> dict:
+    """Add channels to an agent (`row`, or a new one on surface `sid` when row is None) with their cells. Runs inside
+    the caller's transaction. {agent_id, surface_id, channels (all), added (the new ones), new_cells}."""
+    if row:
+        aid, sid, have = row["id"], row["surface_id"], json.loads(row["channels"] or "[]")
+    else:
+        n = store.conn.execute("SELECT COUNT(*) FROM agents WHERE run_id=?", (run_id,)).fetchone()[0] + 1
+        if n > MAX_AGENTS:
+            raise OpError(f"a run records at most {MAX_AGENTS} agents", "bad_input")
+        aid, have = f"AG{n}", []
+    ids, added = {c["id"] for c in have}, []
+    for c in asked:
+        cid = f"{aid}:{c['kind']}" + (f":{c['where']}" if c["where"] else "")
+        if cid not in ids:
+            ids.add(cid)
+            added.append({"id": cid, **c})
+    every = have + added
+    if len(every) > MAX_CHANNELS:
+        raise OpError(f"an agent has at most {MAX_CHANNELS} channels: every one becomes several test cells",
+                      "bad_input")
+    new = 0
+    for c in added:
+        for cls in kinds()[c["kind"]]:
+            new += store.conn.execute(
+                "INSERT OR IGNORE INTO coverage(run_id,surface_id,param,vuln_class,status,evidence_ids,"
+                "updated_at) VALUES (?,?,?,?,'open','[]',?)", (run_id, sid, c["id"], cls, now_iso())).rowcount
+    if row:
+        store.conn.execute("UPDATE agents SET name=?, channels=? WHERE run_id=? AND id=?",
+                           (name, json.dumps(every), run_id, aid))
+    else:
+        store.conn.execute("INSERT INTO agents(run_id,id,slug,name,surface_id,channels,created_at) "
+                           "VALUES (?,?,?,?,?,?,?)", (run_id, aid, slug, name, sid, json.dumps(every), now_iso()))
+    if added or not row:
+        store.emit(run_id, "agent.added", {"agent_id": aid, "name": name, "channels": [c["id"] for c in added],
+                                           "cells": new})
+    return {"agent_id": aid, "surface_id": sid, "channels": every, "added": added, "new_cells": new}
+
+
 @op(("run_id", "name", "url", "channels"), ("method",),
     "Record an AI agent and the input channels it reads. url is where the agent's answer or decision is read (a path "
     "or an in-scope URL; method defaults to POST). channels is a JSON list of {kind, where, via} or of strings "
@@ -133,39 +171,10 @@ def add_agent(run_id, name, url, channels, method=None):
         slug = _slug(name)
         with store.tx():
             row = store.conn.execute("SELECT * FROM agents WHERE run_id=? AND slug=?", (run_id, slug)).fetchone()
-            if row:
-                aid, sid, have = row["id"], row["surface_id"], json.loads(row["channels"] or "[]")
-            else:
-                n = store.conn.execute("SELECT COUNT(*) FROM agents WHERE run_id=?", (run_id,)).fetchone()[0] + 1
-                if n > MAX_AGENTS:
-                    raise OpError(f"a run records at most {MAX_AGENTS} agents", "bad_input")
-                sid, _ = coverage.register_surface(store, scope, run_id, verb, full, (), "agent", provenance="source")
-                aid, have = f"AG{n}", []
-            ids, added = {c["id"] for c in have}, []
-            for c in asked:
-                cid = f"{aid}:{c['kind']}" + (f":{c['where']}" if c["where"] else "")
-                if cid not in ids:
-                    ids.add(cid)
-                    added.append({"id": cid, **c})
-            every = have + added
-            if len(every) > MAX_CHANNELS:
-                raise OpError(f"an agent has at most {MAX_CHANNELS} channels: every one becomes several test cells",
-                              "bad_input")
-            new = 0
-            for c in added:
-                for cls in kinds()[c["kind"]]:
-                    new += store.conn.execute(
-                        "INSERT OR IGNORE INTO coverage(run_id,surface_id,param,vuln_class,status,evidence_ids,"
-                        "updated_at) VALUES (?,?,?,?,'open','[]',?)", (run_id, sid, c["id"], cls, now_iso())).rowcount
-            if row:
-                store.conn.execute("UPDATE agents SET name=?, channels=? WHERE run_id=? AND id=?",
-                                   (name, json.dumps(every), run_id, aid))
-            else:
-                store.conn.execute("INSERT INTO agents(run_id,id,slug,name,surface_id,channels,created_at) "
-                                   "VALUES (?,?,?,?,?,?,?)", (run_id, aid, slug, name, sid, json.dumps(every), now_iso()))
-            if added or not row:
-                store.emit(run_id, "agent.added", {"agent_id": aid, "name": name, "channels": [c["id"] for c in added],
-                                                   "cells": new})
+            sid = row["surface_id"] if row else coverage.register_surface(
+                store, scope, run_id, verb, full, (), "agent", provenance="source")[0]
+            got = save(store, run_id, row, name, slug, sid, asked)
+        aid, sid, every, new = got["agent_id"], got["surface_id"], got["channels"], got["new_cells"]
         cells = [{"param": c["id"], "vuln_class": cls, "families": [f["id"] for f in coverage.class_families(cls)],
                   "min_families": coverage.min_families(cls)} for c in every for cls in kinds()[c["kind"]]]
         return {"run_id": run_id, "agent_id": aid, "surface_id": sid, "name": name, "channels": every,

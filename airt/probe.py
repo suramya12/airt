@@ -1051,6 +1051,13 @@ def send_request(run_id, method, url, headers=None, body=None, row_id=None, purp
                                                     body, out["evidence_id"], test_class, test_param,
                                                     test_family, out.get("session"), waf_blocked=bool(blocked),
                                                     status=out.get("status"))
+            from . import agent_sweep           # a code sweep_agent_inputs planted, showing in this answer
+            try:                                # its own failure never costs the request its coverage record
+                tags = agent_sweep.watch(store, run_id, str(method).upper().strip(), str(url).strip(), body, detail, out)
+            except Exception as e:
+                tags = [{"error": type(e).__name__}]
+            if tags:
+                out["agent_tags"] = tags
             coverage.observe_response(store, run_id, str(method), str(url).strip(), headers, body, detail)
             coverage.reopen_unavailable(store, run_id)
             if detail.get("secrets_seen"):

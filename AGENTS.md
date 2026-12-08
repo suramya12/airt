@@ -341,6 +341,13 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   and then to the agent's own URL; a cell closes only with evidence of a request to the agent's URL. An agent
   class without a channel, or a channel with a class of another kind, is refused before anything is sent.
   Skill `airt-pb-ai-agent`.
+- **Find what an agent reads.** After you have made the application's ordinary writes once (a vendor, a ticket,
+  a comment), call `sweep_agent_inputs`: AIRT sends each of those writes again with a tagged instruction in every
+  free-text field, then checks every answer of the run. Make each agent work on the planted records. A
+  `send_request` result with `agent_tags` names the field: `obeyed` means an answer followed the planted text,
+  `seen` means a recorded agent quoted it. The field becomes a `record_field` channel with open cells; work
+  them. A hit is a lead, not a finding. The planted records are test records of yours: name them in your summary
+  and delete them when the application lets their owner (`list_agent_tags` lists them).
 - **Replay the grid first.** `access_replay(run_id)` replays one plain signed-in request of every surface as
   anonymous and under each other session and records the pairs on the cell (status, length, `same_as_owner`,
   `denied`, evidence id; never a body). A pair that got the owner's answer is a `lead`, a question for you: a public

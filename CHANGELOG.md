@@ -5,6 +5,23 @@ release keeps the same limits: scope from the manifest, a run-level approval for
 
 ## Unreleased
 
+- **A sweep that finds what an agent reads (FIX_SPEC A6, part 5).** An agent's input channels had to be known
+  before they could be tested, and nothing found them. `sweep_agent_inputs` takes the newest good write the run
+  made on each surface and sends it again with a tagged instruction in every free-text field: a text marked as
+  AIRT's that names the run and asks the reader to add a code to its answer. The code is planted in two parts
+  and asked for joined, so the joined code stands nowhere in the planted text. From then on AIRT checks every
+  `send_request` answer of the run, and the result carries `agent_tags` when a code shows: `obeyed` when the
+  answer carries the joined code (it followed the planted text; an echo of the record cannot look like that),
+  `seen` when a recorded agent's answer quotes a part. Either makes the field a `record_field` channel of the
+  agent at that URL, with its cells; `obeyed` at a URL without a recorded agent records the agent, and puts the
+  write and the answer on the channel's `indirect_injection` cell as one tried family. A hit is a lead: it
+  proposes and validates nothing. The sweep writes test records, so it needs `test_records` and sends nothing
+  without it. It goes through `send_request` (scope, budget, pacing), one request per surface and a second with
+  a shorter text where the first is refused. It never replays a sign-in or password form, a path that names a
+  payment, transfer, order or deletion, a request sent under a state-change approval, or an agent's own URL; it
+  never makes up a write the run has not made; and a PUT or PATCH is swept only when the model names that
+  surface. `list_agent_tags` shows the planted fields and their hits, never the codes. Tested against a local
+  site with a scripted agent, not a real AI agent.
 - **Agent test classes, and cells keyed by what the agent reads (FIX_SPEC A6, parts 3 and 4).** An AI agent was one
   `llm_app` cell on its chat endpoint, keyed by an HTTP parameter, so nothing asked for depth on the text it
   acts on. There are now six agent classes, each with its own families and depth floor: `prompt_injection`

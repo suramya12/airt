@@ -11,6 +11,7 @@ Closes: `prompt_injection`, `indirect_injection`, `goal_hijack`, `policy_bypass`
 - An endpoint that returns a decision, a status change or a tool result instead of only text: approved or rejected, a payment or ticket created, a file changed, a message sent.
 - Free-text fields the agent reads later (notes, descriptions, comments, names), files it is given, and tool or connector lists with descriptions it loads.
 - Answers that differ between two identical requests: the agent decides, so count, do not trust one try.
+- To find the record fields an agent reads, make the application's ordinary writes once, call `sweep_agent_inputs`, then have each agent work on the planted records: a result with `agent_tags` names the field and its channel.
 
 ## Families
 `prompt_injection` (channel `chat`, at least 3):

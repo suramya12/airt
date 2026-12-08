@@ -86,7 +86,9 @@ infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to t
   field of a stored record, an attached file, a tool description. Each channel gets a test cell for every agent
   class of its kind (prompt injection, indirect injection, goal hijack, policy bypass, tool poisoning, excessive
   agency), and each class has its own depth floor. A request to any URL counts for the channel it names, and a
-  cell closes only with a request to the agent itself.
+  cell closes only with a request to the agent itself. `sweep_agent_inputs` finds the record fields an agent
+  reads: it plants a tagged instruction in every free-text field the run has written to and checks every later
+  answer for the tag. An answer that followed the planted text cannot be mistaken for an echo of the record.
 - **Workflows and an access matrix.** `add_workflow` turns a multi-step flow (signup, checkout, refund) and the
   assumptions it relies on into business-logic test cells. With two or more sessions, `access_matrix` lists every
   signed-in page against every session and anonymous; a cell closes only with one request per session and an

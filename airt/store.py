@@ -123,6 +123,10 @@ CREATE TABLE IF NOT EXISTS workflows(
 CREATE TABLE IF NOT EXISTS agents(
   run_id TEXT NOT NULL, id TEXT NOT NULL, slug TEXT NOT NULL, name TEXT NOT NULL, surface_id TEXT NOT NULL,
   channels TEXT NOT NULL DEFAULT '[]', created_at TEXT, PRIMARY KEY(run_id, id), UNIQUE(run_id, slug));
+CREATE TABLE IF NOT EXISTS agent_tags(
+  run_id TEXT NOT NULL, id TEXT NOT NULL, part_a TEXT NOT NULL, part_b TEXT NOT NULL, surface_id TEXT NOT NULL,
+  planted_at TEXT NOT NULL, field TEXT NOT NULL, label TEXT NOT NULL, evidence_id TEXT NOT NULL,
+  hits TEXT NOT NULL DEFAULT '[]', created_at TEXT, PRIMARY KEY(run_id, id), UNIQUE(run_id, surface_id, field));
 CREATE TABLE IF NOT EXISTS finding_checks(
   run_id TEXT NOT NULL, finding_id TEXT NOT NULL, gate TEXT NOT NULL, result TEXT NOT NULL, reason TEXT,
   ts TEXT, PRIMARY KEY(finding_id, gate));

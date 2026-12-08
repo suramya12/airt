@@ -370,6 +370,7 @@ RECON_GATED = {
     "send_requests": "each item, as a send_request of its own",
     "sweep_param": "the hosts of the manifest's origins, and each request it sends as a send_request of its own",
     "sweep_surface": "the hosts of the manifest's origins, and each request it sends as a send_request of its own",
+    "sweep_agent_inputs": "the hosts of the manifest's origins, and each request it sends as a send_request of its own",
     "validate_finding": "the hosts of the manifest's origins, when the evidence is a request (not recon evidence)",
     "browser_xss_check": "the hosts of the manifest's origins, and each page load as a browser_navigate of its own",
     "browser_xss_sweep": "the hosts of the manifest's origins, and each page load as a browser_navigate of its own",
