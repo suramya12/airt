@@ -5,6 +5,20 @@ release keeps the same limits: scope from the manifest, a run-level approval for
 
 ## Unreleased
 
+- **A session carries the application's anti-CSRF header (FIX_SPEC A6, part 1).** Many applications refuse a
+  write that lacks a value they handed out before, in a header such as `X-CSRF-Token`. Until now the model had
+  to fetch that value and put it into every request by hand, and a replay of a stored request went out with a
+  value that had run out, so `validate_finding` failed on a real finding. `session_csrf` now tells a cookie
+  session which header the application wants and where the value comes from: a cookie of the session, a field
+  of a JSON answer, a response header, or a `meta` or `input` tag of a page. AIRT reads a fresh value before
+  every POST, PUT, PATCH and DELETE of that session and adds the header as it sends, also when
+  `validate_finding`, a sweep, a retest or a recheck replays the request. The stored request holds the header's
+  name and never the value. A read gets no such header, and a redirect to another origin does not carry it.
+  To test the application's own check, a request sets the header to null (left out) or to a value of its own;
+  the result's `anti_csrf` says what went out. A refused write whose answer speaks of CSRF now carries a `hint`
+  that names `session_csrf`. `validate_finding` refuses to validate when the proof carried the header and the
+  control was a write in a session that sent none: the application's CSRF check may be what refused that
+  control. A source with a URL costs one GET per write, counted in the request budget.
 - **Branches of one run (FIX_SPEC A1, part 4, first of three changes).** Several sessions can now work one
   engagement at the same time. `branch_run` puts a second run on the manifest of an open run: no new manifest,
   the same scope digest. A branch does not inherit the approval: it is a run in `created` and sends nothing

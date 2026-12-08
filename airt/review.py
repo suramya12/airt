@@ -19,7 +19,7 @@ import sys
 from urllib.parse import urlsplit
 
 from . import evidence as evidence_store
-from . import findings, probe, redact
+from . import anticsrf, findings, probe, redact
 from .common import OpError, data_root, now_iso, truthy
 from .ops import call, op, parse_row
 from .scope import load_manifest
@@ -564,17 +564,22 @@ def validate_finding(run_id, finding_id, evidence_id, expect_regex=None, expect_
             passed = bool(again["executed"])
             why = "" if passed else "the page did not run script when the browser loaded it again"
         else:
-            _, main = replay(req)
+            main_out, main = replay(req)
             new_ids, checks = [main["evidence_id"]], {"expectation": _expectation(main, rx, status)}
             passed, why = checks["expectation"]["all"], ""
             if not passed:
                 why = f"expectation not met on the replay (status {main['status']}): {checks['expectation']}"
         if browser is None and passed and control is not None:
-            _, ctl = replay(control, ctl_session)
+            ctl_out, ctl = replay(control, ctl_session)
             new_ids.append(ctl["evidence_id"])
             checks["control"] = _expectation(ctl, rx, status)
+            ctl_use = ctl_session if ctl_session is not None else (session or control.get("session") or "")
+            gap = anticsrf.control_gap(main_out, ctl_out, control.get("method"), ctl_use)
             if checks["control"]["all"]:
                 passed, why = False, "the control request also matched the expectation, so it proves nothing"
+            elif gap:                 # a control the application's CSRF check may have refused shows nothing
+                checks["control"]["anti_csrf"] = "not sent"
+                passed, why = False, gap
         have = _jlist(f["validation_evidence"])
         with store.tx():
             if passed:

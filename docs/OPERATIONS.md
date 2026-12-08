@@ -125,6 +125,7 @@ launcher prints the full result; `--view brief` gives it the same brief view.
 | `resume` | Resume a paused, stopped, or interrupted run; interrupted rows become new attempts. | passive | None | Unit tests |
 | `review_finding` | HUMAN ONLY. The analyst's final word on a finding: confirmed, false_positive or reopen. | human_only | None | Unit tests |
 | `run_worker` | Start or attach to the single worker for a run. | passive | None | Unit tests |
+| `session_csrf` | Tell a cookie session which anti-CSRF header the application wants on a write and where its value comes from. | active | None | Unit tests |
 | `session_drop` | Delete one session jar by its full name (for example captured:<name>, from session_list). | passive | None | Unit tests |
 | `session_reopen` | Open again a session this run had and lost (a test ended it, it expired, or the jar was cleared). | active | None | Unit tests |
 | `start_engagement` | Import a checklist, map rows to checks, create a run (no network). | passive | None | Unit tests |

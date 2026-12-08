@@ -111,6 +111,12 @@ What AIRT does not do, and what is not verified yet. [Back to the README](../REA
   ten-minute hold takes several calls. `meanwhile` counts what the run holds; it does not judge which of it is
   worth the time. The tests use a fake target and a fake clock: no live target has been through an outage and a
   recovery with this yet.
+- The anti-CSRF header covers a value sent in one request header by a cookie session. A value the application
+  wants in a body field or in the URL is still the model's to fetch and place, and such a request does not
+  replay once the value has run out. A token session (`token:<name>`) carries no anti-CSRF header. AIRT does not
+  find the header or its source by itself: the model reads the refusal and calls `session_csrf`. The browser
+  operations and the tools behind `run_shell` do not use the setting. A source with a URL costs one more request
+  per write. The tests use a local test application; no lab has been through a measured run with this yet.
 - Branches share less than a full copy of the run. A branch starts with its share of the checklist rows and
   nothing else: no surfaces, no sessions, no recon results, so it does its own sign-in and discovery, and two
   branches can test the same page. Findings are not de-duplicated across branches and there is no merged

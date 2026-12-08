@@ -148,12 +148,14 @@ def send_requests(run_id, items=None, args_file=None, bodies=False):
     first_silent: list[int] = []
 
     def cost(item) -> int:
-        """The most requests one item can send: itself, its redirect hops, one priming GET."""
+        """The most requests one item can send: itself, its redirect hops, one priming GET, and for a write in a
+        session one read of the anti-CSRF value (airt/anticsrf.py)."""
         if not isinstance(item, dict):
             return 1
         follow = str(item.get("follow_redirects")).lower() in ("true", "1")
-        prime = str(item.get("method") or "").upper() == "POST" and item.get("session") not in (None, "")
-        return 1 + (MAX_HOPS if follow else 0) + (1 if prime else 0)
+        method, signed = str(item.get("method") or "").upper(), item.get("session") not in (None, "")
+        return (1 + (MAX_HOPS if follow else 0) + (1 if method == "POST" and signed else 0)
+                + (1 if signed and method not in ("", "GET", "HEAD", "OPTIONS", "TRACE") else 0))
 
     def work(group):
         for index, item in group:

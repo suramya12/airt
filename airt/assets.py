@@ -382,6 +382,7 @@ RECON_GATED = {
     "browser_interact": "the hosts of the manifest's origins",
     "session_from_account": "the hosts of the manifest's origins",
     "session_reopen": "the hosts of the manifest's origins",
+    "session_csrf": "the hosts of the manifest's origins (its one read of the value goes out as a send_request)",
     "access_replay": "the hosts of the manifest's origins",
     "graphql_limits": "the hosts of the manifest's origins, and each probe as a send_request of its own",
     "import_graphql": "the hosts of the manifest's origins, and its one introspection request as a send_request of its own",

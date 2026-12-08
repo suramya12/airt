@@ -29,7 +29,7 @@ from datetime import datetime
 
 from typing import Any
 
-from . import authz, evidence, redact, sessions, slots, token_variants
+from . import anticsrf, authz, evidence, redact, sessions, slots, token_variants
 from .adapters.burp import chain_active, chain_declared
 from .common import OpError, data_root, data_root_flag, now_iso, truthy
 from .ops import op
@@ -127,7 +127,10 @@ def _headers(headers, scope=None) -> dict:
         raise OpError("headers must be an object of name -> value", "bad_input")
     out = {}
     for k, v in headers.items():
-        k, v = str(k).strip(), str(v)
+        k = str(k).strip()
+        if v is None and k and k.lower() not in BLOCKED_HEADERS and not any(c in k for c in "\r\n\0:"):
+            continue                            # null: "send no such header", how a session's own is left out
+        v = str(v)
         if not k or any(c in k + v for c in "\r\n\0") or ":" in k:
             raise OpError(f"header {k!r} has an invalid name or value", "bad_input")
         if k.lower() == "host" and scope is not None:
@@ -665,6 +668,12 @@ def _perform(store: Store, run_id, method, url, headers=None, body=None, row_id=
     fingerprint = request_fingerprint(method, url, data)
     _refuse_repeat(store, run_id, fingerprint, method, url, test_meta)
     _require_target_available(store, run_id)
+    # The session's anti-CSRF header (airt/anticsrf.py). After every check on this request, so a refused write
+    # costs no read; before the jar is opened, because the read is a request of its own in the same jar.
+    csrf = anticsrf.for_request(store, run_id, session, method, url, headers)
+    if csrf and _sent_count(store, run_id) >= mr["max_requests"]:
+        raise OpError("model request budget used up: the read of the anti-CSRF value took the last request",
+                      "budget_exhausted")
     sess = tok = None
     if session not in (None, ""):
         if str(session).strip().startswith(sessions.TOKEN_PREFIX):
@@ -683,6 +692,10 @@ def _perform(store: Store, run_id, method, url, headers=None, body=None, row_id=
         redact.register(built)                   # exactly as a captured token: it can never appear in any output
         scheme = tok.data.get("scheme") or ""
         send_hdrs = {**hdrs, tok.header: f"{scheme} {built}".strip()}
+    if csrf and csrf.get("value"):               # added here like a token: the stored request never holds the value
+        send_hdrs = {**send_hdrs, csrf["header"]: csrf.pop("value")}
+    left_out = {k: None for k, v in anticsrf.named(headers).items() if v is None}
+    shown_hdrs = {**hdrs, **left_out} if left_out else hdrs     # a replay leaves the same headers out
     shown_variant = {"variant": variant["variant"], **({"claim": variant["claim"]} if "claim" in variant else {})} \
         if variant else None
     cookies_before = len(list(sess.jar)) if sess else 0
@@ -705,7 +718,8 @@ def _perform(store: Store, run_id, method, url, headers=None, body=None, row_id=
         raise OpError("run max_requests budget exhausted", "budget_exhausted")
     while True:
         try:
-            hop_hdrs = send_hdrs if not tok or origin_of(cur_url) == tok.origin else hdrs   # redirect to another origin
+            own_origin = origin_of(cur_url) == origin_of(url)       # a redirect to another origin gets no secret header
+            hop_hdrs = send_hdrs if own_origin or not (tok or (csrf and csrf["sent"])) else hdrs
             with slots.slot(store, run_id, scope.budgets.get("max_concurrency"), signed=bool(sess)):
                 status, msg, raw, ms = _fetch(opener, cur_method, cur_url, hop_hdrs, cur_data)
         except (urllib.error.URLError, OSError) as e:
@@ -715,7 +729,7 @@ def _perform(store: Store, run_id, method, url, headers=None, body=None, row_id=
                 raise OpError(f"out of scope: {excluded}", "out_of_scope")
             holder = sess or tok
             meta = test_meta or {}
-            miss: dict = {"request": {"method": method, "url": url, "headers": hdrs, "body": body or "",
+            miss: dict = {"request": {"method": method, "url": url, "headers": shown_hdrs, "body": body or "",
                                 **({"session": holder.name} if holder else {})},
                     "purpose": purpose or "", "via_burp": via,
                     "response": {"status": None, "headers": [], "body_bytes": 0, "body_excerpt": "", "body_full": "",
@@ -794,7 +808,9 @@ def _perform(store: Store, run_id, method, url, headers=None, body=None, row_id=
         response["set_cookie_facts"] = cookie_facts
     if follow:
         response.update({"final_url": cur_url, "redirect_chain": chain})
-    request = {"method": method, "url": url, "headers": hdrs, "body": body or ""}
+    request = {"method": method, "url": url, "headers": shown_hdrs, "body": body or ""}
+    if csrf and csrf["sent"]:
+        request["anti_csrf"] = csrf["header"]    # the name only: a replay reads its own fresh value
     holder = sess or tok                         # the jar or the token the request went out with, if any
     if holder:
         request["session"] = holder.name
@@ -850,7 +866,9 @@ def _perform(store: Store, run_id, method, url, headers=None, body=None, row_id=
             "session": capture["name"], "evidence_id": out["evidence_id"],
             "from": f"{capture['kind']}:{capture['where']}", "inject_header": capture["header"],
             "scheme": capture["scheme"]})
-    hint = _login_hint(method, status, sess, cookies_before)
+    if csrf:
+        out["anti_csrf"] = csrf
+    hint = _login_hint(method, status, sess, cookies_before) or anticsrf.hint(method, status, text, session, csrf)
     if hint:
         out["hint"] = hint
     if not burp and chain_declared():

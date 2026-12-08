@@ -120,6 +120,14 @@ evidence shows.
   Never put a token in a header yourself (refused). A token jar is sent only to the origin that issued it
   (`token_origin_mismatch` otherwise). The first POST in a jar is primed with a GET automatically; read
   the result's `hint` before concluding a login failed.
+- **Anti-CSRF header.** When an application refuses a write for a missing CSRF value (the result's `hint` says
+  so), call `session_csrf(run_id, session, source, header, url)` once for that session: `source` is
+  `cookie:<name>`, `json:<dotted.path>`, `header:<Name>` or `html:<name>`, the last three with the in-scope `url`
+  AIRT reads the value from. AIRT then adds the header with a fresh value to every write of that session, also
+  when it replays a request. Do not fetch the value and set the header yourself: a stored request with a value in
+  it fails when it is replayed. To test the check itself (class `csrf`), send the write with that header set to
+  null, or to a value of your own, and read `anti_csrf` in the result. A second session needs its own
+  `session_csrf` before it serves as a control for a write.
 - `send_requests` takes up to 100 `send_request` items with the same checks per item; inspect every result line.
   `import_openapi` adds every operation of an in-scope API description as a surface; it tests nothing by itself.
 - **Test records** (`authz_status` shows `test_records: true`): where the application lets a user add content (a
