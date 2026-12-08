@@ -5,6 +5,17 @@ release keeps the same limits: scope from the manifest, a run-level approval for
 
 ## Unreleased
 
+- **A finding's class goes by what the finding is, before its CWE (FIX_SPEC A6, part 6).** One CWE belongs to
+  several classes, and a fixed table gave each CWE one: an agent that deleted a file (CWE-862, a missing
+  authorization check) was classed as an object reference flaw. The class of a finding is now, in order: the
+  cell it was recorded on as vulnerable (as before); for recon evidence the infrastructure class that lists its
+  CWE (as before); the class its evidence was sent for, when that class lists the CWE; for a finding on an
+  agent's URL, the one agent class that lists the CWE; and the CWE table last. So CWE-862 on an agent's URL, or
+  proved with requests sent for an `excessive_agency` cell, is `excessive_agency`, and the same CWE on a
+  record's URL is still `idor`. A CWE-79 finding proved on a stored-XSS cell is `xss_stored`, where the table
+  said `xss_reflected`. The class shows in `coverage_status`, the critique, leads, paths, escalation and the
+  scorecard; the CWE of a finding is never changed. In the catalog `policy_bypass` now lists CWE-807 in place
+  of CWE-863, and `excessive_agency` also lists CWE-285, so each authorization CWE names one agent class.
 - **A sweep that finds what an agent reads (FIX_SPEC A6, part 5).** An agent's input channels had to be known
   before they could be tested, and nothing found them. `sweep_agent_inputs` takes the newest good write the run
   made on each surface and sends it again with a tagged instruction in every free-text field: a text marked as

@@ -341,6 +341,10 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   and then to the agent's own URL; a cell closes only with evidence of a request to the agent's URL. An agent
   class without a channel, or a channel with a class of another kind, is refused before anything is sent.
   Skill `airt-pb-ai-agent`.
+- **A finding's class.** AIRT classes a finding by the cell it was recorded on, then by the class its evidence
+  was sent for, then by the agent it sits on, and by its CWE last. So send the proving requests with
+  `test_class` and `test_param` of the cell they belong to, and record the cell as `vulnerable` with the finding
+  id; a finding proved with requests that name no cell falls back to the CWE table.
 - **Find what an agent reads.** After you have made the application's ordinary writes once (a vendor, a ticket,
   a comment), call `sweep_agent_inputs`: AIRT sends each of those writes again with a tagged instruction in every
   free-text field, then checks every answer of the run. Make each agent work on the planted records. A

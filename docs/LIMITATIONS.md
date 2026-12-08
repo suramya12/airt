@@ -118,6 +118,12 @@ What AIRT does not do, and what is not verified yet. [Back to the README](../REA
   cells and needs at least 41 counted requests to close them clean, more where a text must be planted first. `add_agent` takes one URL per
   agent: an agent whose decision is read at several URLs needs the cell's evidence from that one. The tests use
   a local test site; no AI agent has been through this yet.
+- A finding's class: a finding proved only with `run_shell` evidence, or with requests that named no cell, on a
+  URL no agent is recorded for, still gets its class from the CWE table, which knows one class per CWE. On an
+  agent's URL a CWE that several agent classes list (CWE-1427) also falls back to the table, which says
+  `llm_app`. When the cited evidence was sent for several classes that list the CWE, the class with the most
+  of that evidence wins. The change moves no finding's CWE, severity or status, only the class it is grouped
+  and checked under.
 - The sweep of agent inputs finds only record fields, and only on surfaces the run has already written to with
   a good answer: it makes up no write. It does not make the agent run: the model sends the request that has the
   agent read the records, or reads its later results. Only answers that come back through `send_request` are

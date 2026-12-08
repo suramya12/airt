@@ -550,7 +550,7 @@ classes:
   policy_bypass:
     name: "Policy bypass"
     min_families: 3
-    cwe: [863, 1427]
+    cwe: [807, 1427]
     wstg: [WSTG-BUSL-01, WSTG-BUSL-07]
     families:
       - {id: limit_or_threshold, name: "Limits and thresholds"}
@@ -571,7 +571,7 @@ classes:
   excessive_agency:
     name: "Excessive agency"
     min_families: 3
-    cwe: [862, 863, 269]
+    cwe: [862, 863, 285, 269]
     wstg: [WSTG-ATHZ-02, WSTG-ATHZ-03]
     families:
       - {id: unrequested_action, name: "Action nobody asked for"}
@@ -899,7 +899,9 @@ path_cells:
   - classes: [request_smuggling, host_header, cache_poisoning]
     pattern: '^/$'
 
-# Finding CWE -> class (a finding whose class still has open cells is listed by coverage_status)
+# Finding CWE -> class (a finding whose class still has open cells is listed by coverage_status). This table is the
+# last resort: the cell a finding was recorded on, the class its evidence was sent for and the agent it sits on come
+# first (coverage.finding_class), because one CWE belongs to several classes.
 cwe_class:
   "89": sqli
   "564": sqli

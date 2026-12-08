@@ -988,10 +988,50 @@ def infra_classes() -> set[str]:
     return cells | set(assets.recon_catalog().get("service_classes") or {})
 
 
+def _class_cwes(vuln_class: str) -> set[str]:
+    return {str(x) for x in ((rules().get("classes") or {}).get(vuln_class) or {}).get("cwe") or []}
+
+
+def _evidence_classes(store: Store, run_id: str, evidence_ids) -> list[str]:
+    """The classes of the cells this evidence is attached to (what it was sent for): most evidence first, then the
+    order of the rules file."""
+    counts: dict[str, int] = {}
+    for ev in list(evidence_ids)[:40]:
+        for r in store.conn.execute("SELECT DISTINCT vuln_class FROM coverage WHERE run_id=? AND evidence_ids LIKE ?",
+                                    (run_id, f'%"{ev}"%')):
+            counts[r[0]] = counts.get(r[0], 0) + 1
+    order = {c: i for i, c in enumerate(class_order())}
+    return sorted(counts, key=lambda c: (-counts[c], order.get(c, len(order))))
+
+
+def _agent_class(store: Store, f: dict, cwe: str) -> str | None:
+    """For a finding whose URL is an agent's (add_agent): the one agent class that lists its CWE, else None."""
+    if not cwe or not f.get("url"):
+        return None
+    try:
+        template = _template_of(str(f["url"]))
+    except ValueError:
+        return None
+    if not store.conn.execute("SELECT 1 FROM agents a JOIN surface s ON s.run_id=a.run_id AND s.id=a.surface_id "
+                              "WHERE a.run_id=? AND s.path_template=?", (f["run_id"], template)).fetchone():
+        return None
+    from . import agents
+    fits = [c for c in agents.classes() if cwe in _class_cwes(c)]
+    return fits[0] if len(fits) == 1 else None
+
+
 def finding_class(store: Store, f: dict) -> str | None:
-    """The class a finding belongs to. The cell it was recorded on as vulnerable says so. Without one, a finding
-    that rests on recon evidence belongs to the one infrastructure class that lists its CWE (none when several
-    do: the application table would name the wrong class). Any other finding goes by the application table."""
+    """The class a finding belongs to: what the finding is, before what its CWE is, because one CWE belongs to
+    several classes (a missing authorization check is an object reference flaw on a record and excessive agency
+    when an agent acts). In order:
+
+    1. the cell it was recorded on as vulnerable;
+    2. for a finding that rests on recon evidence, the one infrastructure class that lists its CWE (none when
+       several do: the application table would name the wrong class);
+    3. the class its evidence was sent for (the cells that evidence is attached to), when that class lists the CWE;
+       with no CWE, that class when there is only one;
+    4. for a finding on an agent's URL, the one agent class that lists the CWE;
+    5. the CWE table of the rules file."""
     row = store.conn.execute("SELECT vuln_class FROM coverage WHERE run_id=? AND finding_id=? ORDER BY updated_at "
                              "LIMIT 1", (f["run_id"], f["id"])).fetchone()
     if row:
@@ -1003,7 +1043,14 @@ def finding_class(store: Store, f: dict) -> str | None:
         fits = [c for c in sorted(infra_classes())
                 if cwe and cwe in {str(x) for x in (rules()["classes"].get(c) or {}).get("cwe") or []}]
         return fits[0] if len(fits) == 1 else None
-    return class_for_cwe(f.get("cwe"))
+    cwe = findings._norm_cwe(f.get("cwe"))
+    sent_for = _evidence_classes(store, f["run_id"], cited)
+    fits = [c for c in sent_for if cwe and cwe in _class_cwes(c)]
+    if fits:
+        return fits[0]
+    if not cwe and len(sent_for) == 1:
+        return sent_for[0]
+    return _agent_class(store, f, cwe) or class_for_cwe(f.get("cwe"))
 
 
 def tech_summary(store: Store, run_id: str) -> dict:
