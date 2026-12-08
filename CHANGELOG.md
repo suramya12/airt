@@ -5,6 +5,19 @@ release keeps the same limits: scope from the manifest, a run-level approval for
 
 ## Unreleased
 
+- **Branches of one run (FIX_SPEC A1, part 4, first of three changes).** Several sessions can now work one
+  engagement at the same time. `branch_run` puts a second run on the manifest of an open run: no new manifest,
+  the same scope digest. A branch does not inherit the approval: it is a run in `created` and sends nothing
+  until the analyst has approved it in its own popup. Every checklist row belongs to one run of the family: a
+  new branch takes an even share of the rows nobody has started on, `reassign_rows` moves such rows later, and
+  a row with an attempt, evidence, an annotation or a request sent for it does not move (`row_not_idle`).
+  Rows are moved, not copied, so no row has two owners. The target is shared: the pace, the hold after an
+  outage and the `preceded_outage` refusals read the requests of every branch, and a request of a run that has
+  branches takes one of the family's slots first, so the branches together never have more requests in flight
+  than the pace limit, and never two with a session. A request that finds no slot waits, and after 120
+  seconds it is refused unsent (`target_busy`). `branch_status` lists the family. A run without branches
+  behaves as before and takes no slot. Not in this change: surfaces and coverage cells are not split yet, a
+  branch does its own discovery, and findings are not yet de-duplicated or merged across branches.
 - **The access grid counts toward depth (FIX_SPEC A4, part 7).** `access_replay` sent the request with no
   session and under every other session, but none of it counted toward the depth floor of the
   `access_control_matrix` cell: the model had to send the same pairs again with `test_family`. Each answered

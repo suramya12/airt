@@ -142,6 +142,9 @@ CREATE TABLE IF NOT EXISTS hypotheses(
 CREATE TABLE IF NOT EXISTS impact_steps(
   run_id TEXT NOT NULL, finding_id TEXT NOT NULL, outcome TEXT NOT NULL, evidence_ids TEXT NOT NULL DEFAULT '[]',
   note TEXT, created_at TEXT);
+CREATE TABLE IF NOT EXISTS target_slots(
+  family TEXT NOT NULL, holder TEXT PRIMARY KEY, run_id TEXT NOT NULL, signed INTEGER NOT NULL DEFAULT 0,
+  taken_at REAL NOT NULL);
 CREATE TRIGGER IF NOT EXISTS events_no_update BEFORE UPDATE ON events
   BEGIN SELECT RAISE(ABORT, 'events are append-only'); END;
 CREATE TRIGGER IF NOT EXISTS events_no_delete BEFORE DELETE ON events
@@ -221,6 +224,11 @@ class Store:
                     self.conn.execute("UPDATE runs SET (credential_profile, account_alias) = "
                                       "(SELECT credential_profile, account_alias FROM engagements "
                                       "WHERE engagements.id = runs.engagement_id)")
+        if "branch_of" not in {r[1] for r in self.conn.execute("PRAGMA table_info(runs)")}:
+            try:                                # the first run of a family for its branches (airt/branches.py)
+                self.conn.execute("ALTER TABLE runs ADD COLUMN branch_of TEXT")
+            except sqlite3.OperationalError:  # another process added it first
+                pass
         if "worker_ended_at" not in {r[1] for r in self.conn.execute("PRAGMA table_info(runs)")}:
             try:
                 self.conn.execute("ALTER TABLE runs ADD COLUMN worker_ended_at TEXT")

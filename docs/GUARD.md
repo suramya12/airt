@@ -49,7 +49,8 @@ Four rules hold in every session, run or not:
 ## The startup self-test
 
 `start_engagement` refuses to start a run from Claude Code or Codex unless the hook left a heartbeat tagged
-`start_engagement` within the last 120 seconds. The hook leaves a heartbeat for every AIRT call it sees, and the
+`start_engagement` within the last 120 seconds. `branch_run`, which also creates a run, asks the same of a
+heartbeat tagged `branch_run`. The hook leaves a heartbeat for every AIRT call it sees, and the
 operation reads the latest one. It does not match the heartbeat to one call by an invocation ID. A missing, stale
 or differently tagged heartbeat means the guard is not installed, not trusted or not loaded, and AIRT answers
 `guard_missing` with the install steps. No run is created.

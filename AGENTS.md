@@ -460,6 +460,14 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   its `stale` block says which manifest file changed and when: tell the analyst that, once, and never edit or
   rewrite a manifest to repair it. A `start_engagement` warning `other_run_open` means another kit folder has an
   approved run on the same engagement: report it in your first reply.
+- **Branches.** `branch_run` makes a second run on the manifest of an open run, for another session to work the
+  same engagement at the same time. The branch is not approved: give the analyst the command in its
+  `next_action` and wait, exactly as for a new run. The parent's approval never covers a branch, and a branch's
+  never covers the parent. Each checklist row belongs to one run of the family; work only the rows of your own
+  run. `reassign_rows` moves rows nobody has started on (`row_not_idle` names the ones somebody has), and
+  `branch_status` lists the runs, their rows and the state they share. The target is one: when another branch
+  ran into a hold, your requests are held too, and `target_busy` means the family's requests in flight were at
+  the limit for two minutes: nothing went out, so send it again later and do not try another route.
 - **Hop limit.** `hop_limit` in the manifest is how many steps a chain of findings may take. Past it
   `propose_finding` answers `hop_limit`: record the untaken step with `record_stop_line` (`why_stopped: hop_limit`)
   and tell the analyst. Do not look for another way to continue the chain.

@@ -111,6 +111,16 @@ What AIRT does not do, and what is not verified yet. [Back to the README](../REA
   ten-minute hold takes several calls. `meanwhile` counts what the run holds; it does not judge which of it is
   worth the time. The tests use a fake target and a fake clock: no live target has been through an outage and a
   recovery with this yet.
+- Branches share less than a full copy of the run. A branch starts with its share of the checklist rows and
+  nothing else: no surfaces, no sessions, no recon results, so it does its own sign-in and discovery, and two
+  branches can test the same page. Findings are not de-duplicated across branches and there is no merged
+  report yet; each branch reports for itself. The count of requests in flight covers `send_request`,
+  `send_requests`, `access_replay` and everything else that sends through AIRT's own request path; `run_shell`
+  tools, the browser, the scanners, recon and the worker's checks of two branches are not counted against each
+  other. A row moves only
+  between runs of one family, and only while idle: a branch that stops with rows it has started keeps them.
+  The tests run two branches as two threads of one process against a local site; two separate processes on a
+  live target have not been run.
 - Pacing covers `send_requests` batches. Separate `send_request` calls made at the same time, `run_shell`
   tools, the browser and the scanners are not paced by it. The limit moves after a batch, not inside one, and it
   reads only what AIRT's own requests show: no answer, or slower answers. A target that answers a rate limit with

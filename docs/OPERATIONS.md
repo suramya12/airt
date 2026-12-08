@@ -68,6 +68,8 @@ launcher prints the full result; `--view brief` gives it the same brief view.
 | `ack_hint` | Answer a hint AIRT raised (hint_id from a result's `hints` or coverage_status hints_open; a list or comma-separated ids answers several the same way). | passive | None | Unit tests |
 | `authorize_active` | HUMAN ONLY. Approve (or decline) active testing for a run in one popup; covers all active ops. | human_only | None | Unit tests |
 | `authz_status` | Whether active testing is authorized for a run, and what is needed if not. | passive | None | Unit tests |
+| `branch_run` | Make a branch of an open run: a second run on the same manifest, so another session works the same engagement at the same time. | passive | None | Unit tests |
+| `branch_status` | The family of a run: the parent and its branches, each with its status, whether it is approved and how many rows it owns, and the state they share (requests at once, requests in flight, target health). | passive | None | Unit tests |
 | `browser_xss_check` | Prove script execution in AIRT's own browser. | active | None | Unit tests |
 | `browser_xss_sweep` | Run browser_xss_check over the run's open reflected-XSS cells: every query parameter of a GET page whose xss_reflected cell is still open, then every parameter that a recorded single-page route carries in its fragment (AIRT opens each route and reads the fragment queries of its links). | active | None | Unit tests |
 | `browser_xss_watch` | Open one in-scope page (path, or a full in-scope url) and report whether script ran while it loaded: a JavaScript dialog opened, or the page called the function AIRT exposes for this run. | passive | None | Unit tests |
@@ -110,6 +112,7 @@ launcher prints the full result; `--view brief` gives it the same brief view.
 | `progress` | The three-line progress note for a run, at any time: what it is doing now and where, what is done (findings, cells tested and open, requests) and the next two steps, composed from AIRT's own records. | passive | None | Unit tests |
 | `reach_map` | The run's reach map: for each in-scope asset three separate claims, each with its evidence: reach (it answered AIRT), access (it accepted a sign-in or a session) and permission (it allowed a named operation). | passive | None | Unit tests |
 | `read_skill` | Read an installed AIRT skill (workflow, playbook, report) by name, e.g. airt-run-checklist. | passive | None | Unit tests |
+| `reassign_rows` | Move checklist rows from a run to another run of its family (the parent or a branch). | passive | None | Unit tests |
 | `recheck_findings` | Check again whether a proven finding still reproduces, once, and record the answer. | active | None | Unit tests |
 | `record_detection` | Analyst only: record the verdict the defenders gave for AIRT's actions. | human_only | None | Unit tests |
 | `record_impact` | Record the impact step of one proved finding (coverage_status lists `impact_open`, each with the question and the harmless step to take). | passive | None | Unit tests |

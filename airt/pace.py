@@ -9,7 +9,8 @@ moves by plain rules after every batch:
 - GROW_AFTER answered requests since the last change: one more at once, up to the ceiling and the manifest's
   `budgets.max_concurrency`.
 
-The state is the latest `pace.changed` event of the run. Requests that carry a session never run side by side
+The state is the latest `pace.changed` event of the run, or of any branch of it: branches of one run share the
+target, so they share the limit (airt/branches.py), and airt/slots.py counts their requests in flight together. Requests that carry a session never run side by side
 (airt/batch.py); this module only counts.
 """
 from __future__ import annotations
@@ -18,6 +19,7 @@ import json
 import statistics
 from datetime import datetime
 
+from . import branches
 from .store import Store
 
 START = 2                    # at once, until the target has shown it answers more
@@ -31,8 +33,9 @@ EVENT = "pace.changed"
 
 def current(store: Store, run_id: str, cap: int) -> dict:
     """{limit, ceiling (None until a request went unanswered), baseline_ms, event_id} within the manifest's cap."""
-    row = store.conn.execute("SELECT id, payload_json FROM events WHERE run_id=? AND type=? ORDER BY id DESC LIMIT 1",
-                             (run_id, EVENT)).fetchone()
+    mine, ids = branches.runs_sql(store, run_id)
+    row = store.conn.execute(f"SELECT id, payload_json FROM events WHERE {mine} AND type=? "  # noqa: S608
+                             "ORDER BY id DESC LIMIT 1", (*ids, EVENT)).fetchone()
     limit, ceiling, baseline, event_id = START, None, None, 0
     if row:
         try:
@@ -48,8 +51,9 @@ def current(store: Store, run_id: str, cap: int) -> dict:
 def answered_since(store: Store, run_id: str, event_id: int) -> int:
     """Requests that got an answer since the state was last written, and no unanswered one among them."""
     n = 0
-    for row in store.conn.execute("SELECT payload_json FROM events WHERE run_id=? AND type='probe.sent' AND id>? "
-                                  "ORDER BY id DESC", (run_id, int(event_id))):
+    mine, ids = branches.runs_sql(store, run_id)
+    for row in store.conn.execute(f"SELECT payload_json FROM events WHERE {mine} AND type='probe.sent' "  # noqa: S608
+                                  "AND id>? ORDER BY id DESC", (*ids, int(event_id))):
         try:
             p = json.loads(row["payload_json"])
         except ValueError:

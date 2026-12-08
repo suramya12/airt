@@ -284,6 +284,33 @@ def start_engagement(target_url, scope_id, credential_profile, checklist_path, c
     }
 
 
+@op(("run_id",), (),
+    "Make a branch of an open run: a second run on the same manifest, so another session works the same engagement "
+    "at the same time. The branch takes an even share of the checklist rows nobody has started on. It shares the "
+    "pace, the hold after an outage and the requests in flight with its family, and it needs its own analyst "
+    "approval: the parent's does not cover it. No network.")
+def branch_run(run_id):
+    from . import branches
+    return branches.create(run_id)
+
+
+@op(("run_id", "to_run_id", "row_ids"), (),
+    "Move checklist rows from a run to another run of its family (the parent or a branch). A row moves only while "
+    "nobody has started on it; one row that is not idle refuses the whole call. row_ids: a list, or IDs separated "
+    "by commas. No network.")
+def reassign_rows(run_id, to_run_id, row_ids):
+    from . import branches
+    return branches.reassign(run_id, to_run_id, row_ids)
+
+
+@op(("run_id",), (),
+    "The family of a run: the parent and its branches, each with its status, whether it is approved and how many "
+    "rows it owns, and the state they share (requests at once, requests in flight, target health). Reads only.")
+def branch_status(run_id):
+    from . import branches
+    return branches.status(run_id)
+
+
 @op((), ("folder",),
     "Whether the harness guard is in place: which client drives AIRT (Claude Code, Codex or other), when the guard "
     "hook last ran, and what each client's configuration in the project folder still lacks. A run starts from "

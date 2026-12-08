@@ -9,6 +9,7 @@ import urllib.parse
 from collections import Counter, deque
 from datetime import datetime, timedelta
 
+from . import branches
 from .probe import HEALTH_ERROR_THRESHOLD
 from .scorecard import KINDS
 from .store import Store
@@ -35,14 +36,16 @@ def _time(ts) -> datetime | None:
 def _attempts(store: Store, run_id: str, evidence: set[str]) -> dict[str, tuple]:
     out: dict[str, tuple] = {}
     ids = sorted(evidence)
+    mine, runs = branches.runs_sql(store, run_id)
     for i in range(0, len(ids), 500):
         part = ids[i:i + 500]
         for r in store.conn.execute("SELECT evidence_id, vuln_class, family FROM coverage_attempts "  # noqa: S608
-                                    f"WHERE run_id=? AND evidence_id IN ({','.join('?' * len(part))}) ORDER BY id",
-                                    (run_id, *part)):
+                                    f"WHERE {mine} AND evidence_id IN ({','.join('?' * len(part))}) ORDER BY id",
+                                    (*runs, *part)):
             out.setdefault(r["evidence_id"], (r["vuln_class"], r["family"]))
     if evidence - out.keys():                   # a request sent with a class but no family is on its cell only
-        for r in store.conn.execute("SELECT vuln_class, evidence_ids FROM coverage WHERE run_id=? ORDER BY rowid", (run_id,)):
+        for r in store.conn.execute(f"SELECT vuln_class, evidence_ids FROM coverage WHERE {mine} "  # noqa: S608
+                                    "ORDER BY rowid", runs):
             try:
                 ids = json.loads(r["evidence_ids"] or "[]")
             except ValueError:
@@ -58,9 +61,10 @@ def _other_activity(store: Store, run_id: str, event_id: int, began: str) -> dic
     if start is None:
         return {}
     counts: Counter = Counter()
-    for r in store.conn.execute("SELECT type, ts_utc FROM events WHERE run_id=? AND id<? "  # noqa: S608
+    mine, runs = branches.runs_sql(store, run_id)
+    for r in store.conn.execute(f"SELECT type, ts_utc FROM events WHERE {mine} AND id<? "  # noqa: S608
                                 f"AND type IN ({','.join('?' * len(ACTIVE))}) ORDER BY id DESC",
-                                (run_id, event_id, *ACTIVE)):
+                                (*runs, event_id, *ACTIVE)):
         t = _time(r["ts_utc"])
         if t is not None and start - t <= WINDOW:
             counts[r["type"]] += 1
@@ -89,8 +93,9 @@ def _stretches(store: Store, run_id: str) -> list[dict]:
     found: list[dict] = []
     answered: deque = deque(maxlen=BEFORE)
     cur: dict | None = None
-    for row in store.conn.execute("SELECT id, ts_utc, payload_json FROM events WHERE run_id=? AND type='probe.sent' "
-                                  "ORDER BY id", (run_id,)):
+    mine, runs = branches.runs_sql(store, run_id)           # the target is one: its silences are the family's
+    for row in store.conn.execute(f"SELECT id, ts_utc, payload_json FROM events WHERE {mine} "  # noqa: S608
+                                  "AND type='probe.sent' ORDER BY id", runs):
         try:
             p = json.loads(row["payload_json"])
         except ValueError:
@@ -148,7 +153,9 @@ def liftable(request: dict) -> bool:
 
 def _lifted(store: Store, run_id: str) -> set[str]:
     out: set[str] = set()
-    for row in store.conn.execute("SELECT payload_json FROM events WHERE run_id=? AND type=?", (run_id, LIFTED)):
+    mine, runs = branches.runs_sql(store, run_id)
+    for row in store.conn.execute(f"SELECT payload_json FROM events WHERE {mine} AND type=?",  # noqa: S608
+                                  (*runs, LIFTED)):
         try:
             out |= {str(f) for f in json.loads(row["payload_json"])["fingerprints"]}
         except (ValueError, KeyError, TypeError):

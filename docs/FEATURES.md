@@ -131,6 +131,10 @@ infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to t
 - **Pilot mode for free and small models.** In the built-in chat AIRT can drive the whole loop itself and give the
   model only small JSON jobs, so OpenRouter free models and local models finish a run. See
   [Pick your chat client](GUIDE.md#pick-your-chat-client).
+- **Several sessions can work one engagement at once.** `branch_run` makes a branch of an open run on the
+  same manifest. The branch needs its own approval in the popup. Each checklist row belongs to one run, so
+  two sessions never do the same row, and the branches share the target's pace and holds: together they never
+  have more requests in flight than one run alone would. Surfaces and findings are not shared yet.
 - **It paces itself before a target struggles.** A `send_requests` batch starts at 2 at once, whatever
   `budgets.max_concurrency` allows. The limit halves when a request gets no answer or when answers slow to three
   times the first batch's median (and to 1.5 seconds or more), and grows by one after 25 answered requests, up

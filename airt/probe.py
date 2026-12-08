@@ -29,7 +29,7 @@ from datetime import datetime
 
 from typing import Any
 
-from . import authz, evidence, redact, sessions, token_variants
+from . import authz, evidence, redact, sessions, slots, token_variants
 from .adapters.burp import chain_active, chain_declared
 from .common import OpError, data_root, data_root_flag, now_iso, truthy
 from .ops import op
@@ -199,8 +199,10 @@ def _sent_count(store: Store, run_id: str) -> int:
 
 def _target_health(store: Store, run_id: str) -> dict:
     errors, last_error, first_error, saw_response, answer = 0, None, None, False, None
-    for row in store.conn.execute("SELECT ts_utc,payload_json FROM events "
-                                  "WHERE run_id=? AND type='probe.sent' ORDER BY id DESC", (run_id,)):
+    from . import branches
+    mine, ids = branches.runs_sql(store, run_id)            # a target's health is that of every branch on it
+    for row in store.conn.execute("SELECT ts_utc,payload_json FROM events "  # noqa: S608
+                                  f"WHERE {mine} AND type='probe.sent' ORDER BY id DESC", ids):
         payload = json.loads(row["payload_json"])
         if payload.get("error"):
             errors += 1
@@ -333,8 +335,12 @@ def target_health(run_id, probe=False, wait_seconds=None):
             health["reopened_cells"] = coverage.reopen_unavailable(store, run_id)
             lifted = silence.lift(store, run_id)
             if lifted:
-                health["reopened_cells"] += coverage.reopen_outage(store, run_id, lifted,
-                                                                   silence.suspects(store, run_id))
+                from . import branches
+                kept = silence.suspects(store, run_id)
+                health["reopened_cells"] += coverage.reopen_outage(store, run_id, lifted, kept)
+                for other in branches.family(store, run_id):        # a lift happens once: the branches' cells too
+                    if other != run_id:
+                        coverage.reopen_outage(store, other, lifted, kept)
                 health["lifted"] = {
                     "count": len(lifted),
                     "requests": [{k: r[k] for k in ("method", "url", "test_class", "test_family", "evidence_id")}
@@ -700,7 +706,8 @@ def _perform(store: Store, run_id, method, url, headers=None, body=None, row_id=
     while True:
         try:
             hop_hdrs = send_hdrs if not tok or origin_of(cur_url) == tok.origin else hdrs   # redirect to another origin
-            status, msg, raw, ms = _fetch(opener, cur_method, cur_url, hop_hdrs, cur_data)
+            with slots.slot(store, run_id, scope.budgets.get("max_concurrency"), signed=bool(sess)):
+                status, msg, raw, ms = _fetch(opener, cur_method, cur_url, hop_hdrs, cur_data)
         except (urllib.error.URLError, OSError) as e:
             excluded = e if isinstance(e, ExcludedAddress) else getattr(e, "reason", None)
             if isinstance(excluded, ExcludedAddress):
