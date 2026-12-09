@@ -3,7 +3,7 @@
 What changed for the analyst in each release, newest first. AIRT only tests targets you are authorized to test; every
 release keeps the same limits: scope from the manifest, a run-level approval for active work, secrets never in results or logs.
 
-## Unreleased
+## 2.7.0 (2026-12-09)
 
 - **Two test families a tester expects.** `open_redirect` gains `allowlist_embedding`: an allowlist checked by
   substring, prefix or suffix is passed by a foreign URL that carries the allowed one. The redirect sweep builds

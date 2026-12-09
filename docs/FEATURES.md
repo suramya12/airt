@@ -58,6 +58,14 @@ infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to t
   a request, or stated with no request by an earlier build), and
   a `blocked` cell needs a note naming the refusal. A `blocked` cell is reported as not tested, never as done: the report
   counts tested, not applicable, not tested and open cells, and lists the untested ones by reason.
+- **Not applicable only where a class has nothing to work on.** An injection class on a parameter the page
+  takes, object access on a route with an id and a token class on a page that wants the token are tested, never
+  closed with a note (`applies_here`). The evidence named for a cell is that page's own answer, and a page that
+  turned a stranger away is tried signed in before its cells close (`session_untried`).
+- **A run is complete when its work is done.** In an autonomous run, closed cells are not enough: every hint is
+  answered, at least three hypotheses are recorded and none is left active, every class with cells was tested
+  once, the pages behind a sign-in were mapped signed in, and two identities were replayed against each other.
+  `coverage_status` lists what is missing under `work_open`; `autonomy.work_gate: false` turns this off.
 - **A payload sweep.** `sweep_param` and `sweep_surface` cover ten classes, including XPath injection. A
   deterministic detector reads each response. A candidate needs a strong signal that repeats and differs from
   the fresh control. The sweep records evidence for review. A firewall block ends the family. Browser checks
@@ -78,7 +86,9 @@ infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to t
   and is never sent to another one. `session_reopen` can restore account, gained and token sessions. `send_requests`
   batches up to 100 within the request budget. After an unanswered item, items that have yet to start return `not_sent`.
 - **API descriptions as a map.** `import_openapi` turns an OpenAPI or Swagger file into surfaces with parameters and
-  example bodies, and adds access-matrix cells when you have two or more sessions.
+  example bodies, and adds access-matrix cells when you have two or more sessions. Given a Swagger UI page it
+  follows the page's script to the description. The server paths a page's scripts name join the map too, so an
+  application that builds its requests in a script bundle shows its API before any click reaches it.
 - **A realistic matrix.** Static files collapse into one surface per folder, and classes whose technology never
   appeared (JWT, GraphQL, websockets, XML, SAML, OAuth) start not applicable and re-open the moment it does.
   Injection, XSS, access-control and auth cells are never closed automatically.
