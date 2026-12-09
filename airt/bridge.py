@@ -67,12 +67,19 @@ def tool_specs() -> list[dict]:
     return specs
 
 
+EMPTY_CALL = ("This call arrived with {what}. A client that loads tool schemas on demand sends a call without them "
+              "when the schema is not loaded: load this tool's schema first (Claude Code: ToolSearch with "
+              "\"select:mcp__airt__{name}\"), then send the call again with every argument it needs. A very long "
+              "argument can be lost the same way: send smaller batches.")
+
+
 def invoke(name: str, args: dict | None) -> tuple[bool, dict]:
     """Run one model-callable op. Returns (ok, payload). Never raises, never writes to stdout."""
     if name not in ops.model_callable_ops():
         return False, {"error": f"'{name}' is not available to the model", "code": "not_model_callable"}
     call_args = dict(args or {})
     view = call_args.pop("view", None)                    # the op never sees it
+    sent = set(call_args)
     if view not in (None, "brief", "full"):
         return False, {"error": "view must be 'brief' or 'full'", "code": "bad_input"}
     try:
@@ -81,7 +88,10 @@ def invoke(name: str, args: dict | None) -> tuple[bool, dict]:
         shaped = result if view == "full" else brief.shape(name, result)
         return True, progress.attach(name, call_args, shaped)         # a due progress note rides on the result
     except OpError as e:
-        return False, {"error": redact.scrub(str(e)), "code": e.code,
+        msg = redact.scrub(str(e))
+        if e.code == "bad_input" and sent <= {"run_id"}:
+            msg += " " + EMPTY_CALL.format(what="no arguments" if not sent else "only run_id", name=name)
+        return False, {"error": msg, "code": e.code,
                        **({"next": redact.scrub(e.next_step)} if e.next_step else {})}
     except Exception as e:  # never leak a traceback with possible secrets
         return False, {"error": redact.scrub(f"{type(e).__name__}: {e}"), "code": "internal_error"}

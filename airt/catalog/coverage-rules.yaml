@@ -922,6 +922,7 @@ cwe_class:
   "306": auth_session
   "434": file_upload
   "200": info_disclosure
+  "213": info_disclosure
   "209": info_disclosure
   "538": info_disclosure
   "548": info_disclosure

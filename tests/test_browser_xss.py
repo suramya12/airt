@@ -218,3 +218,8 @@ def test_validate_finding_accepts_an_executed_browser_check_as_the_replay(worksp
                                          "evidence_id": check["evidence_id"]})
     assert done["passed"] is True and done["checks"]["browser"]["executed"] is True
     assert done["review_status"] == "validated" and len(done["replay_evidence_ids"]) == 2
+    # the baseline load is the control: critique gate G7 passes without an HTTP control request
+    assert done["checks"]["control"]["kind"] == "browser_baseline"
+    gates = ops.call("critique_findings", {"run_id": run_id})
+    g7 = [g for f in gates["findings"] if f["finding_id"] == prop["finding_id"] for g in f["gates"] if g["gate"] == "G7"]
+    assert g7 and g7[0]["result"] == "PASS"

@@ -213,7 +213,10 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
 - Findings you raise go through `propose_finding`, then `validate_finding` (AIRT replays the request
   and checks the proof, with a control request). They stay "proposed" or "validated".
   The control replays in the session its request used; `control_session` (a jar name or `anonymous`) changes
-  only the control.
+  only the control. A browser proof of XSS carries its own control: the same page loaded without the value. When
+  the proof is a create request (POST or PUT) with an e-mail address in its body and the replay is refused
+  because that address now exists, AIRT sends it once more under a new address (`checks.fresh_identity`); only
+  in a run that may add test records, and the record it makes is one of yours to list and delete.
 - One finding per issue, with its **affected URLs** (instances): a proposal with the same CWE, the same endpoint
   (path template or parent path) and the same parameter attaches to that finding (`attached_to`, `instance_id`,
   `merge_reason`); otherwise it becomes a new finding with `related` set. A model finding takes precedence over a

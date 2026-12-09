@@ -27,6 +27,13 @@ Read this before propose_finding for any class, and again before you finish the 
 - A finding stands when a request-response pair proves the claim, a control request shows the difference, the impact sentence is concrete, and the report fields and figures exist. State what the evidence establishes and what it does not.
 - Words such as could, might, possibly or future work in a claim mean the proof is missing: either run the test or drop the claim.
 - When the coverage cell needs more families, the result is "not yet tested", never `tested_clean`.
+- Name the weakness by what the proof shows, with one CWE. A response that hands the caller data it should not
+  see (other users' records, password hashes, internal fields) on a request the caller may send is information
+  exposure: CWE-200, or CWE-213 for fields the API returns that no client needs. The access-control CWEs are for a
+  caller who reaches an object or an action its role must not reach: 639 for another owner's object by its id,
+  862 or 863 for a missing or wrong role check, 284 only when nothing narrower fits. CWE-915 is for fields the
+  client should not be able to set. When two fit, take the one the fix names (filter the answer, or check the
+  role).
 
 ## Traps
 - Reporting hygiene findings (missing headers, banners) as high impact. A username is not a credential. File upload is not code execution. Internal reachability is not control of the internal service.

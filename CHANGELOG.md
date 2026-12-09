@@ -5,6 +5,17 @@ release keeps the same limits: scope from the manifest, a run-level approval for
 
 ## Unreleased
 
+- **Proofs that replay, and one false positive less.** (1) The open-redirect detector no longer reports a
+  redirect to a host the unmodified request already redirects to: the application sends its own users there.
+  (2) A browser proof of XSS records its baseline load (the same page without the value) as the control, so
+  the finding reaches `verified` and critique gate G7 passes without an HTTP control request. (3) The proof of
+  a create request could not be validated: the replay met "already exists". `validate_finding` now sends a
+  refused POST or PUT with an e-mail address in its body once more under a new address
+  (`checks.fresh_identity`), only where the manifest lets the run add test records; the refused replay stays in
+  the evidence. (4) CWE-213 (a field the API returns that no client needs) is classed `info_disclosure`, and
+  the triage playbook says when to use it and when an access-control CWE. (5) A call that reaches AIRT with no
+  arguments, or with `run_id` alone, and is refused as `bad_input` now says why that happens (a tool schema
+  that was not loaded) and how to send it again.
 - **An autonomous run is complete when its work is done, not only when its cells are closed.** A run could
   close every cell and stop with the leads it was handed left alone. `coverage_status` now stays incomplete,
   and lists the gaps under `work_open`, while a hint is neither tested nor dismissed, fewer than

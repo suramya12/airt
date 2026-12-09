@@ -250,6 +250,9 @@ def open_redirect(baseline, probe, origins) -> dict:
     host = _host(full)
     if not host or host in allowed:
         return none("open_redirect", "Location stays on the in-scope origin")
+    base_host = _host("https:" + base_loc if base_loc.startswith("//") else base_loc) if base_loc else ""
+    if base_host and host == base_host:     # the app already sends its own users there: an allowed destination
+        return none("open_redirect", f"Location stays on {host}, where the unmodified request already redirects")
     redirect_status = 300 <= int((probe or {}).get("status") or 0) < 400
     if redirect_status:
         return result("open_redirect", STRONG, f"Location points off origin to {host}",

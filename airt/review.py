@@ -461,6 +461,20 @@ def _stored_request(store: Store, run_id: str, evidence_id: str, name: str) -> t
     return req, doc.get("row") or ""
 
 
+EMAIL = re.compile(r"([A-Za-z0-9._%+-]{1,64})@([A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24})")
+
+
+def fresh_identity(req: dict) -> dict | None:
+    """The request again with every e-mail address in its body made new (a suffix on the local part), for a create
+    request (POST, PUT) whose proof cannot be sent twice under the same address; None for any other request."""
+    body = req.get("body")
+    if str(req.get("method") or "GET").upper() not in ("POST", "PUT") or not isinstance(body, str) \
+            or not EMAIL.search(body):
+        return None
+    tag = secrets.token_hex(3)
+    return {**req, "body": EMAIL.sub(lambda m: f"{m.group(1)[:56]}-v{tag}@{m.group(2)}", body)}
+
+
 @op(("run_id", "finding_id", "evidence_id"),
     ("expect_regex", "expect_status", "control_evidence_id", "session", "instance_id", "control_session",
      "target", "decision", "decision_expect", "repeat", "min_rate"),
@@ -503,6 +517,8 @@ def validate_finding(run_id, finding_id, evidence_id, expect_regex=None, expect_
         f = _finding(store, finding_id)
         if f["run_id"] != run_id:
             raise OpError(f"finding {finding_id} belongs to another run", "finding_wrong_run")
+        manifest = load_manifest(store.get_engagement(store.get_run(run_id)["engagement_id"])["manifest_path"])
+        may_add_records = bool((getattr(manifest, "autonomy", None) or {}).get("test_records", True))
         inst = None
         if instance_id not in (None, ""):
             inst = store.conn.execute("SELECT * FROM finding_instances WHERE id=? AND finding_id=?",
@@ -579,6 +595,9 @@ def validate_finding(run_id, finding_id, evidence_id, expect_regex=None, expect_
             new_ids = [i for i in (again["evidence_id"], again["baseline_evidence_id"]) if i]
             checks = {"browser": {"executed": again["executed"], "signal": again["signal"],
                                   "entry_id": again["entry_id"]}}
+            if again.get("baseline_evidence_id"):    # the same page loaded without the value: the control
+                checks["control"] = {"kind": "browser_baseline", "evidence_id": again["baseline_evidence_id"],
+                                     "executed": False, "all": False}
             passed = bool(again["executed"])
             why = "" if passed else "the page did not run script when the browser loaded it again"
         elif dspec is not None:       # control and payload several times each, judged by the decision they carry
@@ -595,6 +614,16 @@ def validate_finding(run_id, finding_id, evidence_id, expect_regex=None, expect_
             main_out, main = replay(req)
             new_ids, checks = [main["evidence_id"]], {"expectation": _expectation(main, rx, status)}
             passed, why = checks["expectation"]["all"], ""
+            # A create replayed under the same e-mail address meets "already exists". Where the run may add test
+            # records of its own it is sent once more under a new address; the refused replay stays as evidence.
+            fresh = fresh_identity(req) if not passed and may_add_records else None
+            if fresh is not None:
+                _, again = replay(fresh)
+                new_ids.append(again["evidence_id"])
+                exp = _expectation(again, rx, status)
+                if exp["all"]:
+                    main, passed, checks["expectation"] = again, True, exp
+                    checks["fresh_identity"] = {"replaced": "e-mail address", "evidence_id": again["evidence_id"]}
             if not passed:
                 why = f"expectation not met on the replay (status {main['status']}): {checks['expectation']}"
         if browser is None and dspec is None and passed and control is not None:

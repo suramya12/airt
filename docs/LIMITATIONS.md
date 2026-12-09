@@ -22,6 +22,9 @@ What AIRT does not do, and what is not verified yet. [Back to the README](../REA
   only after a form is submitted or a button is clicked joins the surface once the model drives that step
   (`browser_interact`): the crawl loads pages and submits nothing. AIRT reads script-declared routes only for apps
   that route in the fragment; on an app with ordinary paths the crawl follows links and nothing else.
+- The second try of a create request changes only e-mail addresses in the body. A proof that is refused for
+  another unique field (a user name, a phone number) is still not replayed, and each validation of such a proof
+  leaves one more test record on the target for the tester to delete.
 - The work gate counts, it does not judge. Three hypotheses of any quality satisfy it; a required hint is
   dismissed with any evidence id of the run, and AIRT does not check that the evidence shows what the note
   says; one tested cell satisfies a class. It keeps a run from stopping early; it does not make the work good.
