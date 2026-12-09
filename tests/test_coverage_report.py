@@ -220,7 +220,7 @@ def test_record_coverage_rules(workspace):
 
 def test_coverage_complete_and_hard_stop(workspace):
     ws = workspace(build="b1", demo_idle=300)
-    run_id = go(ws, start_checklist_simple())
+    run_id = go(ws, start_checklist_simple(), extra_autonomy=", work_gate: false")   # cells and rows only here
     st = cov(run_id)
     assert st["complete"] is False and st["rows"]["model_testing"] == 17
     assert code(lambda: ops.call("complete_run", {"run_id": run_id})) == "coverage_incomplete"
@@ -457,7 +457,7 @@ def test_stop_hook_blocks_while_incomplete(workspace, capsys):
 
 def test_stop_hook_allows_in_every_release_case(workspace, capsys, monkeypatch):
     ws = workspace(build="b1", demo_idle=300)
-    run_id = go(ws)
+    run_id = go(ws, extra_autonomy=", work_gate: false")                              # tests/test_work_gate.py has the gate
     monkeypatch.setenv("AIRT_NO_STOP_GATE", "1")
     assert hook(capsys) == (0, "")
     monkeypatch.delenv("AIRT_NO_STOP_GATE")

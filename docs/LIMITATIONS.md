@@ -22,6 +22,12 @@ What AIRT does not do, and what is not verified yet. [Back to the README](../REA
   only after a form is submitted or a button is clicked joins the surface once the model drives that step
   (`browser_interact`): the crawl loads pages and submits nothing. AIRT reads script-declared routes only for apps
   that route in the fragment; on an app with ordinary paths the crawl follows links and nothing else.
+- The work gate counts, it does not judge. Three hypotheses of any quality satisfy it; a required hint is
+  dismissed with any evidence id of the run, and AIRT does not check that the evidence shows what the note
+  says; one tested cell satisfies a class. It keeps a run from stopping early; it does not make the work good.
+  An API resource is recognised by its path (`/api/...`, `/rest/...`, `/v1/...`); an API under another prefix
+  raises no `H-verb-drift` hint. A run that cannot clear a reason (a browser that is not installed, a model
+  that will not record a hypothesis) ends only at a hard stop. No measured run has been through the gate yet.
 - AIRT also adds the server paths a page's scripts write as string literals (at most 300 a page). That is a
   reading of text, not of behaviour: a path built from parts, a method other than GET, a body field and a path
   the script names and never calls are not told apart. Each such surface is registered as GET with the query

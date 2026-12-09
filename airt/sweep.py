@@ -517,6 +517,17 @@ def _sweep_cell(run_id: str, surface: dict, origins: list[str], name: str, cls: 
     out["candidates"] = sum(1 for f in out["families"] if f["verdict"] == "candidate")
     out["leads"] = sum(1 for f in out["families"] if f["verdict"] == "lead")
     out["next"] = NEXT
+    if out["leads"] and not out["candidates"]:
+        # A lead is open work until the model proves it or shows why it is nothing: it raises a hint that keeps an
+        # autonomous run open (coverage.work_reasons) until it is answered with evidence.
+        try:
+            from . import hints
+            with closing(Store(data_root())) as store:
+                hints.attach(out, hints.fire(store, run_id, "sweep_lead", [cls],
+                                             hints.surface_key(surface.get("method") or "GET",
+                                                               surface.get("path_template") or "/"), name))
+        except Exception:  # noqa: BLE001, S110 - a hint is a nudge; the sweep's own answer stands without it
+            pass
     return out
 
 

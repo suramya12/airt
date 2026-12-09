@@ -18,6 +18,7 @@ hints:
       and the page itself. Which of those does it reach here? Test each sink it could reach, not only the first.
     consider: [path_traversal, open_redirect, ssrf, xss_reflected, ssti]
     scope: param
+    required: true
     skill: airt-method
 
   - id: H-reflect-context
@@ -27,6 +28,7 @@ hints:
       breakout for that context, not a generic payload. Check whether it is also stored and shown elsewhere.
     consider: [xss_reflected, xss_stored, crlf_injection, open_redirect]
     scope: param
+    required: true
     skill: airt-pb-xss
 
   - id: H-same-param
@@ -65,6 +67,7 @@ hints:
       and test each operation, including the administrative ones and those no page links to.
     consider: [info_disclosure, access_control_matrix, exposure]
     scope: run
+    required: true
     skill: airt-pb-info-disclosure
 
   - id: H-graphql-map
@@ -84,6 +87,7 @@ hints:
       changed value (identity, role, price, account, preferences)?
     consider: [info_disclosure, auth_session, business_logic, client_state]
     scope: surface
+    required: true
     skill: airt-pb-auth-session
 
   - id: H-secret-form
@@ -113,6 +117,7 @@ hints:
       (images, documents, archives, XML)? Each of those is its own test.
     consider: [file_upload, path_traversal, xxe, xss_stored]
     scope: surface
+    required: true
     skill: airt-pb-file-upload
 
   - id: H-no-csrf-token
@@ -141,6 +146,7 @@ hints:
       plain form makes the request forgeable from another site.
     consider: [xxe, csrf, mass_assignment]
     scope: surface
+    required: true
     skill: airt-pb-xxe
 
   - id: H-error
@@ -150,6 +156,7 @@ hints:
       versions), and does the same input reach a query, a file or a command?
     consider: [info_disclosure, sqli, path_traversal, command_injection]
     scope: surface
+    required: true
     skill: airt-pb-info-disclosure
 
   - id: H-redirect
@@ -159,6 +166,7 @@ hints:
       header or stored data, and is it checked against the site's own origin?
     consider: [open_redirect, crlf_injection, host_header]
     scope: surface
+    required: true
     skill: airt-pb-open-redirect
 
   - id: H-source
@@ -177,6 +185,7 @@ hints:
       neighbour's id as each identity and anonymously, and look for the same id in other routes.
     consider: [idor, access_control_matrix, identities]
     scope: param
+    required: true
     skill: airt-pb-idor
 
   - id: H-auth-mix
@@ -186,6 +195,7 @@ hints:
       expire or survive logout, and whether every route checks them.
     consider: [jwt, auth_session, access_control_matrix]
     scope: run
+    required: true
     skill: airt-pb-jwt
 
   - id: H-roles
@@ -195,6 +205,7 @@ hints:
       anonymously, with expected and observed outcomes.
     consider: [access_control_matrix, idor, identities]
     scope: run
+    required: true
     skill: airt-pb-access-control-matrix
 
   - id: H-transport
@@ -246,6 +257,55 @@ hints:
     consider: [default_credentials]
     scope: surface
     skill: airt-pb-default-credentials
+
+  # Follow-through hints. Each is required: it keeps an autonomous run open until it is answered, and it is
+  # dismissed only with evidence of a request that shows it does not apply.
+  - id: H-sweep-lead
+    when: {observation: sweep_lead}
+    say: >-
+      The sweep saw a signal here that it could not prove: an error, a parser complaint, an answer that changed.
+      A lead is where a tester slows down, not where they move on. Read the evidence, form the hypothesis (which
+      parser, which query language, which context), and write requests for that context with lookup_payloads and
+      sweep_param until it is proved or the evidence shows it is nothing.
+    consider: [sqli, nosqli, ssti, xss_reflected, command_injection, path_traversal]
+    scope: param
+    required: true
+    skill: airt-method
+
+  - id: H-token-captured
+    when: {observation: token_captured}
+    say: >-
+      The run holds a bearer token now. The token is a target of its own: read it with token_facts, then send a
+      page that needs sign-in with each token_variant family (signature changed as the control, alg none, claims
+      changed, expiry removed). A server that accepts a variant it should refuse lets anyone mint identities.
+    consider: [jwt, auth_session, access_control_matrix]
+    scope: run
+    required: true
+    skill: airt-pb-jwt
+
+  - id: H-session-gained
+    when: {observation: session_gained}
+    say: >-
+      A flaw gave the run a session it was not issued. Map again with it (browser_crawl and browser_attack_surface
+      with that session) and replay the grid (access_replay): the pages it opens are new surfaces, and what it
+      may do that the test accounts may not is the impact. Note its role from what the pages show.
+    consider: [access_control_matrix, idor]
+    scope: run
+    required: true
+    skill: airt-pb-access-control-matrix
+
+  - id: H-verb-drift
+    when: {observation: api_resource}
+    say: >-
+      This API resource is mostly read by the pages. Function-level authorization is often enforced only in the
+      user interface: as each test account and as anonymous, send the write methods the API style implies (POST on
+      the collection, PUT, PATCH and DELETE on one item) with a minimal body, and compare what each caller may do
+      with what its role should allow. A write to a record no test account owns is a state change: request it with
+      request_state_change and send its undo. Record the answers on the access_control_matrix cell (verb_drift).
+    consider: [access_control_matrix, idor, mass_assignment]
+    scope: surface
+    required: true
+    skill: airt-pb-access-control-matrix
 
 # Reflection lenses: answered per surface group before complete_run. An answer cites evidence ids or gives a
 # reason of at least 20 characters. Answering may open new cells; that is the point.

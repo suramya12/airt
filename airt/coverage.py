@@ -349,7 +349,26 @@ def register_surface(store: Store, scope, run_id: str, method: str, url: str, pa
                 (run_id, sid, method, template, json.dumps(merged), source, page_evidence_id, now_iso(), ex, origins_json))
         new = ensure_cells(store, run_id, sid, method, template, merged)
         apply_applicability(store, run_id)
+    if not r and method == "GET":
+        resource = api_resource(template)
+        if resource:
+            try:                                  # a hint is a nudge: the surface stands without it
+                from . import hints
+                hints.fire(store, run_id, "api_resource", None, f"API {resource}")
+            except Exception:  # noqa: BLE001, S110
+                pass
     return sid, new
+
+
+API_RESOURCE = re.compile(r"^(/(?:api|rest)(?:/v\d+)?|/v\d+)/[A-Za-z][\w-]*(?:/\{id\})?/?$")
+
+
+def api_resource(template: str) -> str | None:
+    """The collection path of a REST-style API resource (/api/things, /api/things/{id}, /rest/v2/things), else
+    None. Pages only read most of them; the write methods are where function-level authorization fails."""
+    if not API_RESOURCE.match(template or ""):
+        return None
+    return re.sub(r"/\{id\}/?$", "", template).rstrip("/") or None
 
 
 def surface_view(r) -> dict:
@@ -1021,6 +1040,97 @@ def _run_scope(store: Store, run_id: str):
     return run, load_manifest(store.get_engagement(run["engagement_id"])["manifest_path"])
 
 
+# Classes a reviewer expects to see tested at least once wherever the map gives them cells: a class whose every
+# cell was closed not applicable was not tested.
+DEEP_CLASSES = frozenset(INPUT_CLASSES | OBJECT_CLASSES | {"jwt", "xxe", "file_upload", "mass_assignment",
+                                                            "auth_session", "csrf", "business_logic"})
+
+
+def work_reasons(store: Store, run, scope) -> dict:
+    """What keeps an autonomous run open besides its cells: the work a reviewer checks before signing a run off.
+    - every hint AIRT raised is answered (ack_hint: tested with evidence, or not_applicable with a reason);
+    - the run recorded at least `autonomy.min_hypotheses` hypotheses and none is still active;
+    - every deep class the map gave cells to was tested to its floor (tested_clean, vulnerable) or recorded blocked
+      on at least one cell, instead of being closed not applicable everywhere;
+    - a held cookie session was used to map, and two sessions or more were replayed against each other.
+    Off when the manifest is not autonomous or sets `autonomy.work_gate: false`. A hard stop ends a run whatever
+    is open here."""
+    au = getattr(scope, "autonomy", None) or {}
+    if au.get("mode") != "full" or not au.get("work_gate", True):
+        return {"reasons": [], "open": {}}
+    run_id = run["run_id"]
+    from . import hints, hypothesis
+    reasons: list[str] = []
+    open_: dict = {}
+    h = hints.open_hints(store, run_id, limit=0)["total"]
+    if h:
+        open_["hints"] = h
+        reasons.append(f"{h} hints neither tested nor dismissed: answer each with ack_hint (tested with evidence ids, "
+                       "or not_applicable with the reason); see hints_open")
+    hc = hypothesis.counts(store, run_id)
+    total, want = sum(hc.values()), int(au.get("min_hypotheses", 3))
+    if total < want:
+        open_["hypotheses_missing"] = want - total
+        reasons.append(f"{total} hypotheses recorded, {want} needed: record what you suspect and why (hypothesis), "
+                       "then test each")
+    if hc.get("active"):
+        open_["hypotheses_active"] = hc["active"]
+        reasons.append(f"{hc['active']} hypotheses still active: close each with hypothesis_verdict (confirmed, "
+                       "killed with evidence, or deferred)")
+    by_class: dict[str, set] = {}
+    for r in store.conn.execute("SELECT vuln_class, status, note FROM coverage WHERE run_id=?", (run_id,)):
+        if r["vuln_class"] in DEEP_CLASSES and not str(r["note"] or "").startswith("auto:"):
+            by_class.setdefault(r["vuln_class"], set()).add(r["status"])
+    shallow = sorted(c for c, st in by_class.items()
+                     if "open" not in st and not st & {"tested_clean", "vulnerable", "blocked"})
+    if shallow:
+        open_["classes_never_tested"] = shallow
+        reasons.append(f"{len(shallow)} classes have cells but none was tested ({', '.join(shallow)}): test at "
+                       "least one cell of each to its depth floor; not_applicable everywhere is not a test")
+    reasons_s, open_s = session_work(store, run_id)
+    return {"reasons": reasons + reasons_s, "open": {**open_, **open_s}}
+
+
+SESSION_ARRIVED = ("session.created", "session.token_captured", "session.gained")
+
+
+def session_work(store: Store, run_id: str) -> tuple[list[str], dict]:
+    """Work a held session asks for: the pages behind a cookie sign-in mapped with it (browser_attack_surface or
+    browser_crawl with the session), and with two identities or more, access_replay run after the last new one
+    arrived. An identity that signs in again, or a session opened again, asks for nothing new."""
+    from . import sessions
+    held = sessions.names(store, run_id)
+    reasons: list[str] = []
+    open_: dict = {}
+    mapped, replayed, first_seen = False, "", {}
+    marks = ",".join("?" * (len(SESSION_ARRIVED) + 3))
+    for r in store.conn.execute(
+            f"SELECT type, ts_utc, payload_json FROM events WHERE run_id=? AND type IN ({marks}) ORDER BY id",  # noqa: S608
+            (run_id, *SESSION_ARRIVED, "browser.attack_surface", "browser.crawl", "access.replay")):
+        try:
+            name = json.loads(r["payload_json"]).get("session")
+        except ValueError:
+            name = None
+        if r["type"] == "access.replay":
+            replayed = r["ts_utc"]
+        elif r["type"] in SESSION_ARRIVED:
+            first_seen.setdefault(str(name or ""), r["ts_utc"])
+        elif name:
+            mapped = True
+    jars = [n for n in held if _cookie_jar(n)]
+    if jars and not mapped:
+        open_["signed_in_map"] = jars[:3]
+        reasons.append(f"the run holds {jars[0]} but never mapped the pages with it: call browser_attack_surface "
+                       "and browser_crawl with session set, so the forms behind the sign-in join the map")
+    if len(held) >= 2:
+        newest = max((ts for n, ts in first_seen.items() if n in held), default="")
+        if not replayed or replayed < newest:
+            open_["access_replay_due"] = True
+            reasons.append(f"the run holds {len(held)} sessions and access_replay has not run since the last one "
+                           "arrived: call access_replay, judge each lead and record the matrix")
+    return reasons, open_
+
+
 def session_warning(store: Store, run_id: str) -> str | None:
     """The run had a session and holds none now: every cell behind the sign-in waits on getting it back."""
     from . import reopen, sessions
@@ -1340,13 +1450,16 @@ def status_data(store: Store, run_id: str, limit: int = 30, classes=None) -> dic
     impact = impact_step.summary(store, run_id)
     if impact["impact_open_total"]:
         reasons.append(f"{impact['impact_open_total']} proved findings have no impact step (see impact_open)")
+    work = work_reasons(store, run, scope)
+    reasons += work["reasons"]
     reflect = {"lenses_open": [], "lenses_open_total": 0, "lens_groups": []}
     if not reasons and not impact["impact_open_total"]:   # reflection comes last: only a run that is otherwise complete
         reflect = lenses.summary(store, run_id)
         if reflect["lenses_open_total"]:
             reasons.append(f"{reflect['lenses_open_total']} reflection lens answers missing (record_lens; see "
                            "lenses_open)")
-    return {"run_id": run_id, **reflect, **impact, "run_status": run["status"], "complete": not reasons, "incomplete_because": reasons,
+    return {"run_id": run_id, **reflect, **impact, "work_open": work["open"],
+            "run_status": run["status"], "complete": not reasons, "incomplete_because": reasons,
             "hard_stop": stop, "warnings": [w for w in [shell_warning(store, run, scope),
                                                          session_warning(store, run_id)] if w],
             "surfaces": surfaces, **provenance_summary(store.conn, run_id),
@@ -1791,6 +1904,9 @@ def _record_cells(run_id, cells, dry_run=False, rejected=None):
                "complete": st["complete"], "next": st["next"]}
         if rejected:
             res["rejected"] = rejected
+        answered = hints.resolve_by_cells(store, run_id, [(p[0]["id"], p[1]) for p in plan])
+        if answered:
+            res["hints_answered"] = answered
         return hints.attach(res, hints.observe_cells(store, run_id, [(p[0]["id"], p[1]) for p in plan]))
     finally:
         store.close()

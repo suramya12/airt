@@ -5,6 +5,19 @@ release keeps the same limits: scope from the manifest, a run-level approval for
 
 ## Unreleased
 
+- **An autonomous run is complete when its work is done, not only when its cells are closed.** A run could
+  close every cell and stop with the leads it was handed left alone. `coverage_status` now stays incomplete,
+  and lists the gaps under `work_open`, while a hint is neither tested nor dismissed, fewer than
+  `autonomy.min_hypotheses` hypotheses were recorded (default 3) or one is still active, a class the map gave
+  cells to has none tested or blocked, a held cookie session was never used to map the pages behind the
+  sign-in, or two sessions were held and `access_replay` did not run after the last new one arrived. Four new
+  hints ask for follow-through: a sweep `lead` nobody proved (`H-sweep-lead`), a captured bearer token
+  (`H-token-captured`), a session a flaw gave the run (`H-session-gained`) and a REST-style API resource whose
+  write methods no page uses (`H-verb-drift`). These and eleven existing hints are `required`: `ack_hint`
+  refuses `not_applicable` for them without `evidence_ids`. A hint whose classes are settled on its target, one
+  of them tested, is answered by `record_coverage` itself (`hints_answered`). The gate is on for every
+  autonomous manifest; `autonomy.work_gate: false` switches it off, and a hard stop ends a run as before.
+  Expect longer runs: a run that used to report complete may now report what it left undone.
 - **A cell is closed as not applicable only where the class has nothing to work on.** A run could close most of
   its work list without testing it: one request of the class, then `not_applicable` with a note. Four refusals
   close that way out. (1) `applies_here`: an input class (injection, XSS, traversal, redirect, SSRF and the like)

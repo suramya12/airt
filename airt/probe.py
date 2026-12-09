@@ -857,6 +857,8 @@ def _perform(store: Store, run_id, method, url, headers=None, body=None, row_id=
     if sess and sess.name.startswith(sessions.GAINED_PREFIX) and not cookies_before and list(sess.jar):
         store.emit(run_id, "session.gained", {"session": sess.name, "evidence_id": out["evidence_id"]})
         out["session_gained"] = {"session": sess.name, "evidence_id": out["evidence_id"]}
+        from . import hints as _hints
+        _hints.attach(out, _hints.fire(store, run_id, "session_gained"))
         from . import reopen
         others = reopen.other_sign_ins(store, run_id, cur_url)
         if others:                               # the same weakness often sits in the API's sign-in too
@@ -866,6 +868,8 @@ def _perform(store: Store, run_id, method, url, headers=None, body=None, row_id=
             "session": capture["name"], "evidence_id": out["evidence_id"],
             "from": f"{capture['kind']}:{capture['where']}", "inject_header": capture["header"],
             "scheme": capture["scheme"]})
+        from . import hints as _hints
+        _hints.attach(out, _hints.fire(store, run_id, "token_captured"))
     if csrf:
         out["anti_csrf"] = csrf
     hint = _login_hint(method, status, sess, cookies_before) or anticsrf.hint(method, status, text, session, csrf)

@@ -401,6 +401,21 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   Once every cell is closed, `coverage_status` returns `lenses_open` instead of `complete`: answer each lens with
   `record_lens` (evidence ids, or a reason of 20+ characters), testing anything it turns up first. `complete_run`
   refuses while lenses are open; `critique_findings` reports open hints as gate G10.
+- **Closed cells are not the whole of the work.** In an autonomous run `coverage_status` stays incomplete, and
+  lists the gaps under `work_open`, while a hint is neither tested nor dismissed, fewer than
+  `autonomy.min_hypotheses` hypotheses were recorded (default 3) or one is still active, or a class the map gave
+  cells to (injection, access control, tokens, uploads, XXE, mass assignment, CSRF, sessions, workflows) has no
+  cell tested to its floor, vulnerable or blocked. A held cookie session also asks for the pages mapped with it
+  (`browser_attack_surface` or `browser_crawl` with `session`), and two sessions or more for an `access_replay`
+  after the last new one arrived. Hints marked required (a sweep `lead`, a captured token, a gained session, a
+  new API resource, API documentation, a reflected value, a sequential id and others) are dismissed only with
+  `evidence_ids` of requests that show they do not apply. A hint whose classes are all settled on its target,
+  at least one tested to its floor or vulnerable, is answered by `record_coverage` itself (`hints_answered`):
+  no `ack_hint` is needed for it. `H-verb-drift` asks, for each API resource: as each test account and as
+  anonymous, send the write methods (POST on the collection, PUT, PATCH, DELETE on an item) and compare what
+  each caller may do with its role; a write to a record no test account owns goes through
+  `request_state_change` with its undo. A hard stop ends the run whatever is open here; the analyst turns the
+  gate off with `autonomy.work_gate: false`, never you.
 - **Critique and escalation.** Before finishing, call `critique_findings` and fix what fails (proof, control,
   playbook read, depth, limits, sweep, duplicates, severity, report fields, a High or Critical severity on a claim
   nobody verified). For each proved finding call
