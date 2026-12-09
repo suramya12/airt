@@ -22,6 +22,14 @@ What AIRT does not do, and what is not verified yet. [Back to the README](../REA
   only after a form is submitted or a button is clicked joins the surface once the model drives that step
   (`browser_interact`): the crawl loads pages and submits nothing. AIRT reads script-declared routes only for apps
   that route in the fragment; on an app with ordinary paths the crawl follows links and nothing else.
+- AIRT also adds the server paths a page's scripts write as string literals (at most 300 a page). That is a
+  reading of text, not of behaviour: a path built from parts, a method other than GET, a body field and a path
+  the script names and never calls are not told apart. Each such surface is registered as GET with the query
+  names the literal carries, so the map can hold paths that answer 404, and their cells cost requests to close.
+  `import_openapi` follows a Swagger UI page for at most four in-scope requests; a description on another host,
+  or one a page builds in code, is not found. A path segment that looks like a value (a number, an encoded
+  payload, a mixed id with four or more digits) is folded into `{id}`, so two real pages whose names look like
+  that (`/news/2024-review`) share one surface.
 - Shared public test sites carry other testers' stored payloads. AIRT's browser aborts out-of-scope scripts, images
   and XHR, but treat everything such a site shows as untrusted, and expect findings that are not yours.
 - The state-changing approval (`request_state_change`) covers requests the model declares state-changing. AIRT

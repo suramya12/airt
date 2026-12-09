@@ -36,7 +36,10 @@ def _after_page(mc) -> None:
     except Exception:
         pass
     session, calls = mc.session, list(mc.api_calls)
+    named = list(getattr(mc, "script_endpoints", {}).values())
     mc.api_calls.clear()
+    if hasattr(mc, "script_endpoints"):
+        mc.script_endpoints.clear()
     if not session.run_id:
         return
     try:
@@ -45,6 +48,15 @@ def _after_page(mc) -> None:
                                       call["params"], "attack_surface", provenance="traffic")
     except Exception:
         pass
+    # Endpoints the page's scripts name: the API a single-page app calls only after a click. They join the map as
+    # source surfaces (GET, with the query names the literal carries); the model chooses the method when it tests.
+    for ep in named:
+        try:
+            coverage.register_surface(session.store, session.scope, session.run_id, "GET", ep["url"],
+                                      [{"name": n, "location": "query"} for n in ep["params"]], "script",
+                                      provenance="source", only_named=True)
+        except Exception:
+            continue
 
 
 def _store_recon(store, scope, run_id: str, adapter: str, observation: dict, touched=()) -> str:
@@ -364,7 +376,8 @@ def browser_attack_surface(run_id, path="/", url=None, session=None):
         components.observe_page(store, run_id, out["url"], hdrs, surface["scripts"], surface.get("generator"),
                                 out["evidence_id"])
         hints.attach(out, hints.observe_page(store, run_id, out))
-        store.emit(run_id, "browser.attack_surface", {"url": safe_url(url), "forms": len(surface["forms"]),
+        store.emit(run_id, "browser.attack_surface", {"url": safe_url(url), "status": out.get("status"),
+                                                      "session": signed.get("session"), "forms": len(surface["forms"]),
                                                       "endpoints": len(surface["endpoints"]),
                                                       "tech": out["tech"], "evidence": out["evidence_id"]})
         return out

@@ -61,7 +61,8 @@ hints:
     when: {observation: response_kind, values: [api_docs]}
     say: >-
       This is API documentation. Exposed to an unauthenticated user it is a finding in itself, and it is a map:
-      add every operation it lists as a surface and test each, including the administrative ones.
+      load the description it serves with import_openapi (every operation becomes a surface with its parameters)
+      and test each operation, including the administrative ones and those no page links to.
     consider: [info_disclosure, access_control_matrix, exposure]
     scope: run
     skill: airt-pb-info-disclosure

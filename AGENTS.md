@@ -130,6 +130,14 @@ evidence shows.
   `session_csrf` before it serves as a control for a write.
 - `send_requests` takes up to 100 `send_request` items with the same checks per item; inspect every result line.
   `import_openapi` adds every operation of an in-scope API description as a surface; it tests nothing by itself.
+  Given a Swagger UI page it follows the script the page loads and reads the description from there (inline or by
+  its in-scope URL; `followed` lists the hops); a path the application answers with its own HTML page is not a
+  description.
+- **Endpoints a page's scripts name.** `browser_attack_surface` and `browser_crawl` also read the scripts a page
+  loads and add each server path they name as a surface (source `script`, with the query names the script
+  writes; a path a script extends with a value takes an id). Nothing is sent for this. A name in a script is not
+  proof the endpoint exists or takes GET: send it once and try the methods the page would use before you test
+  its cells. `coverage_status` counts the surfaces no request has reached yet under `source_only`.
 - **Test records** (`authz_status` shows `test_records: true`): where the application lets a user add content (a
   post, a comment, a paste, a basket item, an upload, a sign-up with a made-up name), add a record of your own and
   test what handles it: stored XSS, upload handling, mass assignment, the workflows. Put `AIRT` and the run id in a

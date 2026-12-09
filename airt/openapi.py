@@ -7,7 +7,9 @@ send_request save_body). With two or more sessions each imported surface also ge
 """
 from __future__ import annotations
 
-from urllib.parse import urlsplit
+import json
+import re
+from urllib.parse import urljoin, urlsplit
 
 import yaml
 
@@ -24,11 +26,14 @@ HTTP_METHODS = ("get", "put", "post", "delete", "options", "head", "patch")
 UUID = "00000000-0000-0000-0000-000000000001"
 
 
-def _load(text: str) -> dict:
-    try:
-        doc = yaml.safe_load(text)                       # JSON is YAML
-    except yaml.YAMLError as e:
-        raise OpError(f"the description is neither JSON nor YAML: {str(e)[:120]}", "bad_input")
+def _load(text) -> dict:
+    if isinstance(text, dict):
+        doc = text
+    else:
+        try:
+            doc = yaml.safe_load(text)                   # JSON is YAML
+        except yaml.YAMLError as e:
+            raise OpError(f"the description is neither JSON nor YAML: {str(e)[:120]}", "bad_input")
     if not isinstance(doc, dict) or not ("openapi" in doc or "swagger" in doc):
         raise OpError("not an OpenAPI description (no openapi or swagger key)", "bad_input")
     version = str(doc.get("openapi") or doc.get("swagger"))
@@ -37,6 +42,40 @@ def _load(text: str) -> dict:
     if not isinstance(doc.get("paths"), dict):
         raise OpError("the description has no paths object", "bad_input")
     return doc
+
+
+# A Swagger UI page does not hold the description: it loads a script that either carries it inline
+# (swagger-ui-express: "swaggerDoc": {...} in swagger-ui-init.js) or names its URL (swagger-initializer.js: url: ...).
+UI_SCRIPTS = ("swagger-ui-init.js", "swagger-initializer.js")
+UI_SCRIPT_SRC = re.compile(r"""<script[^>]+src=["']([^"']*(?:swagger-ui-init|swagger-initializer)[^"']*\.js)["']""", re.I)
+UI_SPEC_URL = re.compile(r"""(?:^|[,{\s])["']?(?:url|configUrl)["']?\s*:\s*["']([^"']+\.(?:json|ya?ml)(?:\?[^"']*)?)["']""", re.I)
+UI_HOPS = 4
+
+
+def _inline_doc(text: str) -> dict | None:
+    """The description a swagger-ui-express init script carries inline, else None."""
+    m = re.search(r"""["']?swaggerDoc["']?\s*:\s*\{""", text)
+    if not m:
+        return None
+    try:
+        doc, _ = json.JSONDecoder().raw_decode(text, m.end() - 1)
+    except ValueError:
+        return None
+    return doc if isinstance(doc, dict) else None
+
+
+def ui_next(text: str, page_url: str) -> tuple[dict | None, list[str]]:
+    """(an inline description, the URLs to try next) for a Swagger UI page or init script; ((None, []) for
+    anything else). Relative links resolve against the page, the way a browser loads them."""
+    inline = _inline_doc(text)
+    if inline is not None:
+        return inline, []
+    base = page_url if page_url.endswith("/") or "." in urlsplit(page_url).path.rsplit("/", 1)[-1] else page_url + "/"
+    nxt = [urljoin(base, m.group(1)) for m in UI_SCRIPT_SRC.finditer(text)]
+    nxt += [urljoin(base, m.group(1)) for m in UI_SPEC_URL.finditer(text)]
+    if not nxt and "swagger" in text.lower():                 # a UI page whose script tag we could not read
+        nxt = [urljoin(base, s) for s in UI_SCRIPTS]
+    return None, list(dict.fromkeys(nxt))[:4]
 
 
 def _ref(doc: dict, node, depth: int = 0):
@@ -185,11 +224,35 @@ def import_openapi(run_id, url=None, path=None):
     try:
         run = store.get_run(run_id)
         scope = load_manifest(store.get_engagement(run["engagement_id"])["manifest_path"])
+        followed: list[str] = []
         if url not in (None, ""):
-            out, detail = perform(store, run_id, "GET", str(url).strip(), None, None, None, "import_openapi")
-            if out["status"] >= 400:
-                raise OpError(f"the description answered HTTP {out['status']}", "bad_input")
-            text, source = detail["text"], f"url {redact.scrub(str(url))[:200]}"
+            text, source, todo, tried = None, f"url {redact.scrub(str(url))[:200]}", [str(url).strip()], 0
+            while todo and tried < UI_HOPS:
+                cur = todo.pop(0)
+                tried += 1
+                out, detail = perform(store, run_id, "GET", cur, None, None, None, "import_openapi")
+                if out["status"] >= 400:
+                    if tried == 1:
+                        raise OpError(f"the description answered HTTP {out['status']}", "bad_input")
+                    continue
+                try:
+                    _load(detail["text"])
+                    text = detail["text"]
+                except OpError:
+                    inline, nxt = ui_next(detail["text"], cur)
+                    if inline is not None:
+                        text = inline
+                    else:
+                        # a description on another host is not followed: only in-scope URLs are asked
+                        todo += [u for u in nxt if u not in followed and u != cur and scope.check_url(u)[0]]
+                if cur != str(url).strip():
+                    followed.append(redact.scrub(cur)[:200])
+                if text is not None:
+                    break
+            if text is None:
+                raise OpError("no OpenAPI description at that URL. If it is a Swagger UI page, pass the page itself "
+                              "(the one titled Swagger UI); AIRT follows the script it loads. A path the application "
+                              "answers with its own page (status 200, HTML) is not a description.", "bad_input")
         else:
             root = (store.data_root / "workspace" / run_id).resolve()
             target = (root / str(path)).resolve()
@@ -198,7 +261,7 @@ def import_openapi(run_id, url=None, path=None):
             if target.stat().st_size > MAX_BYTES:
                 raise OpError("the description is larger than 5 MB", "bad_input")
             text, source = target.read_text(encoding="utf-8", errors="replace"), f"file {target.name}"
-        if len(text) > MAX_BYTES:
+        if not isinstance(text, dict) and len(text) > MAX_BYTES:
             raise OpError("the description is larger than 5 MB", "bad_input")
         doc = _load(text)
         base, skip_all = _base(doc, scope, str(url or "").strip())
@@ -246,7 +309,7 @@ def import_openapi(run_id, url=None, path=None):
                                                        for o in operations], docs=True)
         return redact.scrub(hints.attach({"run_id": run_id, "evidence_id": rec["id"], "operations": len(operations),
                              "new_cells": new_cells, "matrix_cells": matrix, "skipped": skipped,
-                             "server_note": skip_all, "surfaces": operations[:100],
+                             "server_note": skip_all, "surfaces": operations[:100], "followed": followed,
                              "note": "surfaces registered; nothing was tested. Work the cells with send_request."}, found))
     finally:
         store.close()

@@ -19,7 +19,7 @@ from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from itertools import islice
 from pathlib import Path
-from urllib.parse import parse_qsl, urlencode, urlsplit
+from urllib.parse import parse_qsl, unquote, urlencode, urlsplit
 
 import yaml
 
@@ -167,8 +167,25 @@ def path_template(path: str) -> str:
         s = s.split(";", 1)[0]
         if s and "." in s and s.rsplit(".", 1)[1].lower() in STATIC_EXT:
             s = STATIC_SEGMENT
-        segs.append("{id}" if s and (s.isdigit() or _UUID.fullmatch(s) or _HEX.fullmatch(s)) else s)
+        segs.append("{id}" if s and (s.isdigit() or _UUID.fullmatch(s) or _HEX.fullmatch(s) or _value_seg(s)) else s)
     return "/".join(segs) or "/"
+
+
+_PAYLOAD_CHARS = re.compile(r"""[\s'"<>()|;`$\\{}\[\]*!,=]""")
+_MIXED_ID = re.compile(r"[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)+")
+_JS_PLACEHOLDERS = frozenset({"undefined", "null", "nan"})
+
+
+def _value_seg(s: str) -> bool:
+    """A path segment that is a value, not a route name: a payload (quotes, spaces, brackets or operators once
+    decoded), a JavaScript placeholder, an encoded number, or a mixed id such as 5267-6cd1e4d7fabb7dc9. A
+    template's own {name} segment is kept."""
+    if s.startswith("{") and s.endswith("}") and _PAYLOAD_CHARS.search(s[1:-1]) is None:
+        return False
+    d = unquote(s)
+    if d.isdigit() or d.lower() in _JS_PLACEHOLDERS or _PAYLOAD_CHARS.search(d):
+        return True
+    return bool(_MIXED_ID.fullmatch(d)) and sum(c.isdigit() for c in d) >= 4
 
 
 def _hint(value: str) -> str:
