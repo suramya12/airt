@@ -68,7 +68,7 @@ def test_pace_says_what_fits_in_the_time_left(workspace, site):
     sid = send(run_id, site + "/search?q=1", test_class="sqli", test_param="q")["coverage"]["surface_id"]
     send(run_id, site + "/search?q=%3Cb%3E", test_class="xss_reflected", test_param="q", test_family="html_context")
     rec(run_id, {"surface_id": sid, "param": "q", "vuln_class": "xss_reflected",
-                 "status": "not_applicable", "note": "the answer is plain text and never reflects the parameter"})
+                 "status": "blocked", "note": "budget_exhausted: closed by hand for this test"})
     store = Store(data_root())
     try:
         run, scope = coverage._run_scope(store, run_id)

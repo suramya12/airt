@@ -281,6 +281,19 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   floor or to shorten the work list. AIRT closes by itself the classes whose technology the run never saw (no
   token, no XML, no GraphQL endpoint): leave those alone. A request AIRT refuses makes the cell `blocked` with
   that code. Host and service cells keep their own rule (recon evidence).
+- **Where a class applies, it is tested.** `not_applicable` is refused with `applies_here` for an input class
+  (injection, XSS, traversal, redirect, SSRF and the like) on a parameter the surface takes, for `idor` and
+  `access_control_matrix` on a route that takes an id, and for `jwt` once the run holds a bearer token, unless
+  the page answered a request without a session with a 2xx status. Those cells end `tested_clean` at the depth
+  floor, `vulnerable`, or `blocked`. Encoded or filtered output is a clean result, not an absent class. The
+  evidence you name for a `not_applicable` cell is a request to that surface (`evidence_elsewhere` otherwise);
+  only the header-level classes (clickjacking, cors, hardening, TLS, host header, cache poisoning, request
+  smuggling) may name another page's answer.
+- **A page behind the sign-in is tested signed in.** A page that answered every request without a cookie session
+  with 401, 403, or a GET with a redirect, while the run holds one (`account:<alias>`), cannot be closed
+  `tested_clean` or `not_applicable` (`session_untried`): send it with that session and open it with
+  `browser_attack_surface` (session set) so the forms it shows join the map, then work its cells. A bearer token
+  does not count here. A form that takes a password (a sign-in, a sign-up, a reset) is not asked for this.
 - **A `blocked` cell is a cell that was not tested.** `coverage_status.cells.summary` counts four states: `tested`,
   `not_applicable`, `not_tested` (with `not_tested_by_reason`) and `open`. Say them that way: never call a
   `blocked` cell closed, done or clean, and give the analyst the share tested (`tested` of `applies`). Cells

@@ -27,6 +27,19 @@ def cell(ws, run_id, vuln_class="sqli", **kw):
             "status": "not_applicable", "note": WHY, **kw}
 
 
+def page_cell(ws, run_id, **kw):
+    """A cell of the page as a whole: a class there may be not applicable once a request looked (on a parameter the
+    page takes, an input class is tested instead; see test_senior_depth)."""
+    return {"surface_id": surface_id(ws, run_id, "/search"), "param": "*", "vuln_class": "info_disclosure",
+            "status": "not_applicable", "note": "the answer shows no stack trace, path, version or debug output", **kw}
+
+
+def look_at_page(ws, run_id):
+    send(run_id, ws.target + "/search?q=1")                      # a plain request maps the page and its parameter
+    return send(run_id, ws.target + "/search?q=1", test_class="info_disclosure", test_param="*",
+                test_family="error_trigger")
+
+
 def record(run_id, *cells):
     return ops.call("record_coverage", {"run_id": run_id, "cells": list(cells)})
 
@@ -54,13 +67,14 @@ def test_a_request_without_a_family_or_of_another_class_does_not_count(workspace
          test_family="html_context")                                                         # another class
     assert code(lambda: record(run_id, cell(ws, run_id))) == "not_shown"
     assert code(lambda: record(run_id, cell(ws, run_id, evidence_ids=[tagged["evidence_id"]]))) == "not_shown"
-    assert record(run_id, cell(ws, run_id, "xss_reflected"))["recorded"] == 1                # that one was looked at
+    # that one was looked at: not_shown is past, and q is a parameter the page takes, so the class is tested instead
+    assert code(lambda: record(run_id, cell(ws, run_id, "xss_reflected"))) == "applies_here"
 
 
 def test_one_request_of_the_class_lets_the_cell_be_recorded(workspace):
     ws, run_id = start(workspace)
-    send(run_id, ws.target + "/search?q=1%27", test_class="sqli", test_param="q", test_family="error_based")
-    assert record(run_id, cell(ws, run_id))["recorded"] == 1
+    look_at_page(ws, run_id)
+    assert record(run_id, page_cell(ws, run_id))["recorded"] == 1
     cells = cov(run_id)["cells"]
     assert cells["not_applicable_by"]["shown"] == 1 and cells["not_applicable_by"]["stated"] == 0
     res = ops.call("build_report", {"run_id": run_id, "formats": "md"})
@@ -70,8 +84,8 @@ def test_one_request_of_the_class_lets_the_cell_be_recorded(workspace):
 
 def test_a_refused_cell_does_not_stop_the_valid_ones(workspace):
     ws, run_id = start(workspace)
-    send(run_id, ws.target + "/search?q=1%27", test_class="sqli", test_param="q", test_family="error_based")
-    res = record(run_id, cell(ws, run_id), cell(ws, run_id, "xss_reflected"))
+    look_at_page(ws, run_id)
+    res = record(run_id, page_cell(ws, run_id), cell(ws, run_id, "xss_reflected"))
     assert res["recorded"] == 1
     (rej,) = res["rejected"]
     assert rej["code"] == "not_shown" and rej["vuln_class"] == "xss_reflected"

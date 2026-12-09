@@ -304,8 +304,8 @@ def test_a_cell_closed_beforehand_is_skipped(workspace):
     sid = surface_id(ws, run_id, "/search")
     mark_looked(ws, run_id, [{"surface_id": sid, "param": "q", "vuln_class": "xss_reflected"}])
     ops.call("record_coverage", {"run_id": run_id, "cells": [{
-        "surface_id": sid, "param": "q", "vuln_class": "xss_reflected", "status": "not_applicable",
-        "note": "closed by hand before the sweep for this test"}]})
+        "surface_id": sid, "param": "q", "vuln_class": "xss_reflected", "status": "blocked",
+        "note": "budget_exhausted: closed by hand before the sweep for this test"}]})
     out = ops.call("sweep_surface", {"run_id": run_id, "surface_id": sid, "classes": ["sqli", "xss_reflected"]})
     assert [c["test_class"] for c in out["cells"]] == ["sqli"]
 

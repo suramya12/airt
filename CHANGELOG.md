@@ -5,6 +5,18 @@ release keeps the same limits: scope from the manifest, a run-level approval for
 
 ## Unreleased
 
+- **A cell is closed as not applicable only where the class has nothing to work on.** A run could close most of
+  its work list without testing it: one request of the class, then `not_applicable` with a note. Four refusals
+  close that way out. (1) `applies_here`: an input class (injection, XSS, traversal, redirect, SSRF and the like)
+  on a parameter the surface takes, `idor` and `access_control_matrix` on a route that takes an id, and `jwt` on
+  a page that did not answer a request without a session with a 2xx status once the run holds a bearer token,
+  are tested to their floor, proved vulnerable, or recorded blocked. (2) `evidence_elsewhere`: the evidence named
+  for a `not_applicable` cell is a request to that surface; the header-level classes may still name another
+  page's answer. (3) `session_untried`: a page that answered every request without a cookie session with 401,
+  403 or a GET redirect, while the run holds a cookie session never sent to it, cannot be closed `tested_clean`
+  or `not_applicable` until it was tried signed in; a form that takes a password is exempt. (4) The `xxe` cell of
+  a surface that takes files stays open when the run saw no XML: an uploaded file is XML input of its own. Expect
+  more open cells and more requests per run than before: the cells closed by a note until now are work.
 - **More of the application joins the map without a click.** Three gaps left parts of an application untested
   because the map never held them. (1) An application that builds its requests in a script bundle showed its API
   only when a page happened to call it: `browser_attack_surface` and `browser_crawl` now read the scripts a page
