@@ -105,6 +105,7 @@ classes:
       - {id: post_action_redirect, name: "Post-action redirects"}
       - {id: server_follow, name: "Server-side follow"}
       - {id: oauth_redirect_chain, name: "Under a registered domain"}
+      - {id: allowlist_embedding, name: "Allowed URL or host carried by a foreign one"}
   csrf:
     name: "Cross-site request forgery"
     min_families: 3
@@ -147,6 +148,7 @@ classes:
       - {id: archive_entries, name: "Archive entries"}
       - {id: filename_handling, name: "Stored filename"}
       - {id: cache_headers, name: "Cache and disposition"}
+      - {id: parsed_formats, name: "Formats the server parses (XML, SVG, YAML, Office)"}
   info_disclosure:
     name: "Information disclosure"
     min_families: 2

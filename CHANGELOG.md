@@ -5,6 +5,13 @@ release keeps the same limits: scope from the manifest, a run-level approval for
 
 ## Unreleased
 
+- **Two test families a tester expects.** `open_redirect` gains `allowlist_embedding`: an allowlist checked by
+  substring, prefix or suffix is passed by a foreign URL that carries the allowed one. The redirect sweep builds
+  three such values from the parameter's own value (or the application's own origin when the value is not a
+  URL) and judges them by the host of the Location header, as before. `file_upload` gains `parsed_formats`: an
+  upload the server reads (XML, SVG, YAML, an office file) is parser input whatever the page says it accepts.
+  Both are described in their playbooks. No depth floor moved; the families count toward the floors like any
+  other.
 - **Proofs that replay, and one false positive less.** (1) The open-redirect detector no longer reports a
   redirect to a host the unmodified request already redirects to: the application sends its own users there.
   (2) A browser proof of XSS records its baseline load (the same page without the value) as the control, so

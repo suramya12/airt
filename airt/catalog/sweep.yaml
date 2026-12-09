@@ -64,6 +64,14 @@ classes:
   open_redirect:
     mode: replace
     callback_host: "{MARKER}.invalid"
+    templates:
+      # An allowlist that checks the target contains, starts with or ends with an allowed URL or host is passed by
+      # a foreign host that carries the allowed one ({CURRENT}: the parameter's own value from the app's traffic,
+      # else the application's own origin).
+      allowlist_embedding:
+        - "https://{MARKER}.invalid/?r={CURRENT}"
+        - "https://{CURRENT_HOST}.{MARKER}.invalid/"
+        - "https://{MARKER}.invalid/#{CURRENT}"
   command_injection:
     mode: append
     templates:
