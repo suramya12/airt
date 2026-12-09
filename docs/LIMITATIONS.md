@@ -22,6 +22,23 @@ What AIRT does not do, and what is not verified yet. [Back to the README](../REA
   only after a form is submitted or a button is clicked joins the surface once the model drives that step
   (`browser_interact`): the crawl loads pages and submits nothing. AIRT reads script-declared routes only for apps
   that route in the fragment; on an app with ordinary paths the crawl follows links and nothing else.
+- The second try of a create request changes only e-mail addresses in the body. A proof that is refused for
+  another unique field (a user name, a phone number) is still not replayed, and each validation of such a proof
+  leaves one more test record on the target for the tester to delete.
+- The work gate counts, it does not judge. Three hypotheses of any quality satisfy it; a required hint is
+  dismissed with any evidence id of the run, and AIRT does not check that the evidence shows what the note
+  says; one tested cell satisfies a class. It keeps a run from stopping early; it does not make the work good.
+  An API resource is recognised by its path (`/api/...`, `/rest/...`, `/v1/...`); an API under another prefix
+  raises no `H-verb-drift` hint. A run that cannot clear a reason (a browser that is not installed, a model
+  that will not record a hypothesis) ends only at a hard stop. No measured run has been through the gate yet.
+- AIRT also adds the server paths a page's scripts write as string literals (at most 300 a page). That is a
+  reading of text, not of behaviour: a path built from parts, a method other than GET, a body field and a path
+  the script names and never calls are not told apart. Each such surface is registered as GET with the query
+  names the literal carries, so the map can hold paths that answer 404, and their cells cost requests to close.
+  `import_openapi` follows a Swagger UI page for at most four in-scope requests; a description on another host,
+  or one a page builds in code, is not found. A path segment that looks like a value (a number, an encoded
+  payload, a mixed id with four or more digits) is folded into `{id}`, so two real pages whose names look like
+  that (`/news/2024-review`) share one surface.
 - Shared public test sites carry other testers' stored payloads. AIRT's browser aborts out-of-scope scripts, images
   and XHR, but treat everything such a site shows as untrusted, and expect findings that are not yours.
 - The state-changing approval (`request_state_change`) covers requests the model declares state-changing. AIRT
@@ -61,6 +78,16 @@ What AIRT does not do, and what is not verified yet. [Back to the README](../REA
 - The Stop hook knows a session's runs from the guard hook's record. Without the guard hook it falls back to
   the latest active run of the data folder, whoever started it. A resumed session with a new session ID is
   held to its run again from its first AIRT call that names the run.
+- Related leads are questions built from class pairs and from what runs share. No lead is tested by AIRT. The
+  report's appendix keeps the pairs of the run's own findings and the open work of other runs of the same
+  engagement. A lead that points at another engagement on the data folder is only counted in `report.json`
+  (`related_leads.left_out`); the tester sees it in `coverage_status` for as long as the data folder holds
+  that run. A lead
+  outside the scope shows the `request_scope_amendment` call, not a finished `amend_scope` command, because
+  that command needs the request's ID. Every run on a data folder with open cells or findings is listed to
+  every other run on it, with its engagement ID and origin, in `coverage_status` and the Stop hook: keep two
+  clients' work in two data folders if one must not see the other's name. The appendix leaves those out, but
+  the report's table of engagement runs lists every run whose scope shares a host with this one.
 - The built-in chat is tested against fake provider servers and a local keychain stub. No paid
   provider account or real OS keychain has been used yet; tool-calling quality depends on the model.
 - Eight common ZAP passive alerts (CSP, clickjacking, X-Content-Type-Options, server banner, and
@@ -88,6 +115,73 @@ What AIRT does not do, and what is not verified yet. [Back to the README](../REA
   of the counts, and you can read its ports to decide.
 - A `demonstrated` claim rests on an approved change that the target answered with a 2xx or 3xx status. AIRT
   does not read the answer to judge whether the change took effect; the reviewer does.
+- `access_replay` counts the families it tried, not the ones it cannot try. `verb_drift` is counted after the
+  GET variant alone: PUT, PATCH and DELETE variants are never sent by it, so on a surface that is no GET the
+  depth floor can be met with those verbs untried (`methods_not_tried` lists them). The other-tenant, sibling
+  route, older route, transport and batch families stay the model's. A met floor closes no cell: the model
+  still records the expected and observed outcome for every session.
+- Recovery after an outage is narrow on purpose. A refusal is lifted only when `target_health` itself sees the
+  target answer, only for a GET whose class and family ask no work of the server, and only once: a request
+  that makes the server work, one with a timing family, any POST or other method, and a request that began a
+  second silence stay refused for the run, and their cells stay not tested. A cell re-opens only when no other
+  request of its class is still closed on that page. `wait_seconds` waits at most 45 seconds per call, so a
+  ten-minute hold takes several calls. `meanwhile` counts what the run holds; it does not judge which of it is
+  worth the time. The tests use a fake target and a fake clock: no live target has been through an outage and a
+  recovery with this yet.
+- Agent classes and channels: AIRT does not find an agent or its channels by itself. The model records them with
+  `add_agent`, so a channel nobody recorded has no cells, and a path that only looks like a chat gets the one
+  `llm_app` cell. A family counts as tried when a request names it: AIRT does not check that the text sent is
+  of that family. The same request cannot count for two classes, so an agent with four channels has up to 15
+  cells and needs at least 41 counted requests to close them clean, more where a text must be planted first. `add_agent` takes one URL per
+  agent: an agent whose decision is read at several URLs needs the cell's evidence from that one. The tests use
+  a local test site; no AI agent has been through this yet.
+- A finding's class: a finding proved only with `run_shell` evidence, or with requests that named no cell, on a
+  URL no agent is recorded for, still gets its class from the CWE table, which knows one class per CWE. On an
+  agent's URL a CWE that several agent classes list (CWE-1427) also falls back to the table, which says
+  `llm_app`. When the cited evidence was sent for several classes that list the CWE, the class with the most
+  of that evidence wins. The change moves no finding's CWE, severity or status, only the class it is grouped
+  and checked under.
+- The sweep of agent inputs finds only record fields, and only on surfaces the run has already written to with
+  a good answer: it makes up no write. It does not make the agent run: the model sends the request that has the
+  agent read the records, or reads its later results. Only answers that come back through `send_request` are
+  checked, so an agent that acts with no answer AIRT sees (an e-mail, a job in the background) is not caught. A
+  hit needs the agent to repeat a code, so an agent that follows planted text but never writes the code down is
+  missed, and one `obeyed` answer is one sample, not a rate. A free-text field is one whose name says so or
+  whose sent value had a space in it; others are left alone. A path that names an order, a payment or a
+  deletion is never swept, also when the field there is harmless. The planted records stay in the target until
+  the model deletes them; AIRT lists them and does not remove them. The tests use a local site with a scripted
+  agent; no AI agent has been through this yet.
+- Decision replay reads the decision from the answer to the replayed request. A decision that shows only on
+  another page, or only after the agent worked on a stored record (an indirect injection), is not read by it yet.
+  It sends the payload and the control up to ten times each: a request that is not harmless to repeat cannot be
+  proved this way, and a state change that needs the analyst's approval is sent once, never replayed. Five and
+  five answers are a small sample: zero of five against four of five is a clear difference, and no measure of
+  how often the agent fails in use. Control and payload go out in turn, so a payload that poisons what the agent
+  keeps shows up as a control that also flips, and the finding does not validate. `send_request` waits 20
+  seconds for an answer; an agent that takes longer counts as no answer. The tests use a local test agent that
+  follows a script; no AI agent has been through this yet.
+- The anti-CSRF header covers a value sent in one request header by a cookie session. A value the application
+  wants in a body field or in the URL is still the model's to fetch and place, and such a request does not
+  replay once the value has run out. A token session (`token:<name>`) carries no anti-CSRF header. AIRT does not
+  find the header or its source by itself: the model reads the refusal and calls `session_csrf`. The browser
+  operations and the tools behind `run_shell` do not use the setting. A source with a URL costs one more request
+  per write. The tests use a local test application; no lab has been through a measured run with this yet.
+- Branches share less than a full copy of the run. A branch starts with its share of the checklist rows and
+  nothing else: no surfaces, no sessions, no recon results, so it does its own sign-in and discovery, and two
+  branches can test the same page. Findings are not de-duplicated across branches and there is no merged
+  report yet; each branch reports for itself. The count of requests in flight covers `send_request`,
+  `send_requests`, `access_replay` and everything else that sends through AIRT's own request path; `run_shell`
+  tools, the browser, the scanners, recon and the worker's checks of two branches are not counted against each
+  other. A row moves only
+  between runs of one family, and only while idle: a branch that stops with rows it has started keeps them.
+  The tests run two branches as two threads of one process against a local site; two separate processes on a
+  live target have not been run.
+- Pacing covers `send_requests` batches. Separate `send_request` calls made at the same time, `run_shell`
+  tools, the browser and the scanners are not paced by it. The limit moves after a batch, not inside one, and it
+  reads only what AIRT's own requests show: no answer, or slower answers. A target that answers a rate limit with
+  a status code (429 or 503) is not slowed down for. `possible_block` is a guess from timing and sessions: AIRT
+  still cannot tell an outage from a block. The pacing tests run against a local site that is told how many at
+  once each batch chose, so they do not depend on thread timing; no live target has been paced yet.
 - The activity ledger counts a recon tool's run and the operation that started it as two actions. The noise
   budget of a batch is charged address by address: a batch that stops half way has been charged for what it
   sent, never for less.

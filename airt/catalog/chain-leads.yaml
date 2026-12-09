@@ -1,0 +1,56 @@
+# Chain leads (airt/leads.py): pairs of finding classes that are worth testing together. When a run holds a live
+# finding of a `first` class and another of a `second` class, and neither was chained from the other yet,
+# coverage_status and the Stop hook list the pair under "Related leads". A lead is a question, never a verdict and
+# never an order: it adds no cell and keeps no run open. `lead` says what to test; every limit of AGENTS.md holds
+# (own test accounts, harmless proofs, in-scope URLs only, a found key or token is never used).
+# Classes are ids of coverage-rules.yaml. Order matters: earlier rules are listed first.
+rules:
+  - id: way_in_to_function
+    first: [sqli, nosqli, ldap_injection, xpath_injection, default_credentials, auth_session, jwt, account_takeover,
+            mfa_bypass, password_reset, oauth_oidc, saml]
+    second: [access_control_matrix, idor, exposed_admin, mass_assignment]
+    lead: >-
+      The first gives a way in or an identity; the second is a function or an object that should need one. Test
+      whether the identity the first gives reaches the second: an account takeover or a privileged action.
+  - id: script_to_session
+    first: [xss_reflected, xss_stored]
+    second: [csrf, auth_session, cors, clickjacking, oauth_oidc]
+    lead: >-
+      Script in the page beside weak session or cross-site handling. Test whether the script can act as, or read
+      for, a second test account of your own.
+  - id: fetch_to_inside
+    first: [ssrf, xxe]
+    second: [exposed_admin, exposed_data_service, origin_exposure, unnecessary_service, cloud_storage_exposure]
+    lead: >-
+      A fetch the server makes beside a service that should not answer from outside. Test whether the fetch
+      reaches it: one harmless read of an in-scope address.
+  - id: destination_to_token
+    first: [open_redirect, subdomain_takeover, host_header]
+    second: [oauth_oidc, saml, password_reset, cors]
+    lead: >-
+      A destination an attacker chooses on a trusted host beside a flow that sends a code, a token or a link.
+      Test on your own test account whether the flow follows the destination.
+  - id: read_to_signing_material
+    first: [path_traversal, info_disclosure, exposed_files, xxe]
+    second: [jwt, auth_session, deserialization]
+    lead: >-
+      A read of files or settings beside a token or a state the server signs. Check whether what can be read
+      includes the material that signs it. Record that with record_stop_line; never sign anything with a found key.
+  - id: stored_file_to_reader
+    first: [file_upload]
+    second: [path_traversal, xss_stored, ssti, deserialization]
+    lead: >-
+      A file the application stores beside a place that reads or renders stored content. Test with a harmless
+      marker whether the stored file reaches it.
+  - id: shared_answer_to_reflection
+    first: [cache_poisoning, request_smuggling, crlf_injection, host_header]
+    second: [xss_reflected, open_redirect]
+    lead: >-
+      An answer other users can be served beside a value reflected in that answer. Test on a cache key of your own
+      whether the reflected value is stored and served to a fresh client.
+  - id: weak_limit_to_guess
+    first: [rate_limit_bypass, race_condition]
+    second: [mfa_bypass, password_reset, auth_session, business_logic]
+    lead: >-
+      A limit that does not hold beside a code or a single-use step that relies on it. Show the arithmetic and one
+      bounded sample on your own account; never exhaust the space.

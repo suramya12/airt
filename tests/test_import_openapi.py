@@ -64,6 +64,13 @@ class Site(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         data = {"/openapi.json": json.dumps(SPEC3).encode(), "/swagger.yaml": SPEC2_YAML.encode(),
                 "/bad.json": b"{ not: [valid"}.get(path)
+        if path == "/api-docs/":            # a Swagger UI page whose description is inline in its init script
+            data = b'<html><title>Swagger UI</title><script src="./swagger-ui-init.js"></script></html>'
+        elif path == "/api-docs/swagger-ui-init.js":
+            data = ('window.onload = function() { var options = {"swaggerDoc": ' + json.dumps(SPEC3) +
+                    ', "customOptions": {}}; };').encode()
+        elif path == "/shop/swagger.json":  # a single-page app answers every path with its own page
+            data = b"<!doctype html><html><body><app-root></app-root></body></html>"
         self.send_response(200 if data is not None else 404)
         data = data if data is not None else b"nope"
         self.send_header("Content-Length", str(len(data)))
@@ -228,3 +235,11 @@ def test_the_class_filter_narrows_next_and_the_packet_to_those_classes(workspace
     assert [c["vuln_class"] for g in out["next"] for c in g["cells"]] == [other]
     assert out["packet"]["cell"]["vuln_class"] == other
     assert out["cells"]["by_status"] == first["cells"]["by_status"]            # the counts stay run-wide
+
+
+def test_a_swagger_ui_page_is_followed_to_its_inline_description(workspace, site):
+    ws, run_id = start(workspace, site)
+    out = ops.call("import_openapi", {"run_id": run_id, "url": site + "/api-docs/"})
+    assert out["operations"] == 4 and out["followed"] == [site + "/api-docs/swagger-ui-init.js"]
+    assert ("POST", "/api/v1/users") in surfaces(run_id)
+    assert code(lambda: ops.call("import_openapi", {"run_id": run_id, "url": site + "/shop/swagger.json"}))         is not None

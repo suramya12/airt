@@ -150,7 +150,13 @@ class Scope:
                          # the order of open test cells: by surface (default) or impact first (airt/impact.py)
                          "order": "impact" if str(au.get("order") or "").lower() == "impact" else "surface",
                          # `required`: run_shell runs only in the sealed container runner (config runner.mode: docker)
-                         "isolation": str(iso).lower()}
+                         "isolation": str(iso).lower(),
+                         # the run is complete only when the work a reviewer checks is done too: every hint
+                         # answered, every hypothesis closed, every class that applies tested once, the pages
+                         # behind a sign-in mapped (airt/coverage.py work_reasons); false keeps the cell-only gate
+                         "work_gate": _flag(au.get("work_gate", True)),
+                         # hypotheses a run records before it may complete (AGENTS.md: three per page group)
+                         "min_hypotheses": max(0, int(au.get("min_hypotheses", 3)))}
         full = self.autonomy["mode"] == "full"
         self.model_requests: dict[str, Any] = {"enabled": bool(mr.get("enabled", full)),
                                "max_requests": int(mr.get("max_requests", 200)), "methods": methods}

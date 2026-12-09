@@ -96,11 +96,11 @@ def test_batch_gives_one_ordered_line_per_item_with_per_item_checks(workspace, s
     assert n == 2 and used == 2                                            # refused items sent nothing
 
 
-def test_concurrency_follows_the_manifest_cap_and_counts_every_request(workspace, site):
+def test_concurrency_starts_low_under_the_manifest_cap_and_counts_every_request(workspace, site):
     ws, run_id = start(workspace, site, concurrency=3)
     out = ops.call("send_requests", {"run_id": run_id, "items": json.dumps(
         [{"method": "GET", "url": f"{site}/p{i}"} for i in range(6)])})
-    assert out["concurrency"] == 3 and out["sent"] == 6 and 2 <= STATE["peak"] <= 3
+    assert out["concurrency"] == 2 and out["sent"] == 6 and STATE["peak"] <= 2   # pace.START, under the cap of 3
     assert [x["line"].split(" ")[1].endswith(f"/p{i}") for i, x in enumerate(out["results"])] == [True] * 6
     store = Store()
     try:

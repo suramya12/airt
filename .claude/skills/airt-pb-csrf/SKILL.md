@@ -12,6 +12,7 @@ Closes: `csrf`. Tie every request to its cell: send_request with test_class, tes
 - Forms with no visible token, tokens identical across pages or sessions, or middleware that skips `/api/` or a method.
 - Session cookie with `SameSite=None`, or Lax together with a GET that changes state; JSON endpoints that also accept form or text bodies; GraphQL over GET.
 - You cannot set Cookie yourself: pass `session=<jar>`. Pick a harmless, reversible action such as a display name.
+- When the application wants a token header on every write, call `session_csrf` once for the session; AIRT then sends a fresh value with each write, and that request is your baseline. `token_omission`: the same write with that header set to null. `token_substitution`: the same write with a value of your own, read in a second session. The result's `anti_csrf` says what went out.
 
 ## Families
 - `token_omission` (Token omitted or empty): Remove the token field or header, or send it empty. Shapes: no token field; `csrf=` empty; the token header removed. Read: the action succeeding with no token is a hit; a 403 or a token error is a miss; a 200 with no effect is ambiguous, so read the state back.

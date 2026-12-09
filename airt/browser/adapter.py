@@ -19,6 +19,11 @@ MAX_API_CALLS = 300
 MAX_SCRIPT_ROUTES = 200
 MAX_SCRIPT_BYTES = 8_000_000
 SCRIPT_ROUTE = re.compile(r"""\bpath:\s*["'`]/?([A-Za-z0-9][A-Za-z0-9_\-/]{0,80})["'`]""")
+# Server endpoints a script names as string literals ('/api/items/', "/search?q="). A literal that ends in '/' and is
+# followed by '+' takes a value appended in code: an object id, most often.
+SCRIPT_ENDPOINT = re.compile(
+    r"""["'`](/[A-Za-z0-9_\-][A-Za-z0-9_\-./]{0,120})(\?[A-Za-z0-9_\-=&]{0,200})?["'`](\s*\+)?""")
+MAX_SCRIPT_ENDPOINTS = 300
 STATIC_CALL = re.compile(r"^/socket\.io/|\.(?:json|js|css|map|png|jpe?g|gif|svg|ico|woff2?|ttf)$", re.I)
 
 
@@ -88,6 +93,9 @@ class ManagedContext:
         # script shows its inputs here and nowhere in its markup.
         self.api_calls: list[dict] = []
         self.script_routes: set[str] = set()
+        # Server endpoints the page's scripts name ({url, params}): an app that builds its requests in a bundle
+        # shows its API here long before any click reaches it.
+        self.script_endpoints: dict[str, dict] = {}
         self.calls = self.busy = 0
         ctx.on("response", lambda r: self.responses.append(r) if len(self.responses) < 400 else None)
 
@@ -109,6 +117,7 @@ class ManagedContext:
         self.responses.clear()
         self.api_calls.clear()
         self.script_routes.clear()
+        self.script_endpoints.clear()
         self.routed_set_cookies.clear()
 
     def set_cookie_records(self) -> list[dict]:
@@ -263,8 +272,15 @@ class BrowserSession:
                             mc.routed_set_cookies.append(rec)
         if mc is not None and request.resource_type in ("xhr", "fetch") and len(mc.api_calls) < MAX_API_CALLS                 and not STATIC_CALL.search(urlsplit(request.url).path):
             mc.api_calls.append({"method": request.method, "url": request.url, "params": _body_fields(request)})
-        if mc is not None and request.resource_type == "script" and len(mc.script_routes) < MAX_SCRIPT_ROUTES:
-            mc.script_routes.update(_script_routes(resp)[:MAX_SCRIPT_ROUTES - len(mc.script_routes)])
+        if mc is not None and request.resource_type == "script":
+            text = _script_text(resp)
+            if len(mc.script_routes) < MAX_SCRIPT_ROUTES:
+                mc.script_routes.update(_script_routes(text)[:MAX_SCRIPT_ROUTES - len(mc.script_routes)])
+            for ep in _script_endpoints(text, request.url):
+                if len(mc.script_endpoints) >= MAX_SCRIPT_ENDPOINTS:
+                    break
+                old = mc.script_endpoints.setdefault(ep["url"], {"url": ep["url"], "params": []})
+                old["params"] = list(dict.fromkeys(old["params"] + ep["params"]))
         try:
             route.fulfill(response=resp)
         except Exception:  # noqa: BLE001 - the page moved on before the answer arrived; nothing is owed to it
@@ -316,16 +332,45 @@ def owner(page) -> "ManagedContext | None":
         return None
 
 
-def _script_routes(resp) -> list[str]:
-    """The page paths a script's route table declares ('path: "about"'), in the order they appear. Paths with a
-    parameter or a wildcard are left out: there is no value to put in them."""
+def _script_text(resp) -> str:
+    """A script's text, or '' when it is too large or not text."""
     try:
         if int(resp.headers.get("content-length") or 0) > MAX_SCRIPT_BYTES:
-            return []
-        text = resp.text()
+            return ""
+        return resp.text()[:MAX_SCRIPT_BYTES]
     except Exception:  # noqa: BLE001
-        return []
-    return list(dict.fromkeys(m.strip("/") for m in SCRIPT_ROUTE.findall(text[:MAX_SCRIPT_BYTES])))
+        return ""
+
+
+def _script_routes(text) -> list[str]:
+    """The page paths a script's route table declares ('path: "about"'), in the order they appear. Paths with a
+    parameter or a wildcard are left out: there is no value to put in them."""
+    if not isinstance(text, str):              # a response object (older callers)
+        text = _script_text(text)
+    return list(dict.fromkeys(m.strip("/") for m in SCRIPT_ROUTE.findall(text)))
+
+
+def _script_endpoints(text: str, script_url: str) -> list[dict]:
+    """Server endpoints a script names as string literals, as absolute URLs on the script's origin with the query
+    parameter names the literal carries. Static assets, protocol-relative URLs and one-letter literals (regex
+    flags, division) are left out. A literal ending in '/' that code extends with '+' is recorded with a sample
+    id ('/api/items/1'), so its surface takes an id and gets the cells an object id gets. Scope is checked later,
+    when the endpoint is registered."""
+    out: dict[str, dict] = {}
+    for m in SCRIPT_ENDPOINT.finditer(text or ""):
+        path, query, concat = m.group(1), m.group(2) or "", m.group(3)
+        first = path.strip("/").split("/", 1)[0]
+        if "//" in path or len(first) < 2 or not re.search(r"[A-Za-z]", first) or STATIC_CALL.search(path):
+            continue
+        if concat and path.endswith("/") and not query:
+            path += "1"
+        url = urljoin(script_url, path)
+        names = [k for k, _ in parse_qsl(query.lstrip("?"), keep_blank_values=True) if k]
+        rec = out.setdefault(url, {"url": url, "params": []})
+        rec["params"] = list(dict.fromkeys(rec["params"] + names))[:20]
+        if len(out) >= MAX_SCRIPT_ENDPOINTS:
+            break
+    return list(out.values())
 
 
 def _close_later(ws) -> None:

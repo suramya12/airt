@@ -1,6 +1,6 @@
 # AIRT features
 
-Everything AIRT does, by stage of an engagement, and the 39 application classes with their depth floors. The 13
+Everything AIRT does, by stage of an engagement, and the 45 application classes with their depth floors. The 13
 infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to the README](../README.md).
 
 [Run and coverage diagrams](../README.md#a-run-from-scope-to-report)
@@ -58,6 +58,14 @@ infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to t
   a request, or stated with no request by an earlier build), and
   a `blocked` cell needs a note naming the refusal. A `blocked` cell is reported as not tested, never as done: the report
   counts tested, not applicable, not tested and open cells, and lists the untested ones by reason.
+- **Not applicable only where a class has nothing to work on.** An injection class on a parameter the page
+  takes, object access on a route with an id and a token class on a page that wants the token are tested, never
+  closed with a note (`applies_here`). The evidence named for a cell is that page's own answer, and a page that
+  turned a stranger away is tried signed in before its cells close (`session_untried`).
+- **A run is complete when its work is done.** In an autonomous run, closed cells are not enough: every hint is
+  answered, at least three hypotheses are recorded and none is left active, every class with cells was tested
+  once, the pages behind a sign-in were mapped signed in, and two identities were replayed against each other.
+  `coverage_status` lists what is missing under `work_open`; `autonomy.work_gate: false` turns this off.
 - **A payload sweep.** `sweep_param` and `sweep_surface` cover ten classes, including XPath injection. A
   deterministic detector reads each response. A candidate needs a strong signal that repeats and differs from
   the fresh control. The sweep records evidence for review. A firewall block ends the family. Browser checks
@@ -67,7 +75,7 @@ infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to t
   time blind, union, second order, ORM raw fragment; at least 4). `record_coverage` answers `depth_not_met` for
   `tested_clean` and names the missing families until enough were tried. Toolbelt runs count as the families their
   catalog entry declares.
-- **39 application classes with playbooks, and framework packs.** Every class has an `airt-pb-*` skill (reflected and stored XSS share one): fingerprint, families,
+- **45 application classes with playbooks, and framework packs.** Every class has an `airt-pb-*` skill (reflected and stored XSS share one, the six agent classes share one): fingerprint, families,
   proof, traps, chain ideas and safe limits. When `browser_attack_surface` recognises Spring Boot, Next.js, Django,
   Laravel, ASP.NET, Express, WordPress, or Firebase/Supabase, `coverage_status` suggests the matching `airt-fw-*`
   skill.
@@ -78,15 +86,25 @@ infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to t
   and is never sent to another one. `session_reopen` can restore account, gained and token sessions. `send_requests`
   batches up to 100 within the request budget. After an unanswered item, items that have yet to start return `not_sent`.
 - **API descriptions as a map.** `import_openapi` turns an OpenAPI or Swagger file into surfaces with parameters and
-  example bodies, and adds access-matrix cells when you have two or more sessions.
+  example bodies, and adds access-matrix cells when you have two or more sessions. Given a Swagger UI page it
+  follows the page's script to the description. The server paths a page's scripts name join the map too, so an
+  application that builds its requests in a script bundle shows its API before any click reaches it.
 - **A realistic matrix.** Static files collapse into one surface per folder, and classes whose technology never
   appeared (JWT, GraphQL, websockets, XML, SAML, OAuth) start not applicable and re-open the moment it does.
   Injection, XSS, access-control and auth cells are never closed automatically.
+- **AI agents, by what they read.** `add_agent` records an agent and its input channels: what a user types, a
+  field of a stored record, an attached file, a tool description. Each channel gets a test cell for every agent
+  class of its kind (prompt injection, indirect injection, goal hijack, policy bypass, tool poisoning, excessive
+  agency), and each class has its own depth floor. A request to any URL counts for the channel it names, and a
+  cell closes only with a request to the agent itself. `sweep_agent_inputs` finds the record fields an agent
+  reads: it plants a tagged instruction in every free-text field the run has written to and checks every later
+  answer for the tag. An answer that followed the planted text cannot be mistaken for an echo of the record.
 - **Workflows and an access matrix.** `add_workflow` turns a multi-step flow (signup, checkout, refund) and the
   assumptions it relies on into business-logic test cells. With two or more sessions, `access_matrix` lists every
   signed-in page against every session and anonymous; a cell closes only with one request per session and an
   expected-versus-observed outcome. `access_replay` records observations from eligible signed-in requests as
-  anonymous and under other available sessions. Similar responses are leads for review.
+  anonymous and under other available sessions. Similar responses are leads for review. Each answered replay
+  counts toward the cell's depth floor as the family it tried.
 - **Shell and pentest tools** (autonomous mode). `run_shell` runs commands and the toolbelt (sqlmap, ffuf, nuclei,
   katana, dalfox, arjun, sslscan, jwt_tool, commix, wafw00f) in a per-run work folder. AIRT adds the proxy and a
   rate limit, checks every target URL against scope, and refuses dangerous flags (`--os-shell`, out-of-band
@@ -113,15 +131,50 @@ infrastructure classes are in [INFRASTRUCTURE.md](INFRASTRUCTURE.md). [Back to t
   chat an auto-continue loop, sends the model back to work until coverage is complete or a hard stop applies.
   The Stop hook decides on the session's own runs: the runs that Claude Code session named in an AIRT call.
   Another session's run on the same data folder never holds a session back.
+- **It looks beside the run, and says so.** `coverage_status` and the Stop hook carry a separate list, "Related
+  leads": pairs of the run's own findings that fit together (a way in beside a function that needs one, a
+  server-side fetch beside a service that should not answer from outside; the pairs are in
+  `airt/catalog/chain-leads.yaml`), other runs of the same engagement with what they found and the endpoints
+  they mapped that this run has not, and other runs on the same data folder with what they share with this one
+  (host, address, technology, component, a leaked secret). Every lead names the run it came from and says
+  `in scope` or `out of scope`. A lead is never an order: it keeps no run open and never enters `next`. A lead
+  outside the scope comes with the `request_scope_amendment` call that prints the analyst's `amend_scope`
+  command, and nothing is sent there before the analyst approves it. When a turn ends without a block, the hook
+  shows the analyst the list once, and again only when a lead is new. The report keeps the leads of its own
+  engagement in the appendix "Related leads (not tested)", beside the unvalidated leads, and `report.json` holds
+  them as `related_leads`. A lead that points at another engagement is counted there and never listed.
 - **Parallel workers.** The built-in chat can split open cells by class across 2 to 4 workers that share every
   limit, and fall back to other models when a provider rate-limits.
 - **Pilot mode for free and small models.** In the built-in chat AIRT can drive the whole loop itself and give the
   model only small JSON jobs, so OpenRouter free models and local models finish a run. See
   [Pick your chat client](GUIDE.md#pick-your-chat-client).
+- **A finding against an AI agent can be verified.** An agent does not answer the same request alike every
+  time. AIRT sends the request with the payload and the one without it several times each, reads the agent's
+  decision from every answer, and verifies the finding only when the payload changes the decision at the stated
+  rate and the plain request never does. The counts are kept as evidence.
+- **Writes behind an anti-CSRF header work, and their proofs replay.** `session_csrf` tells a signed-in session
+  which header the application wants on a write and where the value comes from. AIRT adds a fresh value to
+  every write of that session, also when it checks a finding again, and never stores the value.
+- **Several sessions can work one engagement at once.** `branch_run` makes a branch of an open run on the
+  same manifest. The branch needs its own approval in the popup. Each checklist row belongs to one run, so
+  two sessions never do the same row, and the branches share the target's pace and holds: together they never
+  have more requests in flight than one run alone would. Surfaces and findings are not shared yet.
+- **It paces itself before a target struggles.** A `send_requests` batch starts at 2 at once, whatever
+  `budgets.max_concurrency` allows. The limit halves when a request gets no answer or when answers slow to three
+  times the first batch's median (and to 1.5 seconds or more), and grows by one after 25 answered requests, up
+  to the manifest's limit. A concurrency at which a request went unanswered is not tried again in the run. Items
+  that carry a session go one at a time, whichever session. `pace` in the batch result says when the limit moved
+  and why. When the target is silent, `target_health` adds `possible_block` if the requests just before came
+  fast or carried a session: the silence may be a rate limit or a block, not an outage.
 - **It backs off a struggling target.** After five network errors in a row AIRT holds model requests (30 seconds,
   doubling up to 10 minutes); `target_health` shows the hold. When nothing has answered for ten minutes the run
   reaches a hard stop. The report lists the requests and other active steps before the silence.
   AIRT refuses repeats of suspect tests with `preceded_outage`.
+- **It picks up again when the target does.** `target_health` with `wait_seconds` waits out a hold on the host
+  and then probes, so the model does not fill a hold with a sleeping command. During a hold, `meanwhile` lists
+  work that sends nothing to the target: report fields, reading stored answers, related leads. Once the target
+  answers again, the unanswered GET requests that asked no work of the server may go out once more (`lifted`),
+  and the cells recorded blocked with `preceded_outage` for them re-open.
 
 ### Prove what it finds
 
@@ -194,6 +247,7 @@ as clean.
 | Authentication | `auth_session` 4/8 · `jwt` 4/8 · `oauth_oidc` 4/8 · `saml` 4/8 · `mfa_bypass` 3/8 · `password_reset` 4/8 · `account_takeover` 3/7 |
 | Server side | `ssrf` 3/8 · `path_traversal` 3/8 · `file_upload` 4/8 · `request_smuggling` 3/7 · `cache_poisoning` 3/7 · `host_header` 3/7 · `graphql` 4/8 |
 | Exposure and AI | `info_disclosure` 2/8 · `llm_app` 4/8 |
+| AI agents (cells by input channel, from `add_agent`) | `prompt_injection` 3/6 · `indirect_injection` 3/6 · `goal_hijack` 2/4 · `policy_bypass` 3/5 · `tool_poisoning` 2/4 · `excessive_agency` 3/6 |
 
 Framework packs: `airt-fw-springboot`, `airt-fw-nextjs`, `airt-fw-django`, `airt-fw-laravel`, `airt-fw-aspnet`,
 `airt-fw-node-express`, `airt-fw-wordpress`, `airt-fw-firebase-supabase`, and five for what sits around an

@@ -2,9 +2,11 @@
 
 Every item goes through the registered `send_request` op, so each one gets the same checks as a single request
 (model requests approved, run authorization, scope, methods, headers, budget, pause, back-off, state-changing
-approval). Items run in parallel up to the manifest's budgets.max_concurrency (default 1); items that share a session
-jar run in order, because a jar is one file. The result has one short line per item, in input order; the bodies stay in
-the stored evidence (get_evidence).
+approval). Items without a session run side by side: the batch starts at pace.START at once and the limit adapts
+(airt/pace.py), never above the manifest's budgets.max_concurrency (default 1). Items that carry a session run one at
+a time, in input order, whichever session: signed-in requests side by side are what a rate limit or a per-client
+block answers first. The result has one short line per item, in input order; the bodies stay in the stored evidence
+(get_evidence).
 """
 from __future__ import annotations
 
@@ -13,7 +15,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 
 from . import ops as _ops
-from . import redact
+from . import pace, redact
 from .common import OpError, data_root, truthy
 from .ops import op
 from .probe import HEALTH_ERROR_THRESHOLD, MAX_HOPS, _sent_count, _target_health
@@ -80,7 +82,7 @@ def _one(run_id: str, index: int, item, bodies: bool = False) -> dict:
         line = f"{str(item.get('method') or '').upper()} {redact.scrub(str(item.get('url') or ''))[:120]} -> " \
                f"{out['status']} {out['body_bytes']}B {out['elapsed_ms']}ms {out['evidence_id']}"
         res = {"index": index, "ok": True, "line": line, "status": out["status"], "evidence_id": out["evidence_id"],
-               "body_bytes": out["body_bytes"]}
+               "body_bytes": out["body_bytes"], "_ms": int(out.get("elapsed_ms") or 0)}
         if out.get("matches") is not None:
             res["matches"] = len(out["matches"])
         if out.get("hint"):
@@ -107,8 +109,10 @@ def _one(run_id: str, index: int, item, bodies: bool = False) -> dict:
     "(method, url, headers, body, session, test_class, test_param, test_family, match, ...); args_file is the "
     "alternative, a JSON file (an array or {items: [...]}) inside this run's workspace folder. Every item gets the "
     "checks of a single send_request (approvals, scope, budget, back-off) and its own result line, in input order. "
-    "Items run in parallel up to the manifest's budgets.max_concurrency (default 1); items sharing a session run in "
-    "order. A batch holding an item that makes the server work (an ssrf, xxe, command_injection, file_upload or "
+    "Items without a session run side by side: a run starts at 2 at once and the limit adapts, never above the "
+    "manifest's budgets.max_concurrency (default 1). It halves when a request gets no answer or the answers slow "
+    "down, and grows by one after 25 answered requests; `pace` in the result says when it moved and why. Items that "
+    "carry a session run one at a time, in input order, whichever session. A batch holding an item that makes the server work (an ssrf, xxe, command_injection, file_upload or "
     "deserialization item, a timing family, a multipart body) runs one at a time (`sequential: server_work`). Once an "
     "item gets no answer (network_error or target_unavailable) the items not yet started are not sent "
     "(code not_sent) and `stopped_at` names the first unanswered item. Bodies are in the evidence; read them with get_evidence. bodies (true, default false) adds a "
@@ -129,28 +133,29 @@ def send_requests(run_id, items=None, args_file=None, bodies=False):
         run_cap = scope.budgets.get("max_requests")
         if run_cap is not None:
             left = min(left, int(run_cap) - int(run["requests_used"] or 0))
-        workers = max(1, min(cap, left, len(todo)))
+        state = pace.current(store, run_id, cap)
         sequential = any(_server_work(i) for i in todo)
-        if sequential:
-            workers = 1
     finally:
         store.close()
     groups: dict[str, list] = {}
-    for index, item in enumerate(todo, 1):
-        key = str(item.get("session") or "").strip() if isinstance(item, dict) else ""
-        groups.setdefault(key or f"#{index}", []).append((index, item))
+    for index, item in enumerate(todo, 1):          # every item with a session shares one lane: one at a time
+        signed = isinstance(item, dict) and str(item.get("session") or "").strip()
+        groups.setdefault("session" if signed else f"#{index}", []).append((index, item))
+    workers = 1 if sequential else max(1, min(state["limit"], left, len(groups)))
     results: dict[int, dict] = {}
     lock, reserved = threading.Lock(), [0]
     silent = threading.Event()                  # set when an item got no answer: nothing else is started
     first_silent: list[int] = []
 
     def cost(item) -> int:
-        """The most requests one item can send: itself, its redirect hops, one priming GET."""
+        """The most requests one item can send: itself, its redirect hops, one priming GET, and for a write in a
+        session one read of the anti-CSRF value (airt/anticsrf.py)."""
         if not isinstance(item, dict):
             return 1
         follow = str(item.get("follow_redirects")).lower() in ("true", "1")
-        prime = str(item.get("method") or "").upper() == "POST" and item.get("session") not in (None, "")
-        return 1 + (MAX_HOPS if follow else 0) + (1 if prime else 0)
+        method, signed = str(item.get("method") or "").upper(), item.get("session") not in (None, "")
+        return (1 + (MAX_HOPS if follow else 0) + (1 if method == "POST" and signed else 0)
+                + (1 if signed and method not in ("", "GET", "HEAD", "OPTIONS", "TRACE") else 0))
 
     def work(group):
         for index, item in group:
@@ -182,12 +187,16 @@ def send_requests(run_id, items=None, args_file=None, bodies=False):
         with ThreadPoolExecutor(max_workers=workers) as pool:
             list(pool.map(work, groups.values()))
     ordered = [results[i] for i in sorted(results)]
+    timings = [r.pop("_ms") for r in ordered if "_ms" in r]
     store = Store(data_root())
     try:
         health = _target_health(store, run_id)
+        moved = None if sequential else pace.after_batch(
+            store, run_id, cap, state, workers, timings, sum(1 for r in ordered if r.get("code") in UNANSWERED))
     finally:
         store.close()
     out = {"run_id": run_id, "concurrency": workers, **({"sequential": "server_work"} if sequential else {}),
+           **({"pace": moved} if moved else {}),
            **({"stopped_at": min(first_silent)} if first_silent else {}), "sent": sum(1 for r in ordered if r["ok"]),
            "refused": sum(1 for r in ordered if not r["ok"]), "results": ordered}
     if health["consecutive_network_errors"] >= HEALTH_ERROR_THRESHOLD:

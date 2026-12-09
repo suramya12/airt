@@ -18,12 +18,13 @@ SNAKE = re.compile(r"\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b")
 NOT_OPS = {
     "capture_token", "session_import", "retest_note", "run_id", "next_action", "import_sessions", "share_traces",
     "guess_names",                                                                                  # fields, config keys
-    "target_unavailable", "run_not_active", "zap_auth_failed", "burp_chain_note", "guard_missing",                # error codes, notes
+    "target_unavailable", "target_busy", "run_not_active", "zap_auth_failed", "burp_chain_note", "guard_missing",              # error codes, notes
     "test_class", "test_param", "test_family", "token_variant",                                     # send_request fields
-    "token_origin_mismatch", "token_use",                                                           # error code, a field
+    "token_origin_mismatch", "token_use", "session_untried",                                                        # error code, a field
     "cleanup_failed", "run_not_found",                                                              # a marker outcome, an error code
     "check_docs", "check_release",                                                                 # scripts in scripts/
     "send_this", "session_gained",                                                                  # result fields
+    "record_field",                                                                                 # an agent channel kind
 }
 
 

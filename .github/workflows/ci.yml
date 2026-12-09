@@ -96,7 +96,10 @@ jobs:
       - run: |
           python -m pip install --require-hashes -r requirements.lock
           python -m pip install -r requirements-dev.txt
-      - run: python -m playwright install --with-deps chromium
+      # --with-deps is for Linux system libraries. On a Windows runner it runs Install-WindowsFeature
+      # Server-Media-Foundation: about four minutes of the job for a feature no test needs. setup.ps1
+      # installs the browser without it too.
+      - run: python -m playwright install ${{ runner.os != 'Windows' && '--with-deps' || '' }} chromium
       - name: Unit tests with coverage (the floor is fail_under in pyproject.toml)
         if: matrix.shard == '1/1'
         timeout-minutes: 10
@@ -131,7 +134,10 @@ jobs:
       - run: |
           python -m pip install --require-hashes -r requirements.lock
           python -m pip install -r requirements-dev.txt
-      - run: python -m playwright install --with-deps chromium
+      # --with-deps is for Linux system libraries. On a Windows runner it runs Install-WindowsFeature
+      # Server-Media-Foundation: about four minutes of the job for a feature no test needs. setup.ps1
+      # installs the browser without it too.
+      - run: python -m playwright install ${{ runner.os != 'Windows' && '--with-deps' || '' }} chromium
       - name: Live tests, one part of the files
         timeout-minutes: 10
         env:

@@ -19,7 +19,8 @@ import sys
 from urllib.parse import urlsplit
 
 from . import evidence as evidence_store
-from . import findings, probe, redact
+from . import anticsrf, findings, probe, redact
+from . import decision as decision_replay
 from .common import OpError, data_root, now_iso, truthy
 from .ops import call, op, parse_row
 from .scope import load_manifest
@@ -460,9 +461,23 @@ def _stored_request(store: Store, run_id: str, evidence_id: str, name: str) -> t
     return req, doc.get("row") or ""
 
 
+EMAIL = re.compile(r"([A-Za-z0-9._%+-]{1,64})@([A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24})")
+
+
+def fresh_identity(req: dict) -> dict | None:
+    """The request again with every e-mail address in its body made new (a suffix on the local part), for a create
+    request (POST, PUT) whose proof cannot be sent twice under the same address; None for any other request."""
+    body = req.get("body")
+    if str(req.get("method") or "GET").upper() not in ("POST", "PUT") or not isinstance(body, str) \
+            or not EMAIL.search(body):
+        return None
+    tag = secrets.token_hex(3)
+    return {**req, "body": EMAIL.sub(lambda m: f"{m.group(1)[:56]}-v{tag}@{m.group(2)}", body)}
+
+
 @op(("run_id", "finding_id", "evidence_id"),
     ("expect_regex", "expect_status", "control_evidence_id", "session", "instance_id", "control_session",
-     "target"),
+     "target", "decision", "decision_expect", "repeat", "min_rate"),
     "Prove a finding: AIRT replays the stored request of a send_request evidence (same scope, budget, "
     "pause and header rules as send_request) and checks expect_regex (matches the full response body or "
     "headers) and/or expect_status. control_evidence_id is a harmless send_request that is replayed too; "
@@ -478,9 +493,17 @@ def _stored_request(store: Store, run_id: str, evidence_id: str, name: str) -> t
     "the control; target (address:port) picks one port of a scan. When evidence_id is a browser_xss_check that "
     "executed, AIRT loads the page again in its browser with the same library entry and a baseline load of its "
     "own; the replay must execute again (no expect_regex or expect_status is needed, and a control_evidence_id is "
-    "not used).", exposure="active")
+    "not used). For something that decides and does not answer alike every time (an agent that approves or "
+    "rejects), use decision replay instead of expect_regex and expect_status: decision says where the answer "
+    "carries the decision (json:<dotted.path>, header:<Name> or regex:<pattern>, its first group), decision_expect "
+    "is the decision the payload is claimed to cause, and control_evidence_id is required. AIRT sends the control "
+    "and the payload repeat times each (default 5, 3 to 10), in turn, and validates only when the control never "
+    "gave that decision and the payload gave it at least 3 times and at least at min_rate (default 0.8, 0.5 to 1). "
+    "The counts are in checks.decision and stored as evidence (decision_evidence_id); it costs 2 x repeat requests.",
+    exposure="active")
 def validate_finding(run_id, finding_id, evidence_id, expect_regex=None, expect_status=None,
-                     control_evidence_id=None, session=None, instance_id=None, control_session=None, target=None):
+                     control_evidence_id=None, session=None, instance_id=None, control_session=None, target=None,
+                     decision=None, decision_expect=None, repeat=None, min_rate=None):
     from . import infra_validate
     probe_store = Store(data_root())
     try:
@@ -494,6 +517,8 @@ def validate_finding(run_id, finding_id, evidence_id, expect_regex=None, expect_
         f = _finding(store, finding_id)
         if f["run_id"] != run_id:
             raise OpError(f"finding {finding_id} belongs to another run", "finding_wrong_run")
+        manifest = load_manifest(store.get_engagement(store.get_run(run_id)["engagement_id"])["manifest_path"])
+        may_add_records = bool((getattr(manifest, "autonomy", None) or {}).get("test_records", True))
         inst = None
         if instance_id not in (None, ""):
             inst = store.conn.execute("SELECT * FROM finding_instances WHERE id=? AND finding_id=?",
@@ -531,8 +556,17 @@ def validate_finding(run_id, finding_id, evidence_id, expect_regex=None, expect_
         browser = xss.stored_check(store, run_id, evidence_id)       # a browser check that ran script
         rx = probe._pattern(expect_regex)
         status = None if expect_status in (None, "") else probe._int(expect_status, "expect_status", 0, 100, 599)
-        if rx is None and status is None and browser is None:
-            raise OpError("give expect_regex and/or expect_status", "bad_input")
+        dspec = None                                                 # decision replay (airt/decision.py)
+        if any(v not in (None, "") for v in (decision, decision_expect, repeat, min_rate)):
+            dspec = decision_replay.spec(decision, decision_expect, repeat, min_rate)
+            if rx is not None or status is not None or browser is not None:
+                raise OpError("decision replay judges by the decision field alone: leave expect_regex and "
+                              "expect_status out, and use it on a send_request evidence", "bad_input")
+            if control_evidence_id in (None, "") or str(control_evidence_id) == str(evidence_id):
+                raise OpError("decision replay needs control_evidence_id: the same request without the payload, "
+                              "sent as often as the payload", "bad_input")
+        if rx is None and status is None and browser is None and dspec is None:
+            raise OpError("give expect_regex and/or expect_status, or decision and decision_expect", "bad_input")
         if browser is not None:
             req, ev_row = {"url": browser["url"]}, ""
         else:
@@ -561,20 +595,48 @@ def validate_finding(run_id, finding_id, evidence_id, expect_regex=None, expect_
             new_ids = [i for i in (again["evidence_id"], again["baseline_evidence_id"]) if i]
             checks = {"browser": {"executed": again["executed"], "signal": again["signal"],
                                   "entry_id": again["entry_id"]}}
+            if again.get("baseline_evidence_id"):    # the same page loaded without the value: the control
+                checks["control"] = {"kind": "browser_baseline", "evidence_id": again["baseline_evidence_id"],
+                                     "executed": False, "all": False}
             passed = bool(again["executed"])
             why = "" if passed else "the page did not run script when the browser loaded it again"
+        elif dspec is not None:       # control and payload several times each, judged by the decision they carry
+            same = all((req.get(k) or "") == (control.get(k) or "") for k in ("method", "url", "body"))
+            if same and ctl_session is None:
+                raise OpError("the control is the same request as the proof; it must be the request without the "
+                              "payload", "bad_input")
+            res = decision_replay.run(store, run_id, dspec, lambda: replay(req), lambda: replay(control, ctl_session),
+                                      row_id or "", f["id"])
+            new_ids, passed, why = res["evidence_ids"], res["passed"], res["why"]
+            gave = bool(res["check"]["control"]["flipped"])
+            checks = {"decision": res["check"], "control": {"decision": gave, "all": gave}}
         else:
-            _, main = replay(req)
+            main_out, main = replay(req)
             new_ids, checks = [main["evidence_id"]], {"expectation": _expectation(main, rx, status)}
             passed, why = checks["expectation"]["all"], ""
+            # A create replayed under the same e-mail address meets "already exists". Where the run may add test
+            # records of its own it is sent once more under a new address; the refused replay stays as evidence.
+            fresh = fresh_identity(req) if not passed and may_add_records else None
+            if fresh is not None:
+                _, again = replay(fresh)
+                new_ids.append(again["evidence_id"])
+                exp = _expectation(again, rx, status)
+                if exp["all"]:
+                    main, passed, checks["expectation"] = again, True, exp
+                    checks["fresh_identity"] = {"replaced": "e-mail address", "evidence_id": again["evidence_id"]}
             if not passed:
                 why = f"expectation not met on the replay (status {main['status']}): {checks['expectation']}"
-        if browser is None and passed and control is not None:
-            _, ctl = replay(control, ctl_session)
+        if browser is None and dspec is None and passed and control is not None:
+            ctl_out, ctl = replay(control, ctl_session)
             new_ids.append(ctl["evidence_id"])
             checks["control"] = _expectation(ctl, rx, status)
+            ctl_use = ctl_session if ctl_session is not None else (session or control.get("session") or "")
+            gap = anticsrf.control_gap(main_out, ctl_out, control.get("method"), ctl_use)
             if checks["control"]["all"]:
                 passed, why = False, "the control request also matched the expectation, so it proves nothing"
+            elif gap:                 # a control the application's CSRF check may have refused shows nothing
+                checks["control"]["anti_csrf"] = "not sent"
+                passed, why = False, gap
         have = _jlist(f["validation_evidence"])
         with store.tx():
             if passed:
@@ -599,11 +661,18 @@ def validate_finding(run_id, finding_id, evidence_id, expect_regex=None, expect_
                      validation_evidence=json.dumps(have + [i for i in new_ids if i not in have]))
             store.emit(run_id, "finding.validated" if passed else "finding.validation_failed",
                        {"finding_id": f["id"], "evidence": new_ids, "checks": checks,
-                        "expect": _stored_expectation(expect_regex if rx is not None else None, status)})
+                        "expect": {**_stored_expectation(expect_regex if rx is not None else None, status),
+                                   **({"decision": {k: dspec[k] for k in ("field", "expect", "repeat", "min_rate")}}
+                                      if dspec else {})}})
+        note = "validated by replay; the analyst still confirms with review_finding"
+        if dspec is not None:
+            d = checks["decision"]
+            note = (f"validated by decision replay: the payload gave '{d['expect']}' {d['payload']['flipped']} of "
+                    f"{d['repeat']} times, the control never; the analyst still confirms with review_finding")
         return redact.scrub({"run_id": run_id, "finding_id": f["id"], "passed": passed,
                              "review_status": "validated" if passed else f["review_status"],
-                             "replay_evidence_ids": new_ids, "checks": checks, "note": why or
-                             "validated by replay; the analyst still confirms with review_finding"})
+                             "replay_evidence_ids": new_ids, "checks": checks, "note": why or note,
+                             **({"decision_evidence_id": res["evidence_id"]} if dspec is not None else {})})
     finally:
         store.close()
 

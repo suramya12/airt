@@ -6,7 +6,13 @@ returns no body text, only status, length, a similarity verdict and the evidence
 
 The safe part of verb drift is here too: one OPTIONS request as the owner (the Allow list the server gives), and for
 a surface whose method is not GET one GET under anonymous and each other session. PUT, PATCH, DELETE and POST
-variants are never sent here."""
+variants are never sent here.
+
+Each answered replay is recorded as the family it tried (coverage_attempts, source `access_replay`), so the grid
+counts toward the cell's depth floor: `anonymous_replay` for the request with no session, `per_session_replay` for
+the request under another session, `verb_drift` for the GET variant. The OPTIONS request asks and tries nothing,
+a pair the firewall blocked shows nothing, and a request of the model's that stands in for a pair keeps whatever
+family the model gave it."""
 from __future__ import annotations
 
 import difflib
@@ -119,9 +125,23 @@ def _cell_evidence(store: Store, run_id: str, sid: str) -> dict[tuple[str, str],
     return out
 
 
-def _record(store: Store, run_id: str, sid: str, evidence_ids: list[str], observed: dict[str, tuple[str, str]]) -> None:
+def _family(who: str, variant: str | None) -> str:
+    """The family of the class a replay tried (ids of the class's families in the coverage rules)."""
+    return "verb_drift" if variant else "anonymous_replay" if who == "anonymous" else "per_session_replay"
+
+
+def _own(store: Store, run_id: str) -> set[str]:
+    """Evidence ids of the answered requests access_replay sent in this run."""
+    return {r[0] for r in store.conn.execute(
+        "SELECT json_extract(payload_json,'$.evidence') FROM events WHERE run_id=? AND type='probe.sent' AND "
+        "json_extract(payload_json,'$.purpose') LIKE 'access_replay %'", (run_id,)) if r[0]}
+
+
+def _record(store: Store, run_id: str, sid: str, evidence_ids: list[str], observed: dict[str, tuple[str, str]],
+            tried: list[tuple[str, str, str | None]] | tuple = ()) -> None:
     """Add the evidence to the surface's cell and the observed outcome of each session to its matrix. An entry the
-    model already filled in with an expected outcome stays as it is."""
+    model already filled in with an expected outcome stays as it is. `tried` is (family, evidence id, session) of
+    each replay that counts toward the cell's depth floor."""
     with store.tx():
         store.conn.execute("INSERT OR IGNORE INTO coverage(run_id,surface_id,param,vuln_class,status,evidence_ids,"
                            "updated_at) VALUES (?,?,'*',?,'open','[]',?)", (run_id, sid, CLASS, now_iso()))
@@ -135,6 +155,11 @@ def _record(store: Store, run_id: str, sid: str, evidence_ids: list[str], observ
         store.conn.execute("UPDATE coverage SET evidence_ids=?, matrix_json=?, updated_at=? WHERE run_id=? AND "
                            "surface_id=? AND param='*' AND vuln_class=?",
                            (json.dumps(merged), json.dumps(list(entries.values())), now_iso(), run_id, sid, CLASS))
+        for family, ev, session in tried:
+            store.conn.execute(
+                "INSERT OR IGNORE INTO coverage_attempts(run_id,surface_id,param,vuln_class,family,evidence_id,"
+                "session,source,ts) VALUES (?,?,'*',?,?,?,?,'access_replay',?)",
+                (run_id, sid, CLASS, family, ev, session, now_iso()))
 
 
 def _lead(s, owner_session: str, owner_ev: str, p: dict, anonymous_same: bool) -> dict:
@@ -158,7 +183,9 @@ def _lead(s, owner_session: str, owner_ev: str, p: dict, anonymous_same: bool) -
     "request the run sent to the surface in a session and saw answered 2xx; a state-changing request or a payload "
     "probe is never replayed (the surface is listed under skipped). Each pair returns status, length, "
     "same_as_owner (same status and a body at least 90 percent similar), denied (401, 403 or a redirect) and the "
-    "evidence id, never a body. leads are the pairs where anonymous or another session got the owner's answer: "
+    "evidence id, never a body. An answered pair also carries test_family, the family of the class it tried "
+    "(anonymous_replay, per_session_replay, or verb_drift for the GET variant), and counts toward the cell's depth "
+    "floor; the OPTIONS request and a pair the firewall blocked count for nothing. leads are the pairs where anonymous or another session got the owner's answer: "
     "questions for you to judge, not findings (a public page answers everyone alike). A lead is `strong` when "
     "anonymous did not get the owner's answer and another session did; judge those first. grid and leads list "
     "only the surfaces that got a new answer in this call (surfaces_done_before counts the rest; name a surface "
@@ -186,6 +213,7 @@ def access_replay(run_id, surface_ids=None, max_requests=60):
             return {"run_id": run_id, "applicable": False, "sessions": [], "sent": 0,
                     "note": "the run holds no session: sign in first (session_from_account, request_browser_login)"}
         owners, seen = _owner_requests(store, run_id, names)
+        own = _own(store, run_id)
         skipped: list[dict] = []
         surfaces: list = []
         if wanted is None:
@@ -262,7 +290,9 @@ def access_replay(run_id, surface_ids=None, max_requests=60):
                 sent += 1
                 fresh += 1
                 results[(kind, who, m)] = out["evidence_id"]
+                own.add(out["evidence_id"])
             pairs, observed, new_ids = [], {owner_session: ("same_as_owner", owner_ev)}, [owner_ev]
+            tried: list[tuple[str, str, str | None]] = []
             options = None
             for (kind, who, m), got in results.items():
                 variant = "GET" if kind == "pair" and m != method else None
@@ -279,10 +309,13 @@ def access_replay(run_id, surface_ids=None, max_requests=60):
                     options = {"evidence_id": got, "status": sm["status"], "allow": _allow(sm["headers"])}
                     continue
                 pr = _pair(who, m, got, _summary(store, got), owner, variant)
+                if got in own and not pr.get("waf_block"):
+                    pr["test_family"] = _family(who, variant)
+                    tried.append((pr["test_family"], got, None if who == "anonymous" else who))
                 pairs.append(pr)
                 if not variant:
                     observed[who] = (pr["observed"], got)
-            _record(store, run_id, s["id"], new_ids, observed)
+            _record(store, run_id, s["id"], new_ids, observed, tried)
             if wanted is None and not fresh and not any(isinstance(g, dict) for g in results.values()):
                 done_before += 1                 # nothing new on this surface: it was listed by the earlier call
                 continue

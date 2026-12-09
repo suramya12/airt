@@ -1,6 +1,6 @@
 # AIRT
 
-[![Version 2.6.5](https://img.shields.io/badge/version-2.6.5-1E3A5F)](CHANGELOG.md)
+[![Version 2.7.0](https://img.shields.io/badge/version-2.7.0-1E3A5F)](CHANGELOG.md)
 
 AIRT runs checklist-driven web security assessments and records what it tested, what it found, and what needs
 review. Use it through an AI coding client such as Claude Code or Codex, or through AIRT's built-in chat.
@@ -70,7 +70,8 @@ Checklist rows have their own states and verdicts.
 - **Hints and reflection lenses** flag questions for the tester. The coverage gate checks for lens answers after
   the other completion requirements are met. A hard stop can end the run with coverage gaps.
 - **Target silence** stops a request batch from starting further items, which return `not_sent`. AIRT refuses
-  repeats of suspect tests with `preceded_outage`. The silence section of the report lists what ran beforehand.
+  repeats of suspect tests with `preceded_outage`; once `target_health` sees the target answer again, a GET that
+  asked no work of the server may go out once more. The silence section of the report lists what ran beforehand.
 
 [Coverage classes and depth floors](docs/FEATURES.md#vulnerability-classes)
 

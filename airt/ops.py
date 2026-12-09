@@ -284,6 +284,33 @@ def start_engagement(target_url, scope_id, credential_profile, checklist_path, c
     }
 
 
+@op(("run_id",), (),
+    "Make a branch of an open run: a second run on the same manifest, so another session works the same engagement "
+    "at the same time. The branch takes an even share of the checklist rows nobody has started on. It shares the "
+    "pace, the hold after an outage and the requests in flight with its family, and it needs its own analyst "
+    "approval: the parent's does not cover it. No network.")
+def branch_run(run_id):
+    from . import branches
+    return branches.create(run_id)
+
+
+@op(("run_id", "to_run_id", "row_ids"), (),
+    "Move checklist rows from a run to another run of its family (the parent or a branch). A row moves only while "
+    "nobody has started on it; one row that is not idle refuses the whole call. row_ids: a list, or IDs separated "
+    "by commas. No network.")
+def reassign_rows(run_id, to_run_id, row_ids):
+    from . import branches
+    return branches.reassign(run_id, to_run_id, row_ids)
+
+
+@op(("run_id",), (),
+    "The family of a run: the parent and its branches, each with its status, whether it is approved and how many "
+    "rows it owns, and the state they share (requests at once, requests in flight, target health). Reads only.")
+def branch_status(run_id):
+    from . import branches
+    return branches.status(run_id)
+
+
 @op((), ("folder",),
     "Whether the harness guard is in place: which client drives AIRT (Claude Code, Codex or other), when the guard "
     "hook last ran, and what each client's configuration in the project folder still lacks. A run starts from "
@@ -1046,7 +1073,7 @@ def doctor():
 # Adapter and browser operations live in their own modules and self-register via @op on import.
 # They are optional so the core CLI still loads if an adapter module is absent.
 for _mod in ("airt.adapters.ops", "airt.browser.ops", "airt.browser.xss", "airt.intake", "airt.probe", "airt.shell", "airt.review",
-             "airt.report", "airt.sessions", "airt.handoff", "airt.coverage", "airt.evidence_shot",
+             "airt.report", "airt.sessions", "airt.anticsrf", "airt.agents", "airt.agent_sweep", "airt.handoff", "airt.coverage", "airt.evidence_shot",
              "airt.toolbelt", "airt.retest", "airt.compare", "airt.login", "airt.traffic", "airt.worker_share", "airt.runner",
              "airt.workflow", "airt.critique", "airt.escalate", "airt.artifact", "airt.openapi", "airt.scope_amend", "airt.state_change", "airt.batch", "airt.hints", "airt.lenses", "airt.packets",
              "airt.payloads", "airt.assets", "airt.recon", "airt.infra_validate", "airt.components", "airt.leaks", "airt.paths", "airt.scorecard",

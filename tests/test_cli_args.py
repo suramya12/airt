@@ -2,11 +2,13 @@
 and the run_shell `shell: none` argv mode."""
 import io
 import json
+import subprocess
 import sys
+import time
 
 import pytest
 
-from airt import bridge, chat, cli, ops
+from airt import bridge, chat, cli, ops, shell
 from airt.common import OpError
 
 from .conftest import start_args
@@ -160,7 +162,36 @@ def test_shell_cmd_and_powershell_modes(workspace):
     out = ops.call("run_shell", {"run_id": run_id, "shell": "cmd", "command": 'echo "a & b" && echo done'})
     assert out["exit_code"] == 0 and '"a & b"' in out["output"] and "done" in out["output"]
     out = ops.call("run_shell", {"run_id": run_id, "shell": "powershell", "command": "Write-Output 'x & y'"})
-    assert (out["exit_code"], out["timed_out"], out["output"].strip()) == (0, False, "x & y")
+    assert (out["exit_code"], out["timed_out"], out["output"].strip()) == (0, False, "x & y"), (
+        _why_silent("Write-Output 'x & y'") if out["timed_out"] else out["output"])
+
+
+def _why_silent(command, limit=90):
+    """A PowerShell that printed nothing before run_shell's time limit, started again with AIRT out of the way: once
+    under the environment run_shell gives a command and once under this process's own. The failure then says whether
+    the machine was slow to start PowerShell at all, or only run_shell's environment was."""
+    took = []
+    for name, env in (("run_shell's environment", shell._env("http://127.0.0.1:9")), ("the full environment", None)):
+        began = time.monotonic()
+        try:
+            end = "exit code %d" % subprocess.run(
+                shell._argv(command), env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT, timeout=limit).returncode
+        except subprocess.TimeoutExpired:
+            end = "no end"
+        took.append(f"{name}: {time.monotonic() - began:.1f} s, {end}")
+    return "run_shell timed out. The same PowerShell started directly, " + "; ".join(took)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="powershell.exe is Windows only")
+def test_a_powershell_that_stays_silent_is_timed_with_airt_out_of_the_way(monkeypatch):
+    why = _why_silent("Write-Output 1")
+    assert why.count("exit code 0") == 2 and "run_shell's environment: " in why and "the full environment: " in why
+
+    def never(argv, timeout, **kw):
+        raise subprocess.TimeoutExpired(argv, timeout)
+    monkeypatch.setattr(subprocess, "run", never)
+    assert _why_silent("Write-Output 1", limit=1).count("no end") == 2
 
 
 def test_the_launcher_prints_the_full_result_and_the_brief_one_on_request(workspace, capsys):

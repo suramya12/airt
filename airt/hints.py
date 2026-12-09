@@ -43,6 +43,10 @@ OBSERVATIONS = {
     "component_lead": None,
     "secret_lead": None,
     "default_sign_in": None,            # raised by a bespoke gate (default_sign_in_offer), never by generic fire
+    "sweep_lead": None,                 # a sweep saw a weaker or unreproduced signal on a cell (airt/sweep.py)
+    "token_captured": None,             # a bearer token was captured into a token jar (airt/probe.py)
+    "session_gained": None,             # a sign-in flaw gave the run a session of its own (airt/probe.py)
+    "api_resource": None,               # a REST-style API resource joined the map (airt/coverage.py register_surface)
 }
 
 
@@ -460,6 +464,52 @@ def observe_surfaces(store: Store, run_id: str, items, docs: bool = False) -> li
     return got
 
 
+RESOLVING = ("tested_clean", "vulnerable")
+SETTLED = ("tested_clean", "vulnerable", "not_applicable")
+
+
+@_guard
+def resolve_by_cells(store: Store, run_id: str, cells) -> list[str]:
+    """Answer the open hints that the coverage just recorded already answers: a param or surface hint whose
+    classes (`consider`) have cells on its target, all of them settled and at least one tested to its floor or
+    vulnerable. The hint is marked tested with those cells' evidence. A hint that names no class keeps waiting."""
+    classes = set(coverage.class_entries())
+    done: list[str] = []
+    for sid, param in dict.fromkeys((c[0], c[1]) for c in cells):
+        s = store.conn.execute("SELECT method, path_template FROM surface WHERE run_id=? AND id=?",
+                               (run_id, sid)).fetchone()
+        if not s:
+            continue
+        key = f"{s['method']} {s['path_template']}"
+        targets = [(key, None)] + ([(f"{key} :: {param}", param)] if param and param != "*" else [])
+        for target, on in targets:
+            for h in store.conn.execute("SELECT * FROM hints WHERE run_id=? AND target=? AND status='open'",
+                                        (run_id, target)).fetchall():
+                wanted = [c for c in json.loads(h["consider"] or "[]") if c in classes]
+                if not wanted:
+                    continue
+                marks = ",".join("?" * len(wanted))
+                rows = store.conn.execute(
+                    f"SELECT status, evidence_ids FROM coverage WHERE run_id=? AND surface_id=? AND vuln_class IN "  # noqa: S608
+                    f"({marks})" + (" AND param=?" if on else ""),
+                    (run_id, sid, *wanted, *([on] if on else []))).fetchall()
+                if not rows or any(r["status"] not in SETTLED for r in rows) or                         not any(r["status"] in RESOLVING for r in rows):
+                    continue
+                ids = list(dict.fromkeys(i for r in rows if r["status"] in RESOLVING
+                                         for i in json.loads(r["evidence_ids"] or "[]")))[:20]
+                if not ids:
+                    continue
+                note = "answered by the coverage cells " + ", ".join(sorted(wanted)) + " on " + target
+                with store.tx():
+                    store.conn.execute("UPDATE hints SET status='tested', note=?, evidence_ids=?, updated_at=? "
+                                       "WHERE run_id=? AND id=? AND status='open'",
+                                       (note[:500], json.dumps(ids), now_iso(), run_id, h["id"]))
+                    store.emit(run_id, "hint.acked", {"hint_id": h["id"], "id": h["hint_id"], "action": "tested",
+                                                      "evidence_ids": ids, "by": "coverage"})
+                done.append(h["id"])
+    return done
+
+
 @_guard
 def observe_cells(store: Store, run_id: str, cells) -> list[dict]:
     """Hints after record_coverage: a parameter with a class closed while other classes on it stay open."""
@@ -540,6 +590,11 @@ def ack_hint(run_id, hint_id, action, note=None, evidence_ids=None):
         if action == "not_applicable" and len(note) < 20:
             raise OpError("not_applicable needs a note of at least 20 characters saying why the hint does not apply",
                           "bad_input")
+        required = [r["id"] for r in found if (hint_by_id(r["hint_id"]) or {}).get("required")]
+        if action == "not_applicable" and required and not ids:
+            raise OpError(f"{', '.join(required)}: a required hint is dismissed with what a request showed, not only "
+                          "said: pass evidence_ids of this run's requests that show it does not apply, or act on it "
+                          "and answer tested", "bad_input")
         status = {"tested": "tested", "not_applicable": "not_applicable", "later": "later"}[action]
         with store.tx():
             for r in found:

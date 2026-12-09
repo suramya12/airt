@@ -293,9 +293,14 @@ def session_list(run_id):
                     for p in sorted(folder.glob("s_*.json"))] if folder.is_dir() else []
         sessions += [open_token(store, run_id, n).describe() for n in token_names(store, run_id)]
         origin = gained_by(store, run_id)
+        from . import anticsrf
         for s in sessions:
             if s["session"] in origin:
                 s["gained_by"] = origin[s["session"]]
+            carried = None if s["session"].startswith(TOKEN_PREFIX) else anticsrf.shown(
+                anticsrf.config(store, run_id, s["session"]))
+            if carried:
+                s["anti_csrf"] = carried
         return {"run_id": run_id, "sessions": sessions,
                 "how_to_use": "pass session=<name> to send_request or validate_finding"}
     finally:
@@ -342,6 +347,7 @@ def session_clear(run_id, session=None):
         files = [*files, *tokens]
         for f in files:
             f.unlink()
+            f.with_suffix(".csrf").unlink(missing_ok=True)      # the jar's anti-CSRF setting (airt/anticsrf.py)
         store.emit(run_id, "session.cleared", {"sessions": removed})
         return {"run_id": run_id, "cleared": removed}
     finally:
@@ -358,6 +364,7 @@ def session_drop(run_id, name):
         if not f.is_file():
             raise OpError(f"no session jar named '{name}' in this run (see session_list)", "not_found")
         f.unlink()
+        f.with_suffix(".csrf").unlink(missing_ok=True)
         store.emit(run_id, "session.cleared", {"sessions": [str(name).strip()]})
         return {"run_id": run_id, "dropped": str(name).strip()}
     finally:

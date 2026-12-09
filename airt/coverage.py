@@ -19,7 +19,7 @@ from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from itertools import islice
 from pathlib import Path
-from urllib.parse import parse_qsl, urlencode, urlsplit
+from urllib.parse import parse_qsl, unquote, urlencode, urlsplit
 
 import yaml
 
@@ -167,8 +167,25 @@ def path_template(path: str) -> str:
         s = s.split(";", 1)[0]
         if s and "." in s and s.rsplit(".", 1)[1].lower() in STATIC_EXT:
             s = STATIC_SEGMENT
-        segs.append("{id}" if s and (s.isdigit() or _UUID.fullmatch(s) or _HEX.fullmatch(s)) else s)
+        segs.append("{id}" if s and (s.isdigit() or _UUID.fullmatch(s) or _HEX.fullmatch(s) or _value_seg(s)) else s)
     return "/".join(segs) or "/"
+
+
+_PAYLOAD_CHARS = re.compile(r"""[\s'"<>()|;`$\\{}\[\]*!,=]""")
+_MIXED_ID = re.compile(r"[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)+")
+_JS_PLACEHOLDERS = frozenset({"undefined", "null", "nan"})
+
+
+def _value_seg(s: str) -> bool:
+    """A path segment that is a value, not a route name: a payload (quotes, spaces, brackets or operators once
+    decoded), a JavaScript placeholder, an encoded number, or a mixed id such as 5267-6cd1e4d7fabb7dc9. A
+    template's own {name} segment is kept."""
+    if s.startswith("{") and s.endswith("}") and _PAYLOAD_CHARS.search(s[1:-1]) is None:
+        return False
+    d = unquote(s)
+    if d.isdigit() or d.lower() in _JS_PLACEHOLDERS or _PAYLOAD_CHARS.search(d):
+        return True
+    return bool(_MIXED_ID.fullmatch(d)) and sum(c.isdigit() for c in d) >= 4
 
 
 def _hint(value: str) -> str:
@@ -332,7 +349,26 @@ def register_surface(store: Store, scope, run_id: str, method: str, url: str, pa
                 (run_id, sid, method, template, json.dumps(merged), source, page_evidence_id, now_iso(), ex, origins_json))
         new = ensure_cells(store, run_id, sid, method, template, merged)
         apply_applicability(store, run_id)
+    if not r and method == "GET":
+        resource = api_resource(template)
+        if resource:
+            try:                                  # a hint is a nudge: the surface stands without it
+                from . import hints
+                hints.fire(store, run_id, "api_resource", None, f"API {resource}")
+            except Exception:  # noqa: BLE001, S110
+                pass
     return sid, new
+
+
+API_RESOURCE = re.compile(r"^(/(?:api|rest)(?:/v\d+)?|/v\d+)/[A-Za-z][\w-]*(?:/\{id\})?/?$")
+
+
+def api_resource(template: str) -> str | None:
+    """The collection path of a REST-style API resource (/api/things, /api/things/{id}, /rest/v2/things), else
+    None. Pages only read most of them; the write methods are where function-level authorization fails."""
+    if not API_RESOURCE.match(template or ""):
+        return None
+    return re.sub(r"/\{id\}/?$", "", template).rstrip("/") or None
 
 
 def surface_view(r) -> dict:
@@ -456,8 +492,9 @@ def note_request(store: Store, scope, run_id: str, method: str, url: str, body, 
     """Called after every send_request: the URL joins the surface; test_class/test_param attach the
     request's evidence to that cell (the status stays open until record_coverage). test_family also records
     which payload family the request tried (the depth floor of record_coverage counts them). A business_logic
-    request whose test_param is a workflow assumption (WF1.A2) attaches to that workflow's cell. A request the
-    firewall blocked (waf_blocked) attaches its evidence but is never recorded as a tried family."""
+    request whose test_param is a workflow assumption (WF1.A2) attaches to that workflow's cell, and one whose
+    test_param is an agent's input channel (AG1:chat) to that channel's cell on the agent's surface (airt/agents.py).
+    A request the firewall blocked (waf_blocked) attaches its evidence but is never recorded as a tried family."""
     params = query_params(url) + _body_params(body)
     cls = str(test_class).strip() if test_class not in (None, "") else None
     if cls and cls not in class_order():
@@ -468,6 +505,9 @@ def note_request(store: Store, scope, run_id: str, method: str, url: str, body, 
     if cls == "business_logic" and tp and _WF_PARAM.fullmatch(tp):
         wf = store.conn.execute("SELECT surface_id FROM workflows WHERE run_id=? AND id=?",
                                 (run_id, _WF_PARAM.fullmatch(tp).group(1))).fetchone()
+    from . import agents
+    if not wf:
+        wf = agents.owner(store, run_id, cls, tp)       # the request itself is an ordinary one of its own surface
     if tp and tp != "*" and not wf and not any(p["name"] == tp for p in params):
         params.append({"name": redact.scrub(tp)[:80], "location": "query" if method.upper() in ("GET", "HEAD", "DELETE")
                        else "body", "type_hint": "text"})
@@ -536,6 +576,12 @@ def note_request(store: Store, scope, run_id: str, method: str, url: str, body, 
                     (run_id, cell_sid, cell_param, cls, fam, evidence_id, session or None, now_iso()))
         out["cell"] = {"param": cell_param, "vuln_class": cls, "status": "open", "surface_id": cell_sid,
                        "note": "evidence attached; call record_coverage to close the cell"}
+        if cls == "llm_app" and not ev and agents.classes() and not store.conn.execute(
+                "SELECT 1 FROM agents WHERE run_id=?", (run_id,)).fetchone():
+            # Nothing finds an agent's channels for the model: say once per cell where their cells come from.
+            out["cell"]["agent_hint"] = ("if this feature decides or acts (approves, pays, sends, calls tools), "
+                                         "record it with add_agent: each input channel it reads gets cells of the "
+                                         "agent classes, with depth floors of their own")
         if fam:
             if waf_blocked:
                 out["cell"]["waf_blocked"] = True
@@ -556,6 +602,11 @@ TECH_REASONS = {
     "saml": "no SAML endpoint has been seen in this run",
     "oauth_oidc": "no OAuth or OpenID endpoint has been seen in this run",
 }
+# Classes a file upload carries by itself (an XML, SVG or office file is XML input): never closed automatically on a
+# surface that takes files (one with a file_upload cell, sent with a method that has a body).
+FILE_CLASSES = frozenset({"xxe"})
+TAKES_FILES = (" AND NOT surface_id IN (SELECT c.surface_id FROM coverage c JOIN surface s ON s.run_id=c.run_id AND "
+               "s.id=c.surface_id WHERE c.run_id=? AND c.vuln_class='file_upload' AND s.method NOT IN ('GET','HEAD'))")
 # Injection, XSS, access control and authentication cells are never closed automatically.
 NEVER_AUTO = frozenset(("sqli", "xss_reflected", "xss_stored", "nosqli", "ldap_injection", "xpath_injection",
                         "command_injection", "ssti", "crlf_injection", "idor", "access_control_matrix",
@@ -661,6 +712,24 @@ def reopen_unavailable(store: Store, run_id: str) -> int:
     return n
 
 
+def reopen_outage(store: Store, run_id: str, lifted: list[dict], kept: list[dict]) -> int:
+    """Cells recorded blocked with preceded_outage re-open when the request that closed them may go out again
+    (silence.lift). `lifted` and `kept` are suspects: a cell stays blocked while a suspect of its class is still
+    closed on its surface."""
+    def where(r: dict) -> tuple:
+        return str(r["method"]).upper(), _template_of(str(r["url"])), r["test_class"]
+    n = 0
+    for method, template, cls in sorted({where(r) for r in lifted} - {where(r) for r in kept}):
+        n += store.conn.execute(
+            "UPDATE coverage SET status='open', note=NULL, updated_at=? WHERE run_id=? AND vuln_class=? AND "
+            "status='blocked' AND note LIKE '%preceded_outage%' AND surface_id IN (SELECT id FROM surface WHERE "
+            "run_id=? AND method=? AND path_template=?)", (now_iso(), run_id, cls, run_id, method, template)).rowcount
+    if n:
+        store.emit(run_id, "coverage.reopened", {"cells": n, "reason": "the target answered again and the request "
+                                                                       "that went unanswered may go out once more"})
+    return n
+
+
 def apply_applicability(store: Store, run_id: str) -> dict:
     """Open cells of classes whose precondition was never observed become not_applicable with an automatic reason;
     cells that already hold evidence are left alone. When the evidence appears the automatic ones re-open. A
@@ -677,9 +746,16 @@ def apply_applicability(store: Store, run_id: str) -> dict:
                     "UPDATE coverage SET status='open', note=NULL, updated_at=? WHERE run_id=? AND vuln_class=? "
                     "AND status='not_applicable' AND note LIKE 'auto: not applicable - %'", (ts, run_id, cls)).rowcount
             else:
-                closed += store.conn.execute(
-                    "UPDATE coverage SET status='not_applicable', note=?, updated_at=? WHERE run_id=? AND vuln_class=? "
-                    "AND status='open' AND evidence_ids='[]'", (AUTO_NA + reason, ts, run_id, cls)).rowcount
+                keep = TAKES_FILES if cls in FILE_CLASSES else ""
+                closed += store.conn.execute(         # keep is one of two constants of this module
+                    "UPDATE coverage SET status='not_applicable', note=?, updated_at=? WHERE run_id=? AND vuln_class=? "  # noqa: S608
+                    "AND status='open' AND evidence_ids='[]'" + keep,
+                    (AUTO_NA + reason, ts, run_id, cls) + ((run_id,) if keep else ())).rowcount
+                if keep:                         # a file the client uploads is XML input whatever the answers show
+                    reopened += store.conn.execute(
+                        "UPDATE coverage SET status='open', note=NULL, updated_at=? WHERE run_id=? AND vuln_class=? "  # noqa: S608
+                        "AND status='not_applicable' AND note LIKE 'auto: not applicable - %'"
+                        + keep.replace("AND NOT surface_id", "AND surface_id"), (ts, run_id, cls, run_id)).rowcount
         if reopened:
             store.emit(run_id, "coverage.reopened", {"cells": reopened, "technologies": sorted(seen & set(TECH_REASONS))})
     return {"closed": closed, "reopened": reopened}
@@ -760,6 +836,88 @@ def depth_state(store: Store, run_id: str, surface_id: str, param: str, vuln_cla
 
 
 INFRA_METHODS = ("HOST", "SERVICE")
+# Classes that test what the server does with a parameter's value. A cell of one of these names a parameter the
+# surface takes, so the class always has something to work on there: such a cell is tested, never not applicable.
+INPUT_CLASSES = frozenset(("sqli", "nosqli", "xss_reflected", "xss_stored", "ssti", "command_injection",
+                           "path_traversal", "ldap_injection", "xpath_injection", "crlf_injection", "open_redirect",
+                           "ssrf", "deserialization"))
+# Classes of object-level access: a surface that takes an object id is what they test.
+OBJECT_CLASSES = frozenset(("idor", "access_control_matrix"))
+# Header-level classes: one response header decides them for every page of a site, so the answer of one page may
+# close the cell of another. Every other class is decided by each surface's own answer.
+SITE_WIDE_CLASSES = frozenset(("clickjacking", "cors", "hardening", "tls_weakness", "host_header", "cache_poisoning",
+                               "request_smuggling"))
+
+
+def applies_here(surface, param: str, cls: str, sessions_held=(), answers=()) -> str | None:
+    """Why `cls` has something to work on at this cell, or None. A reason here refuses not_applicable: the class
+    is tested to its floor, or the cell is blocked with a refusal code. `answers` are the (session, status) pairs
+    this surface gave (surface_answers)."""
+    named = param not in ("*", "")
+    if cls in INPUT_CLASSES and named:
+        return f"{param!r} is a parameter {surface['method']} {surface['path_template']} takes, and {cls} tests " \
+               "what the server does with a parameter's value."
+    if cls in OBJECT_CLASSES and ("{id}" in surface["path_template"] or param == "{id}"):
+        return f"{surface['path_template']} takes an object id, which is what {cls} tests: ask for another " \
+               "identity's object (access_matrix, access_replay, or send_request under each session)."
+    if cls == "jwt" and any(str(n).startswith("token:") for n in sessions_held) \
+            and not any(not s and 0 < st < 300 for s, st in answers):
+        return "this run holds a bearer token (a token: session) and nothing shows this page answers without one, " \
+               "so the token is a target here: run the jwt families (token_facts, then send_request with " \
+               "session=token:<name> and token_variant). A page that answers a request without a session with a " \
+               "2xx status does not read the token; send that request first if this is one."
+    return None
+
+
+def surface_answers(store: Store, run_id: str) -> dict[tuple, list[tuple[str, int]]]:
+    """(method, path template) -> [(session or '', status)] for every request this run sent (probe.sent) and every
+    page its browser opened (browser_navigate, browser_attack_surface)."""
+    out: dict[tuple, list[tuple[str, int]]] = {}
+    evs = [ev for _, ev in store.events(run_id, "probe.sent")]
+    for kind in ("browser.navigate", "browser.attack_surface"):
+        evs += [{**ev, "method": "GET"} for _, ev in store.events(run_id, kind)]
+    for ev in evs:
+        try:
+            status = int(ev.get("status") or 0)
+            key = (str(ev.get("method") or "GET").upper(), path_template(urlsplit(str(ev.get("url") or "")).path or "/"))
+        except (TypeError, ValueError):
+            continue
+        out.setdefault(key, []).append((str(ev.get("session") or ""), status))
+    return out
+
+
+def _cookie_jar(name: str) -> bool:
+    return bool(name) and not name.startswith("token:")
+
+
+TURNED_AWAY = (401, 403)
+SENT_ON = (301, 302, 303, 307, 308)
+
+
+def session_untried(method: str, answers: list[tuple[str, int]], held) -> str | None:
+    """Why a page's cells cannot close yet: every request it got went out without a cookie session and was turned
+    away (401, 403, or a GET sent on to another page, the way a page behind the sign-in answers a stranger), while
+    the run holds a cookie session that was never sent to it. None when that is not the case: a page that answered
+    anybody with a 2xx status, a path that is not there (404), an error, and a form that answers its POST with a
+    redirect say nothing of a sign-in."""
+    jars = [h for h in held if _cookie_jar(h)]
+    if not answers or not jars or any(_cookie_jar(s) for s, _ in answers):
+        return None
+    away = TURNED_AWAY + (SENT_ON if str(method).upper() in ("GET", "HEAD") else ())
+    if not all(st in away for _, st in answers):
+        return None
+    return (f"answered every request without a cookie session with "
+            f"{', '.join(sorted({str(st) for _, st in answers})[:4])}, and the run holds {', '.join(jars[:3])}. A "
+            "page behind the sign-in is tested signed in: send it with session=<that jar>, and open it with "
+            "browser_attack_surface (session set) so its forms join the map; then record the cells from what the "
+            "signed-in answer shows.")
+
+
+def for_strangers(surface) -> bool:
+    """A surface that takes a password or a one-time code (a sign-in, a sign-up, a reset): it is made for callers
+    without a session, and turning a made-up one away is how it answers everybody."""
+    from .sweep import _sign_in
+    return _sign_in(dict(surface))
 
 
 def class_tried(store: Store, run_id: str, surface_id: str, param: str, vuln_class: str, evidence_ids=(),
@@ -882,6 +1040,97 @@ def _run_scope(store: Store, run_id: str):
     return run, load_manifest(store.get_engagement(run["engagement_id"])["manifest_path"])
 
 
+# Classes a reviewer expects to see tested at least once wherever the map gives them cells: a class whose every
+# cell was closed not applicable was not tested.
+DEEP_CLASSES = frozenset(INPUT_CLASSES | OBJECT_CLASSES | {"jwt", "xxe", "file_upload", "mass_assignment",
+                                                            "auth_session", "csrf", "business_logic"})
+
+
+def work_reasons(store: Store, run, scope) -> dict:
+    """What keeps an autonomous run open besides its cells: the work a reviewer checks before signing a run off.
+    - every hint AIRT raised is answered (ack_hint: tested with evidence, or not_applicable with a reason);
+    - the run recorded at least `autonomy.min_hypotheses` hypotheses and none is still active;
+    - every deep class the map gave cells to was tested to its floor (tested_clean, vulnerable) or recorded blocked
+      on at least one cell, instead of being closed not applicable everywhere;
+    - a held cookie session was used to map, and two sessions or more were replayed against each other.
+    Off when the manifest is not autonomous or sets `autonomy.work_gate: false`. A hard stop ends a run whatever
+    is open here."""
+    au = getattr(scope, "autonomy", None) or {}
+    if au.get("mode") != "full" or not au.get("work_gate", True):
+        return {"reasons": [], "open": {}}
+    run_id = run["run_id"]
+    from . import hints, hypothesis
+    reasons: list[str] = []
+    open_: dict = {}
+    h = hints.open_hints(store, run_id, limit=0)["total"]
+    if h:
+        open_["hints"] = h
+        reasons.append(f"{h} hints neither tested nor dismissed: answer each with ack_hint (tested with evidence ids, "
+                       "or not_applicable with the reason); see hints_open")
+    hc = hypothesis.counts(store, run_id)
+    total, want = sum(hc.values()), int(au.get("min_hypotheses", 3))
+    if total < want:
+        open_["hypotheses_missing"] = want - total
+        reasons.append(f"{total} hypotheses recorded, {want} needed: record what you suspect and why (hypothesis), "
+                       "then test each")
+    if hc.get("active"):
+        open_["hypotheses_active"] = hc["active"]
+        reasons.append(f"{hc['active']} hypotheses still active: close each with hypothesis_verdict (confirmed, "
+                       "killed with evidence, or deferred)")
+    by_class: dict[str, set] = {}
+    for r in store.conn.execute("SELECT vuln_class, status, note FROM coverage WHERE run_id=?", (run_id,)):
+        if r["vuln_class"] in DEEP_CLASSES and not str(r["note"] or "").startswith("auto:"):
+            by_class.setdefault(r["vuln_class"], set()).add(r["status"])
+    shallow = sorted(c for c, st in by_class.items()
+                     if "open" not in st and not st & {"tested_clean", "vulnerable", "blocked"})
+    if shallow:
+        open_["classes_never_tested"] = shallow
+        reasons.append(f"{len(shallow)} classes have cells but none was tested ({', '.join(shallow)}): test at "
+                       "least one cell of each to its depth floor; not_applicable everywhere is not a test")
+    reasons_s, open_s = session_work(store, run_id)
+    return {"reasons": reasons + reasons_s, "open": {**open_, **open_s}}
+
+
+SESSION_ARRIVED = ("session.created", "session.token_captured", "session.gained")
+
+
+def session_work(store: Store, run_id: str) -> tuple[list[str], dict]:
+    """Work a held session asks for: the pages behind a cookie sign-in mapped with it (browser_attack_surface or
+    browser_crawl with the session), and with two identities or more, access_replay run after the last new one
+    arrived. An identity that signs in again, or a session opened again, asks for nothing new."""
+    from . import sessions
+    held = sessions.names(store, run_id)
+    reasons: list[str] = []
+    open_: dict = {}
+    mapped, replayed, first_seen = False, "", {}
+    marks = ",".join("?" * (len(SESSION_ARRIVED) + 3))
+    for r in store.conn.execute(
+            f"SELECT type, ts_utc, payload_json FROM events WHERE run_id=? AND type IN ({marks}) ORDER BY id",  # noqa: S608
+            (run_id, *SESSION_ARRIVED, "browser.attack_surface", "browser.crawl", "access.replay")):
+        try:
+            name = json.loads(r["payload_json"]).get("session")
+        except ValueError:
+            name = None
+        if r["type"] == "access.replay":
+            replayed = r["ts_utc"]
+        elif r["type"] in SESSION_ARRIVED:
+            first_seen.setdefault(str(name or ""), r["ts_utc"])
+        elif name:
+            mapped = True
+    jars = [n for n in held if _cookie_jar(n)]
+    if jars and not mapped:
+        open_["signed_in_map"] = jars[:3]
+        reasons.append(f"the run holds {jars[0]} but never mapped the pages with it: call browser_attack_surface "
+                       "and browser_crawl with session set, so the forms behind the sign-in join the map")
+    if len(held) >= 2:
+        newest = max((ts for n, ts in first_seen.items() if n in held), default="")
+        if not replayed or replayed < newest:
+            open_["access_replay_due"] = True
+            reasons.append(f"the run holds {len(held)} sessions and access_replay has not run since the last one "
+                           "arrived: call access_replay, judge each lead and record the matrix")
+    return reasons, open_
+
+
 def session_warning(store: Store, run_id: str) -> str | None:
     """The run had a session and holds none now: every cell behind the sign-in waits on getting it back."""
     from . import reopen, sessions
@@ -960,10 +1209,50 @@ def infra_classes() -> set[str]:
     return cells | set(assets.recon_catalog().get("service_classes") or {})
 
 
+def _class_cwes(vuln_class: str) -> set[str]:
+    return {str(x) for x in ((rules().get("classes") or {}).get(vuln_class) or {}).get("cwe") or []}
+
+
+def _evidence_classes(store: Store, run_id: str, evidence_ids) -> list[str]:
+    """The classes of the cells this evidence is attached to (what it was sent for): most evidence first, then the
+    order of the rules file."""
+    counts: dict[str, int] = {}
+    for ev in list(evidence_ids)[:40]:
+        for r in store.conn.execute("SELECT DISTINCT vuln_class FROM coverage WHERE run_id=? AND evidence_ids LIKE ?",
+                                    (run_id, f'%"{ev}"%')):
+            counts[r[0]] = counts.get(r[0], 0) + 1
+    order = {c: i for i, c in enumerate(class_order())}
+    return sorted(counts, key=lambda c: (-counts[c], order.get(c, len(order))))
+
+
+def _agent_class(store: Store, f: dict, cwe: str) -> str | None:
+    """For a finding whose URL is an agent's (add_agent): the one agent class that lists its CWE, else None."""
+    if not cwe or not f.get("url"):
+        return None
+    try:
+        template = _template_of(str(f["url"]))
+    except ValueError:
+        return None
+    if not store.conn.execute("SELECT 1 FROM agents a JOIN surface s ON s.run_id=a.run_id AND s.id=a.surface_id "
+                              "WHERE a.run_id=? AND s.path_template=?", (f["run_id"], template)).fetchone():
+        return None
+    from . import agents
+    fits = [c for c in agents.classes() if cwe in _class_cwes(c)]
+    return fits[0] if len(fits) == 1 else None
+
+
 def finding_class(store: Store, f: dict) -> str | None:
-    """The class a finding belongs to. The cell it was recorded on as vulnerable says so. Without one, a finding
-    that rests on recon evidence belongs to the one infrastructure class that lists its CWE (none when several
-    do: the application table would name the wrong class). Any other finding goes by the application table."""
+    """The class a finding belongs to: what the finding is, before what its CWE is, because one CWE belongs to
+    several classes (a missing authorization check is an object reference flaw on a record and excessive agency
+    when an agent acts). In order:
+
+    1. the cell it was recorded on as vulnerable;
+    2. for a finding that rests on recon evidence, the one infrastructure class that lists its CWE (none when
+       several do: the application table would name the wrong class);
+    3. the class its evidence was sent for (the cells that evidence is attached to), when that class lists the CWE;
+       with no CWE, that class when there is only one;
+    4. for a finding on an agent's URL, the one agent class that lists the CWE;
+    5. the CWE table of the rules file."""
     row = store.conn.execute("SELECT vuln_class FROM coverage WHERE run_id=? AND finding_id=? ORDER BY updated_at "
                              "LIMIT 1", (f["run_id"], f["id"])).fetchone()
     if row:
@@ -975,7 +1264,14 @@ def finding_class(store: Store, f: dict) -> str | None:
         fits = [c for c in sorted(infra_classes())
                 if cwe and cwe in {str(x) for x in (rules()["classes"].get(c) or {}).get("cwe") or []}]
         return fits[0] if len(fits) == 1 else None
-    return class_for_cwe(f.get("cwe"))
+    cwe = findings._norm_cwe(f.get("cwe"))
+    sent_for = _evidence_classes(store, f["run_id"], cited)
+    fits = [c for c in sent_for if cwe and cwe in _class_cwes(c)]
+    if fits:
+        return fits[0]
+    if not cwe and len(sent_for) == 1:
+        return sent_for[0]
+    return _agent_class(store, f, cwe) or class_for_cwe(f.get("cwe"))
 
 
 def tech_summary(store: Store, run_id: str) -> dict:
@@ -1154,13 +1450,16 @@ def status_data(store: Store, run_id: str, limit: int = 30, classes=None) -> dic
     impact = impact_step.summary(store, run_id)
     if impact["impact_open_total"]:
         reasons.append(f"{impact['impact_open_total']} proved findings have no impact step (see impact_open)")
+    work = work_reasons(store, run, scope)
+    reasons += work["reasons"]
     reflect = {"lenses_open": [], "lenses_open_total": 0, "lens_groups": []}
     if not reasons and not impact["impact_open_total"]:   # reflection comes last: only a run that is otherwise complete
         reflect = lenses.summary(store, run_id)
         if reflect["lenses_open_total"]:
             reasons.append(f"{reflect['lenses_open_total']} reflection lens answers missing (record_lens; see "
                            "lenses_open)")
-    return {"run_id": run_id, **reflect, **impact, "run_status": run["status"], "complete": not reasons, "incomplete_because": reasons,
+    return {"run_id": run_id, **reflect, **impact, "work_open": work["open"],
+            "run_status": run["status"], "complete": not reasons, "incomplete_because": reasons,
             "hard_stop": stop, "warnings": [w for w in [shell_warning(store, run, scope),
                                                          session_warning(store, run_id)] if w],
             "surfaces": surfaces, **provenance_summary(store.conn, run_id),
@@ -1199,8 +1498,11 @@ def _class_list(value) -> list | None:
     "close each with record_impact, a stop line or a chained finding; `impact_open_total` counts them), "
     "`lenses_open` (reflection questions per surface group, listed once everything else is done; answer them "
     "with record_lens), `chat_spend` (the built-in chat's tokens and USD spent on this run against its per-run caps, when it has "
-    "any) and `complete` (true only when nothing is left). Never end your turn while complete is false unless "
-    "hard_stop is set.")
+    "any), `related_leads` (beside the work list, never part of `next`: chain ideas from this run's findings, "
+    "sibling runs of the engagement and other runs on the data folder, each with the run it came from and "
+    "`scope`; an `out of scope` lead needs the analyst's approval through request_scope_amendment before anything "
+    "is sent there; `related_leads_total` counts them) and `complete` (true only when nothing is left). Never end "
+    "your turn while complete is false unless hard_stop is set.")
 def coverage_status(run_id, limit=30, classes=None):
     store = Store(data_root())
     try:
@@ -1231,6 +1533,11 @@ def coverage_status(run_id, limit=30, classes=None):
                 out["chat_spend"] = spend
         except Exception:
             pass
+        try:                         # what lies beside the work list: labelled, tagged, never an order
+            from . import leads
+            out.update(leads.related(store, run_id))
+        except Exception:
+            out.update({"related_leads": [], "related_leads_total": 0})
         try:                         # offer the default sign-in check on a form when the power is granted
             from . import hints
             out = hints.attach(out, hints.default_sign_in_offer(store, run_id))
@@ -1374,7 +1681,12 @@ def _check_matrix(store: Store, run_id: str, s, raw, status: str, bad) -> tuple[
     "evidence_ids takes the requests AIRT counted for that cell, such as a sweep's); vulnerable also "
     "needs finding_id (the affected URL is added to that finding); not_applicable needs a note of at least "
     "15 characters saying what the answer showed, and is refused with not_shown until one request of that class "
-    "has reached the cell (send_request with test_class, test_param and test_family, or a sweep); "
+    "has reached the cell (send_request with test_class, test_param and test_family, or a sweep), with "
+    "applies_here where the class has something to work on (an input class on a parameter the surface takes, "
+    "object access on a route with an id, jwt on a page not shown to answer without a session once a token is "
+    "held), and with evidence_elsewhere when the evidence named is not a request to that surface (header-level "
+    "classes exempt); tested_clean and not_applicable are refused with session_untried on a page that only "
+    "turned requests without a cookie session away while the run holds one; "
     "blocked needs a note naming the refusal (out_of_scope, budget_exhausted, ...; "
     "needs_session when the surface only answers a signed-in session the run does not have: such a cell was not "
     "tested, so never record it tested_clean). "
@@ -1427,6 +1739,7 @@ def _record_cells(run_id, cells, dry_run=False, rejected=None):
         from . import sessions
         plan = []
         held = sessions.ever(store, run_id)
+        answers = None                              # (method, template) -> [(session, status)], read once if needed
         for i, c in enumerate(cells):
             def bad(msg, i=i):
                 return OpError(f"cells[{i}]: {msg}", "bad_coverage")
@@ -1486,6 +1799,15 @@ def _record_cells(run_id, cells, dry_run=False, rejected=None):
                                                   f"closing {cls} on {s['path_template']}")
                 except OpError as e:
                     raise OpError(f"cells[{i}]: {e}", e.code)
+            web = s["method"] not in INFRA_METHODS
+            if web and held and status in ("tested_clean", "not_applicable"):
+                if answers is None:
+                    answers = surface_answers(store, run_id)
+                why = None if for_strangers(s) else session_untried(
+                    s["method"], answers.get((s["method"], s["path_template"])) or [], held)
+                if why:
+                    raise OpError(f"cells[{i}]: session_untried: {s['method']} {s['path_template']} {why}",
+                                  "session_untried")
             if status == "tested_clean" and class_families(cls):
                 cell_ev = list(dict.fromkeys(ids + json.loads(cell["evidence_ids"] or "[]")))
                 d = depth_state(store, run_id, sid, param, cls, cell_ev)
@@ -1525,6 +1847,26 @@ def _record_cells(run_id, cells, dry_run=False, rejected=None):
                     "what it showed, or go on to the depth floor. AIRT closes by itself the classes whose "
                     "technology the run never saw. A request that is refused makes the cell blocked with that "
                     "refusal code, never not_applicable.", "not_shown")
+            if status == "not_applicable" and web:
+                if answers is None:
+                    answers = surface_answers(store, run_id)
+                why = applies_here(s, param, cls, held, answers.get((s["method"], s["path_template"])) or [])
+                if why:
+                    raise OpError(
+                        f"cells[{i}]: applies_here: {why} Test it to its depth floor (record tested_clean, or "
+                        "vulnerable with a finding), or record blocked with the refusal code if AIRT refused the "
+                        "requests. Encoded or filtered output is a clean result at the floor, not an absent class. "
+                        "not_applicable is for a class that has nothing to work on here.", "applies_here")
+                if ids and cls not in SITE_WIDE_CLASSES:
+                    wf_templates = _workflow_templates(store, run_id, s)
+                    if not any(_ev_matches(store, run_id, ev, s["path_template"], note, wf_templates) for ev in ids):
+                        raise OpError(
+                            f"cells[{i}]: evidence_elsewhere: none of {', '.join(ids[:3])} is a request to "
+                            f"{s['path_template']}. What one page's answer shows says nothing about another's: name "
+                            "the evidence of the request of this class that reached this cell (or none: AIRT knows "
+                            "which request that was), and say in the note what that answer showed. Header-level "
+                            "classes (" + ", ".join(sorted(SITE_WIDE_CLASSES)) + ") may name another page's answer.",
+                            "evidence_elsewhere")
             if status == "blocked":
                 hay = (note + " " + " ".join(json.dumps(findings.evidence_request(store, e) or {}) for e in ids)).lower()
                 if not note or not any(t in hay for t in REFUSALS):
@@ -1562,6 +1904,9 @@ def _record_cells(run_id, cells, dry_run=False, rejected=None):
                "complete": st["complete"], "next": st["next"]}
         if rejected:
             res["rejected"] = rejected
+        answered = hints.resolve_by_cells(store, run_id, [(p[0]["id"], p[1]) for p in plan])
+        if answered:
+            res["hints_answered"] = answered
         return hints.attach(res, hints.observe_cells(store, run_id, [(p[0]["id"], p[1]) for p in plan]))
     finally:
         store.close()
@@ -1767,12 +2112,35 @@ def gate_decision(store: Store, run_id: str | None = None, session_id: str | Non
         store.conn.execute("INSERT INTO gate_state(run_id,blocks,fingerprint,released,updated_at) VALUES (?,?,?,NULL,?) "
                            "ON CONFLICT(run_id) DO UPDATE SET blocks=excluded.blocks, fingerprint=excluded.fingerprint, "
                            "released=NULL, updated_at=excluded.updated_at", (run_id, blocks, fp, now_iso()))
-    return {"block": True, "reason": _gate_text(st), "run_id": run_id, "why_allowed": None, "blocks": blocks}
+    return {"block": True, "reason": _gate_text(st) + _leads_text(store, run_id), "run_id": run_id,
+            "why_allowed": None, "blocks": blocks}
+
+
+def _leads_text(store: Store, run_id: str) -> str:
+    """The labelled "Related leads" section after the gate's own text. It is never part of `Next:`."""
+    try:
+        from . import leads
+        text = leads.section(leads.related(store, run_id, 3))
+        return "\n" + text if text else ""
+    except Exception:
+        return ""
+
+
+def _notice_run(store: Store, decision: dict, session_id) -> str | None:
+    """The run whose related leads a turn that ends may hear about: the one the gate decided on, else the last
+    run this session named (a paused or finished run is no longer active, and is still the session's own)."""
+    if decision.get("run_id"):
+        return decision["run_id"]
+    for run_id in reversed(session_runs(session_id) or []):
+        if store.conn.execute("SELECT 1 FROM runs WHERE run_id=?", (run_id,)).fetchone():
+            return run_id
+    return None
 
 
 def hook_stop_main(stdin_text: str | None = None) -> int:
-    """`airt hook-stop`: Claude Code Stop hook. Prints a block decision, or nothing. ANY error means nothing
-    printed and exit 0: the gate must never trap the user."""
+    """`airt hook-stop`: Claude Code Stop hook. Prints a block decision; or, when the turn may end and the
+    session's run has related leads this session has not heard yet, a message that lists them; or nothing.
+    ANY error means nothing printed and exit 0: the gate must never trap the user."""
     store = None
     try:
         try:
@@ -1785,6 +2153,13 @@ def hook_stop_main(stdin_text: str | None = None) -> int:
         if d["block"]:
             sys.stdout.write(json.dumps({"decision": "block", "reason": d["reason"]}) + "\n")
             sys.stdout.flush()
+        elif os.environ.get("AIRT_NO_STOP_GATE") != "1":   # the turn ends: say the related leads once, as a note
+            from . import leads
+            run_id = _notice_run(store, d, session_id)
+            text = leads.notice(store, run_id, str(session_id) if session_id else None) if run_id else ""
+            if text:
+                sys.stdout.write(json.dumps({"systemMessage": text}) + "\n")
+                sys.stdout.flush()
     except Exception:
         return 0
     finally:

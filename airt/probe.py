@@ -29,7 +29,7 @@ from datetime import datetime
 
 from typing import Any
 
-from . import authz, evidence, redact, sessions, token_variants
+from . import anticsrf, authz, evidence, redact, sessions, slots, token_variants
 from .adapters.burp import chain_active, chain_declared
 from .common import OpError, data_root, data_root_flag, now_iso, truthy
 from .ops import op
@@ -127,7 +127,10 @@ def _headers(headers, scope=None) -> dict:
         raise OpError("headers must be an object of name -> value", "bad_input")
     out = {}
     for k, v in headers.items():
-        k, v = str(k).strip(), str(v)
+        k = str(k).strip()
+        if v is None and k and k.lower() not in BLOCKED_HEADERS and not any(c in k for c in "\r\n\0:"):
+            continue                            # null: "send no such header", how a session's own is left out
+        v = str(v)
         if not k or any(c in k + v for c in "\r\n\0") or ":" in k:
             raise OpError(f"header {k!r} has an invalid name or value", "bad_input")
         if k.lower() == "host" and scope is not None:
@@ -199,8 +202,10 @@ def _sent_count(store: Store, run_id: str) -> int:
 
 def _target_health(store: Store, run_id: str) -> dict:
     errors, last_error, first_error, saw_response, answer = 0, None, None, False, None
-    for row in store.conn.execute("SELECT ts_utc,payload_json FROM events "
-                                  "WHERE run_id=? AND type='probe.sent' ORDER BY id DESC", (run_id,)):
+    from . import branches
+    mine, ids = branches.runs_sql(store, run_id)            # a target's health is that of every branch on it
+    for row in store.conn.execute("SELECT ts_utc,payload_json FROM events "  # noqa: S608
+                                  f"WHERE {mine} AND type='probe.sent' ORDER BY id DESC", ids):
         payload = json.loads(row["payload_json"])
         if payload.get("error"):
             errors += 1
@@ -268,7 +273,9 @@ def _require_target_available(store: Store, run_id: str):
     if after:
         down = target_down(store, run_id)
         raise OpError(f"model requests paused after consecutive network errors; retry after {after} seconds"
-                      + (f". {down[0].upper() + down[1:]}" if down else ""), "target_unavailable")
+                      + (f". {down[0].upper() + down[1:]}" if down else "")
+                      + ". target_health with wait_seconds waits here and then checks the target; its `meanwhile` "
+                        "lists work that needs no answer from it", "target_unavailable")
 
 
 def _canary_urls(store: Store, run_id: str, scope) -> dict:
@@ -286,20 +293,32 @@ def _canary_urls(store: Store, run_id: str, scope) -> dict:
     return {"static": pick(True), "dynamic": pick(False)}
 
 
-@op(("run_id",), ("probe",),
+@op(("run_id",), ("probe", "wait_seconds"),
     "Read the model-request backoff and last recorded outcome. Sends no traffic by default. With probe true it "
     "sends one static and one dynamic in-scope GET canary (counted in the request budget, same rules as "
     "send_request, so it needs model requests approved) and reports each answer; while a back-off hold is running "
     "nothing is sent. A completed response ends the back-off and re-opens coverage cells recorded blocked with "
     "target_unavailable. `failing_since` and `last_answer` say when the failing streak began and which evidence "
     "holds the last answer; a streak of ten minutes becomes the run's hard stop, for the analyst to look at. While "
-    "the state is target_unavailable, `before_silence` lists what ran just before the target stopped answering.",
+    "the state is target_unavailable, `before_silence` lists what ran just before the target stopped answering, and "
+    "`possible_block` says when that looked like a rate limit or a block: the requests came fast, or carried a "
+    "session; `meanwhile` lists work that sends nothing to the target (report fields, reading stored answers, "
+    "related leads). wait_seconds makes AIRT wait here first, for the hold's remaining seconds and at most 45 in one "
+    "call (`waited_seconds`), and then probe: use it to sit out a hold, never a sleeping run_shell command. Once "
+    "the target answers again, `lifted` lists the unanswered GET requests that asked no work of the server and may "
+    "go out once more (their cells recorded blocked with preceded_outage re-open, counted in `reopened_cells`); a "
+    "request that makes the server work, or is no GET, stays refused, and so does one that began a second silence.",
     exposure="passive")
-def target_health(run_id, probe=False):
+def target_health(run_id, probe=False, wait_seconds=None):
+    from . import recovery
     store = Store(data_root())
     try:
         run = store.get_run(run_id)
         health = _target_health(store, run_id)
+        waited = None
+        if wait_seconds not in (None, ""):
+            waited = recovery.wait(wait_seconds, health["retry_after_seconds"])
+            probe = True
         canary = None
         if truthy(probe):
             scope = load_manifest(store.get_engagement(run["engagement_id"])["manifest_path"])
@@ -314,10 +333,25 @@ def target_health(run_id, probe=False):
                 except OpError as e:
                     canary[kind] = {"url": url, "error": e.code, "detail": str(e)[:200]}
             health = _target_health(store, run_id)
-        from . import coverage
+        from . import coverage, silence
         if health["state"] == "response_received":
             health["reopened_cells"] = coverage.reopen_unavailable(store, run_id)
-        from . import silence
+            lifted = silence.lift(store, run_id)
+            if lifted:
+                from . import branches
+                kept = silence.suspects(store, run_id)
+                health["reopened_cells"] += coverage.reopen_outage(store, run_id, lifted, kept)
+                for other in branches.family(store, run_id):        # a lift happens once: the branches' cells too
+                    if other != run_id:
+                        coverage.reopen_outage(store, other, lifted, kept)
+                health["lifted"] = {
+                    "count": len(lifted),
+                    "requests": [{k: r[k] for k in ("method", "url", "test_class", "test_family", "evidence_id")}
+                                 for r in lifted[:5]],
+                    "note": "the target answers again. These GET requests got no answer before it went silent and "
+                            "ask no work of the server: each may go out once more, and the cells recorded blocked "
+                            "with preceded_outage for them are open again. One that begins a second silence stays "
+                            "closed for the rest of the run"}
         found = silence.suspects(store, run_id)
         if found:
             health["suspects"] = {"count": len(found), "requests": found[:5],
@@ -334,7 +368,13 @@ def target_health(run_id, probe=False):
                              + (f"; {RESTART_ADVICE}." if _local_target(store, run_id)
                                 else ", and to check the target from another network.")
                              + " Do not try to get around it.")}
-        return {**health, **({"canary": canary} if canary is not None else {})}
+                from . import pace
+                note = pace.block_note(store, run_id, latest["before"])
+                if note:
+                    health["possible_block"] = note
+            health["meanwhile"] = recovery.meanwhile(store, run_id, health["retry_after_seconds"])
+        return {**health, **({"waited_seconds": waited} if waited is not None else {}),
+                **({"canary": canary} if canary is not None else {})}
     finally:
         store.close()
 
@@ -628,6 +668,12 @@ def _perform(store: Store, run_id, method, url, headers=None, body=None, row_id=
     fingerprint = request_fingerprint(method, url, data)
     _refuse_repeat(store, run_id, fingerprint, method, url, test_meta)
     _require_target_available(store, run_id)
+    # The session's anti-CSRF header (airt/anticsrf.py). After every check on this request, so a refused write
+    # costs no read; before the jar is opened, because the read is a request of its own in the same jar.
+    csrf = anticsrf.for_request(store, run_id, session, method, url, headers)
+    if csrf and _sent_count(store, run_id) >= mr["max_requests"]:
+        raise OpError("model request budget used up: the read of the anti-CSRF value took the last request",
+                      "budget_exhausted")
     sess = tok = None
     if session not in (None, ""):
         if str(session).strip().startswith(sessions.TOKEN_PREFIX):
@@ -646,6 +692,10 @@ def _perform(store: Store, run_id, method, url, headers=None, body=None, row_id=
         redact.register(built)                   # exactly as a captured token: it can never appear in any output
         scheme = tok.data.get("scheme") or ""
         send_hdrs = {**hdrs, tok.header: f"{scheme} {built}".strip()}
+    if csrf and csrf.get("value"):               # added here like a token: the stored request never holds the value
+        send_hdrs = {**send_hdrs, csrf["header"]: csrf.pop("value")}
+    left_out = {k: None for k, v in anticsrf.named(headers).items() if v is None}
+    shown_hdrs = {**hdrs, **left_out} if left_out else hdrs     # a replay leaves the same headers out
     shown_variant = {"variant": variant["variant"], **({"claim": variant["claim"]} if "claim" in variant else {})} \
         if variant else None
     cookies_before = len(list(sess.jar)) if sess else 0
@@ -668,8 +718,10 @@ def _perform(store: Store, run_id, method, url, headers=None, body=None, row_id=
         raise OpError("run max_requests budget exhausted", "budget_exhausted")
     while True:
         try:
-            hop_hdrs = send_hdrs if not tok or origin_of(cur_url) == tok.origin else hdrs   # redirect to another origin
-            status, msg, raw, ms = _fetch(opener, cur_method, cur_url, hop_hdrs, cur_data)
+            own_origin = origin_of(cur_url) == origin_of(url)       # a redirect to another origin gets no secret header
+            hop_hdrs = send_hdrs if own_origin or not (tok or (csrf and csrf["sent"])) else hdrs
+            with slots.slot(store, run_id, scope.budgets.get("max_concurrency"), signed=bool(sess)):
+                status, msg, raw, ms = _fetch(opener, cur_method, cur_url, hop_hdrs, cur_data)
         except (urllib.error.URLError, OSError) as e:
             excluded = e if isinstance(e, ExcludedAddress) else getattr(e, "reason", None)
             if isinstance(excluded, ExcludedAddress):
@@ -677,7 +729,7 @@ def _perform(store: Store, run_id, method, url, headers=None, body=None, row_id=
                 raise OpError(f"out of scope: {excluded}", "out_of_scope")
             holder = sess or tok
             meta = test_meta or {}
-            miss: dict = {"request": {"method": method, "url": url, "headers": hdrs, "body": body or "",
+            miss: dict = {"request": {"method": method, "url": url, "headers": shown_hdrs, "body": body or "",
                                 **({"session": holder.name} if holder else {})},
                     "purpose": purpose or "", "via_burp": via,
                     "response": {"status": None, "headers": [], "body_bytes": 0, "body_excerpt": "", "body_full": "",
@@ -756,7 +808,9 @@ def _perform(store: Store, run_id, method, url, headers=None, body=None, row_id=
         response["set_cookie_facts"] = cookie_facts
     if follow:
         response.update({"final_url": cur_url, "redirect_chain": chain})
-    request = {"method": method, "url": url, "headers": hdrs, "body": body or ""}
+    request = {"method": method, "url": url, "headers": shown_hdrs, "body": body or ""}
+    if csrf and csrf["sent"]:
+        request["anti_csrf"] = csrf["header"]    # the name only: a replay reads its own fresh value
     holder = sess or tok                         # the jar or the token the request went out with, if any
     if holder:
         request["session"] = holder.name
@@ -803,6 +857,8 @@ def _perform(store: Store, run_id, method, url, headers=None, body=None, row_id=
     if sess and sess.name.startswith(sessions.GAINED_PREFIX) and not cookies_before and list(sess.jar):
         store.emit(run_id, "session.gained", {"session": sess.name, "evidence_id": out["evidence_id"]})
         out["session_gained"] = {"session": sess.name, "evidence_id": out["evidence_id"]}
+        from . import hints as _hints
+        _hints.attach(out, _hints.fire(store, run_id, "session_gained"))
         from . import reopen
         others = reopen.other_sign_ins(store, run_id, cur_url)
         if others:                               # the same weakness often sits in the API's sign-in too
@@ -812,7 +868,11 @@ def _perform(store: Store, run_id, method, url, headers=None, body=None, row_id=
             "session": capture["name"], "evidence_id": out["evidence_id"],
             "from": f"{capture['kind']}:{capture['where']}", "inject_header": capture["header"],
             "scheme": capture["scheme"]})
-    hint = _login_hint(method, status, sess, cookies_before)
+        from . import hints as _hints
+        _hints.attach(out, _hints.fire(store, run_id, "token_captured"))
+    if csrf:
+        out["anti_csrf"] = csrf
+    hint = _login_hint(method, status, sess, cookies_before) or anticsrf.hint(method, status, text, session, csrf)
     if hint:
         out["hint"] = hint
     if not burp and chain_declared():
@@ -930,6 +990,8 @@ def send_request(run_id, method, url, headers=None, body=None, row_id=None, purp
     coverage.check_family(str(test_class).strip() if test_class not in (None, "") else None, test_family)
     store = Store(data_root())
     try:
+        from . import agents                    # an agent class goes through a channel, a channel takes its classes
+        agents.owner(store, run_id, test_class, test_param)
         approved = None
         if truthy(state_changing):
             if truthy(follow_redirects):
@@ -993,6 +1055,13 @@ def send_request(run_id, method, url, headers=None, body=None, row_id=None, purp
                                                     body, out["evidence_id"], test_class, test_param,
                                                     test_family, out.get("session"), waf_blocked=bool(blocked),
                                                     status=out.get("status"))
+            from . import agent_sweep           # a code sweep_agent_inputs planted, showing in this answer
+            try:                                # its own failure never costs the request its coverage record
+                tags = agent_sweep.watch(store, run_id, str(method).upper().strip(), str(url).strip(), body, detail, out)
+            except Exception as e:
+                tags = [{"error": type(e).__name__}]
+            if tags:
+                out["agent_tags"] = tags
             coverage.observe_response(store, run_id, str(method), str(url).strip(), headers, body, detail)
             coverage.reopen_unavailable(store, run_id)
             if detail.get("secrets_seen"):

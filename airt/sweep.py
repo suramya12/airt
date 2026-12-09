@@ -185,6 +185,24 @@ def _value(rule: dict, current: str, marker: str, text: str, template: bool = Fa
     return (marker if rule.get("marker") and not template else "") + text
 
 
+def _with_current(template: str, current: str) -> str | None:
+    """A template with {CURRENT} (the parameter's own value, such as the allowed target of a redirect) and
+    {CURRENT_HOST} (that value's host) filled in; None when it needs them and the value is not an absolute URL."""
+    if "{CURRENT" not in template:
+        return template
+    cur = unquote(str(current or "")).strip()
+    host = urlsplit(cur).hostname if re.match(r"(?i)^https?://", cur) else None
+    if not host:
+        return None
+    return template.replace("{CURRENT_HOST}", host).replace("{CURRENT}", cur)
+
+
+def _origin(url) -> str:
+    """scheme://host[:port]/ of a request URL: the destination every redirect allowlist lets through."""
+    sp = urlsplit(str(url or ""))
+    return f"{sp.scheme}://{sp.netloc}/" if sp.scheme and sp.netloc else ""
+
+
 def _fill(template: str, marker: str) -> str:
     split = marker[:4] + _doc()["split"] + marker[4:]
     return template.replace("{MARKER}", marker).replace("{SPLIT}", split)
@@ -368,6 +386,9 @@ class Sweeper:
                                            _put(base, self.param, current + both["fails"])]))
         else:
             for n, text in enumerate((rule.get("templates") or {}).get(family, []), 1):
+                text = _with_current(text, current) or _with_current(text, _origin(base.get("url")))
+                if text is None:
+                    continue
                 value = _value(rule, current, marker, _fill(text, marker), True)
                 jobs.append((f"tpl-{n}", [_put(base, self.param, value)]))
             for e in _entries(self.cls, family, count, _fill(rule.get("callback_host") or "", marker)):
@@ -517,6 +538,17 @@ def _sweep_cell(run_id: str, surface: dict, origins: list[str], name: str, cls: 
     out["candidates"] = sum(1 for f in out["families"] if f["verdict"] == "candidate")
     out["leads"] = sum(1 for f in out["families"] if f["verdict"] == "lead")
     out["next"] = NEXT
+    if out["leads"] and not out["candidates"]:
+        # A lead is open work until the model proves it or shows why it is nothing: it raises a hint that keeps an
+        # autonomous run open (coverage.work_reasons) until it is answered with evidence.
+        try:
+            from . import hints
+            with closing(Store(data_root())) as store:
+                hints.attach(out, hints.fire(store, run_id, "sweep_lead", [cls],
+                                             hints.surface_key(surface.get("method") or "GET",
+                                                               surface.get("path_template") or "/"), name))
+        except Exception:  # noqa: BLE001, S110 - a hint is a nudge; the sweep's own answer stands without it
+            pass
     return out
 
 

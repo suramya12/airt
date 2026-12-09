@@ -5,8 +5,9 @@ Both clients run a command before every tool call (a PreToolUse hook) and hand i
 refuses the client's own shell (except this kit's launcher), web fetch, browser tools, and edits to AIRT's own
 files. The refusal is exit code 2 with the reason on stderr, which both clients treat as "do not run this call".
 
-The hook also proves that it runs: every AIRT call it sees leaves a heartbeat. `start_engagement` refuses to start
-a run from Claude Code or Codex without a fresh heartbeat (check_start), and says how to install the guard.
+The hook also proves that it runs: every AIRT call it sees leaves a heartbeat. `start_engagement` and `branch_run`
+refuse to start a run from Claude Code or Codex without a fresh heartbeat of their own call (check_start), and say
+how to install the guard.
 
 This module is imported on every tool call of the client, so it imports nothing heavy.
 """
@@ -319,7 +320,7 @@ def decide(event: dict, host: str, env=None) -> tuple[bool, str]:
                         "data_root": str(data_root())})
         if airt_call.get("run_id"):
             session["runs"] = sorted(set(session.get("runs") or []) | {str(airt_call["run_id"])})[-50:]
-        if airt_call["op"] == "start_engagement" and not session.get("first_start"):
+        if airt_call["op"] in STARTS and not session.get("first_start"):
             session["first_start"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 5))
         _write(path, session)
         _write(_dir() / "heartbeat.json", {"ts": time.time(), "host": host, "op": airt_call["op"], "cwd": cwd,
@@ -408,9 +409,13 @@ def install_hint(host: str) -> str:
             f"<folder>`), then restart {name}.{extra} `guard_status` shows what is missing. See docs/GUARD.md.")
 
 
-def check_start(env=None) -> dict:
-    """Called by start_engagement. In Claude Code or Codex a run starts only when the guard hook has just seen this
-    very call. Other clients, the built-in chat and a plain terminal need no guard."""
+STARTS = ("start_engagement", "branch_run")         # the operations that create a run
+
+
+def check_start(env=None, op: str = "start_engagement") -> dict:
+    """Called by start_engagement and by branch_run (with its own name). In Claude Code or Codex a run starts only
+    when the guard hook has just seen this very call. Other clients, the built-in chat and a plain terminal need no
+    guard."""
     env = os.environ if env is None else env
     host = current_host(env)
     if host is None:
@@ -419,7 +424,7 @@ def check_start(env=None) -> dict:
         return {"host": host, "guard": "disabled_by_analyst"}
     hb = heartbeat()
     age = time.time() - float(hb.get("ts") or 0)
-    if hb.get("op") != "start_engagement" or age > HEARTBEAT_SECONDS or age < -5:
+    if hb.get("op") != op or age > HEARTBEAT_SECONDS or age < -5:
         raise OpError(f"guard_missing: AIRT is being driven from {HOSTS[host]}, and its guard hook did not see this "
                       "call. Without the guard the model could reach the target outside AIRT (its own shell, web "
                       "fetch, a browser tool), so no run is started. " + install_hint(host), "guard_missing")

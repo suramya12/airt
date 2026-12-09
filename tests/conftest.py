@@ -36,6 +36,25 @@ def pytest_runtest_logreport(report):
         sys.__stdout__.flush()
 
 
+@pytest.fixture(scope="session", autouse=True)
+def hints_catalog_read_from_the_kit():
+    """airt.hints checks hints.yaml once per process against the skill folders of the kit and keeps the result.
+    Some tests point AIRT_KIT_ROOT at an empty temp folder (the provider settings live under the kit root). The
+    first of them to ask for a lens failed the check (bad_catalog: "not a skill directory of this kit") whenever no
+    earlier test of its worker had loaded the catalog. Which test comes first depends on how the files fall into
+    shards and workers, so the failure came and went with every new test file. Load it here, from the real kit."""
+    from airt import hints
+    old = os.environ.get("AIRT_KIT_ROOT")
+    os.environ["AIRT_KIT_ROOT"] = str(KIT)
+    try:
+        hints.catalog()
+    finally:
+        if old is None:
+            os.environ.pop("AIRT_KIT_ROOT", None)
+        else:
+            os.environ["AIRT_KIT_ROOT"] = old
+
+
 class _Shard:
     """AIRT_TEST_SHARD=i/n keeps the i-th of n groups of test files. The groups are built after the -m filter, by
     giving each file (largest first) to the lightest group, so the jobs of one CI matrix take about the same time

@@ -66,8 +66,11 @@ launcher prints the full result; `--view brief` gives it the same brief view.
 | `guard_status` | Says whether the harness guard is in place for Claude Code and Codex (the hook, the ask rules, the Codex sandbox settings) and when the hook last ran; a run starts from those clients only with the guard | passive | None | Unit tests (hook driven with recorded tool calls; not run inside Codex) |
 | `access_replay` | Replay one request of every signed-in surface as anonymous and under every other session of the run, and record the grid in the surface's access_control_matrix cell (param '*'). | active | None | Unit tests |
 | `ack_hint` | Answer a hint AIRT raised (hint_id from a result's `hints` or coverage_status hints_open; a list or comma-separated ids answers several the same way). | passive | None | Unit tests |
+| `add_agent` | Record an AI agent and the input channels it reads. | passive | None | Unit tests |
 | `authorize_active` | HUMAN ONLY. Approve (or decline) active testing for a run in one popup; covers all active ops. | human_only | None | Unit tests |
 | `authz_status` | Whether active testing is authorized for a run, and what is needed if not. | passive | None | Unit tests |
+| `branch_run` | Make a branch of an open run: a second run on the same manifest, so another session works the same engagement at the same time. | passive | None | Unit tests |
+| `branch_status` | The family of a run: the parent and its branches, each with its status, whether it is approved and how many rows it owns, and the state they share (requests at once, requests in flight, target health). | passive | None | Unit tests |
 | `browser_xss_check` | Prove script execution in AIRT's own browser. | active | None | Unit tests |
 | `browser_xss_sweep` | Run browser_xss_check over the run's open reflected-XSS cells: every query parameter of a GET page whose xss_reflected cell is still open, then every parameter that a recorded single-page route carries in its fragment (AIRT opens each route and reads the fragment queries of its links). | active | None | Unit tests |
 | `browser_xss_watch` | Open one in-scope page (path, or a full in-scope url) and report whether script ran while it loaded: a JavaScript dialog opened, or the page called the function AIRT exposes for this run. | passive | None | Unit tests |
@@ -95,6 +98,7 @@ launcher prints the full result; `--view brief` gives it the same brief view.
 | `import_sbom` | Read a CycloneDX or SPDX JSON dependency list the analyst names (a file outside AIRT's data folder) and add its components to the run's inventory (how client_sbom). | passive | None | Unit tests |
 | `import_secret_queue` | Analyst only: read the client's filled validation queue (a csv or json file from export_secret_queue, kept outside AIRT's data directory) and record each valid row: columns fingerprint, validation, by, note. | human_only | None | Unit tests |
 | `leave_marker` | Analyst only: record that the client agreed to leave a placed marker where it is. | human_only | None | Unit tests |
+| `list_agent_tags` | What sweep_agent_inputs planted and where it showed: each tagged field (where it was written, the channel it stands for, the evidence id of the write) and its hits (kind obeyed or seen, the evidence id of the answer, the channel recorded). | passive | None | Unit tests |
 | `list_components` | The component inventory of a run: each library or product AIRT could name from the traffic it already has (script and stylesheet addresses, version banners, generator tags, response headers, exposed dependency manifests) and from a dependency list the client handed over (import_sbom), with its versions, how each was seen (url, body, header, manifest:<file>, client_sbom), the address and the evidence id. | passive | None | Unit tests |
 | `list_drift` | What recheck_findings has seen in this run. | passive | None | Unit tests |
 | `list_findings` | List findings recorded for a run, with provenance, review status and row links. | passive | None | Unit tests |
@@ -110,6 +114,7 @@ launcher prints the full result; `--view brief` gives it the same brief view.
 | `progress` | The three-line progress note for a run, at any time: what it is doing now and where, what is done (findings, cells tested and open, requests) and the next two steps, composed from AIRT's own records. | passive | None | Unit tests |
 | `reach_map` | The run's reach map: for each in-scope asset three separate claims, each with its evidence: reach (it answered AIRT), access (it accepted a sign-in or a session) and permission (it allowed a named operation). | passive | None | Unit tests |
 | `read_skill` | Read an installed AIRT skill (workflow, playbook, report) by name, e.g. airt-run-checklist. | passive | None | Unit tests |
+| `reassign_rows` | Move checklist rows from a run to another run of its family (the parent or a branch). | passive | None | Unit tests |
 | `recheck_findings` | Check again whether a proven finding still reproduces, once, and record the answer. | active | None | Unit tests |
 | `record_detection` | Analyst only: record the verdict the defenders gave for AIRT's actions. | human_only | None | Unit tests |
 | `record_impact` | Record the impact step of one proved finding (coverage_status lists `impact_open`, each with the question and the harmless step to take). | passive | None | Unit tests |
@@ -122,11 +127,13 @@ launcher prints the full result; `--view brief` gives it the same brief view.
 | `resume` | Resume a paused, stopped, or interrupted run; interrupted rows become new attempts. | passive | None | Unit tests |
 | `review_finding` | HUMAN ONLY. The analyst's final word on a finding: confirmed, false_positive or reopen. | human_only | None | Unit tests |
 | `run_worker` | Start or attach to the single worker for a run. | passive | None | Unit tests |
+| `session_csrf` | Tell a cookie session which anti-CSRF header the application wants on a write and where its value comes from. | active | None | Unit tests |
 | `session_drop` | Delete one session jar by its full name (for example captured:<name>, from session_list). | passive | None | Unit tests |
 | `session_reopen` | Open again a session this run had and lost (a test ended it, it expired, or the jar was cleared). | active | None | Unit tests |
 | `start_engagement` | Import a checklist, map rows to checks, create a run (no network). | passive | None | Unit tests |
 | `status` | Counts by state and verdict, rows accounted vs tested, worker liveness. | passive | None | Unit tests |
 | `stop` | Stop the run; cancels waits, closes browser contexts. | passive | None | Unit tests |
+| `sweep_agent_inputs` | Find what an agent reads. | active | None | Unit tests |
 | `token_facts` | Facts about a bearer token AIRT holds (session=token:<name>), never its value: for a JSON Web Token the algorithm, header member names, claim names and types, the exp, nbf and iat times, whether it has expired and the signature length; for any other token only its length. | passive | None | Unit tests |
 | `trust_status` | HUMAN ONLY. Whether the approval popup can be shown on this machine (opens no window). | human_only | None | Unit tests |
 | `update_finding` | Fill the report fields of one of your findings (run_id is optional: when given and the finding belongs to another run the call is refused with finding_wrong_run): observation (what was seen, where; the demonstrated outcome; `description` is the same), impact (the potential impact, kept apart), scenario (short exploitation bullets, a JSON list or lines), remediation (bullets), references ([{title, url}] with descriptive titles; a plain URL string is also accepted and becomes its own title), screenshots ([{evidence_id, caption}] of PNG evidence from this run; capture_evidence_screenshot and browser_screenshot can attach them directly), and a CVSS:4.0 vector with its cvss_score (3.1 vectors are checked and scored by AIRT). | passive | None | Unit tests |

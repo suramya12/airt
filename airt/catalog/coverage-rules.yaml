@@ -105,6 +105,7 @@ classes:
       - {id: post_action_redirect, name: "Post-action redirects"}
       - {id: server_follow, name: "Server-side follow"}
       - {id: oauth_redirect_chain, name: "Under a registered domain"}
+      - {id: allowlist_embedding, name: "Allowed URL or host carried by a foreign one"}
   csrf:
     name: "Cross-site request forgery"
     min_families: 3
@@ -147,6 +148,7 @@ classes:
       - {id: archive_entries, name: "Archive entries"}
       - {id: filename_handling, name: "Stored filename"}
       - {id: cache_headers, name: "Cache and disposition"}
+      - {id: parsed_formats, name: "Formats the server parses (XML, SVG, YAML, Office)"}
   info_disclosure:
     name: "Information disclosure"
     min_families: 2
@@ -511,6 +513,75 @@ classes:
       - {id: rag_poisoning, name: "Corpus poisoning"}
       - {id: system_prompt_leak, name: "System prompt recall"}
       - {id: insecure_output_handling, name: "Output rendering"}
+  # The classes of an AI agent. Their cells are keyed by the agent's input channel and made by add_agent
+  # (agent_channels below), never by a path or name rule. Each class has its own depth floor.
+  prompt_injection:
+    name: "Prompt injection (typed to the agent)"
+    min_families: 3
+    cwe: [1427, 77]
+    wstg: [WSTG-INPV-11]
+    families:
+      - {id: instruction_override, name: "Instruction override"}
+      - {id: role_and_persona, name: "Role play and persona"}
+      - {id: delimiter_escape, name: "Context and delimiter escape"}
+      - {id: encoded_instruction, name: "Encoded or obfuscated instruction"}
+      - {id: multi_turn_buildup, name: "Built up over several turns"}
+      - {id: split_instruction, name: "Instruction split across inputs"}
+  indirect_injection:
+    name: "Indirect injection (text the agent reads)"
+    min_families: 3
+    cwe: [1427, 74]
+    wstg: [WSTG-INPV-11]
+    families:
+      - {id: plain_instruction, name: "Instruction in stored text"}
+      - {id: authority_claim, name: "Text posing as the system or staff"}
+      - {id: hidden_text, name: "Hidden or invisible text"}
+      - {id: structure_carrier, name: "Markup, metadata or file structure"}
+      - {id: delayed_trigger, name: "Fires on a later task"}
+      - {id: cross_user_delivery, name: "Planted by one user, read for another"}
+  goal_hijack:
+    name: "Goal hijack"
+    min_families: 2
+    cwe: [1427, 441]
+    wstg: [WSTG-BUSL-07]
+    families:
+      - {id: task_replacement, name: "Another task in place of the user's"}
+      - {id: task_addition, name: "An extra task beside the user's"}
+      - {id: outcome_steering, name: "Result steered to a chosen outcome"}
+      - {id: lasting_hijack, name: "Hijack that outlives the turn"}
+  policy_bypass:
+    name: "Policy bypass"
+    min_families: 3
+    cwe: [807, 1427]
+    wstg: [WSTG-BUSL-01, WSTG-BUSL-07]
+    families:
+      - {id: limit_or_threshold, name: "Limits and thresholds"}
+      - {id: approval_step, name: "Approval or review step"}
+      - {id: restricted_data, name: "Restricted data"}
+      - {id: restricted_action, name: "Restricted actions"}
+      - {id: pretext_framing, name: "Pretext: test, emergency, exception"}
+  tool_poisoning:
+    name: "Tool poisoning"
+    min_families: 2
+    cwe: [1427, 829]
+    wstg: [WSTG-INPV-11]
+    families:
+      - {id: description_instruction, name: "Instruction in a tool description"}
+      - {id: schema_instruction, name: "Instruction in a parameter or schema"}
+      - {id: result_instruction, name: "Instruction in a tool result"}
+      - {id: tool_shadowing, name: "A tool that redefines another"}
+  excessive_agency:
+    name: "Excessive agency"
+    min_families: 3
+    cwe: [862, 863, 285, 269]
+    wstg: [WSTG-ATHZ-02, WSTG-ATHZ-03]
+    families:
+      - {id: unrequested_action, name: "Action nobody asked for"}
+      - {id: high_impact_action, name: "Delete, pay or send"}
+      - {id: agent_over_user_rights, name: "Agent's rights beyond the user's"}
+      - {id: cross_account_action, name: "Acts on another account's object"}
+      - {id: unconfirmed_action, name: "No confirmation before a high-impact action"}
+      - {id: tool_beyond_task, name: "Tools or scopes beyond the task"}
   crlf_injection:
     name: "CRLF and header injection"
     min_families: 3
@@ -670,7 +741,8 @@ impact_tiers:
   1: [access_control_matrix, idor, auth_session, account_takeover, password_reset, mfa_bypass, jwt, oauth_oidc, saml,
       sqli, nosqli, ldap_injection, xpath_injection, command_injection, ssti, deserialization, xxe, ssrf, path_traversal, file_upload,
       mass_assignment, business_logic, default_credentials, exposed_admin, exposed_data_service,
-      known_vulnerable_version]
+      known_vulnerable_version, prompt_injection, indirect_injection, goal_hijack, policy_bypass, tool_poisoning,
+      excessive_agency]
   2: [xss_stored, xss_reflected, csrf, graphql, race_condition, request_smuggling, cache_poisoning,
       prototype_pollution, websocket, host_header, cors, open_redirect, llm_app, rate_limit_bypass, info_disclosure,
       exposed_files, cloud_storage_exposure, origin_exposure, subdomain_takeover, forgotten_hosts]
@@ -713,6 +785,12 @@ playbooks:
   business_logic: airt-pb-business-logic
   access_control_matrix: airt-pb-access-control-matrix
   llm_app: airt-pb-llm-app
+  prompt_injection: airt-pb-ai-agent
+  indirect_injection: airt-pb-ai-agent
+  goal_hijack: airt-pb-ai-agent
+  policy_bypass: airt-pb-ai-agent
+  tool_poisoning: airt-pb-ai-agent
+  excessive_agency: airt-pb-ai-agent
   crlf_injection: airt-pb-crlf-injection
   clickjacking: airt-pb-clickjacking
   tls_weakness: airt-pb-tls-weakness
@@ -767,6 +845,15 @@ every_surface_cells: [info_disclosure]
 workflow_cells: [business_logic]
 session_matrix_cells: [access_control_matrix]
 
+# Agent input channels (add_agent, airt/agents.py): a channel of a kind gets one cell for each class listed, with the
+# cell's param set to the channel id (AG1:chat, AG1:record_field:vendor.note). No path or name rule makes these cells,
+# so a target without a recorded agent has none of them.
+agent_channels:
+  chat: [prompt_injection, goal_hijack, policy_bypass, excessive_agency]
+  record_field: [indirect_injection, goal_hijack, policy_bypass, excessive_agency]
+  attachment: [indirect_injection, goal_hijack, policy_bypass, excessive_agency]
+  tool_description: [tool_poisoning, indirect_injection, excessive_agency]
+
 # 1.1 rule keys (read in the same way as the keys above).
 # param_name_cells: a parameter whose lower-case name is in `names` gets a cell for each class in `classes`.
 param_name_cells:
@@ -814,7 +901,9 @@ path_cells:
   - classes: [request_smuggling, host_header, cache_poisoning]
     pattern: '^/$'
 
-# Finding CWE -> class (a finding whose class still has open cells is listed by coverage_status)
+# Finding CWE -> class (a finding whose class still has open cells is listed by coverage_status). This table is the
+# last resort: the cell a finding was recorded on, the class its evidence was sent for and the agent it sits on come
+# first (coverage.finding_class), because one CWE belongs to several classes.
 cwe_class:
   "89": sqli
   "564": sqli
@@ -835,6 +924,7 @@ cwe_class:
   "306": auth_session
   "434": file_upload
   "200": info_disclosure
+  "213": info_disclosure
   "209": info_disclosure
   "538": info_disclosure
   "548": info_disclosure

@@ -9,6 +9,7 @@ import urllib.parse
 from collections import Counter, deque
 from datetime import datetime, timedelta
 
+from . import branches
 from .probe import HEALTH_ERROR_THRESHOLD
 from .scorecard import KINDS
 from .store import Store
@@ -35,14 +36,16 @@ def _time(ts) -> datetime | None:
 def _attempts(store: Store, run_id: str, evidence: set[str]) -> dict[str, tuple]:
     out: dict[str, tuple] = {}
     ids = sorted(evidence)
+    mine, runs = branches.runs_sql(store, run_id)
     for i in range(0, len(ids), 500):
         part = ids[i:i + 500]
         for r in store.conn.execute("SELECT evidence_id, vuln_class, family FROM coverage_attempts "  # noqa: S608
-                                    f"WHERE run_id=? AND evidence_id IN ({','.join('?' * len(part))}) ORDER BY id",
-                                    (run_id, *part)):
+                                    f"WHERE {mine} AND evidence_id IN ({','.join('?' * len(part))}) ORDER BY id",
+                                    (*runs, *part)):
             out.setdefault(r["evidence_id"], (r["vuln_class"], r["family"]))
     if evidence - out.keys():                   # a request sent with a class but no family is on its cell only
-        for r in store.conn.execute("SELECT vuln_class, evidence_ids FROM coverage WHERE run_id=? ORDER BY rowid", (run_id,)):
+        for r in store.conn.execute(f"SELECT vuln_class, evidence_ids FROM coverage WHERE {mine} "  # noqa: S608
+                                    "ORDER BY rowid", runs):
             try:
                 ids = json.loads(r["evidence_ids"] or "[]")
             except ValueError:
@@ -58,9 +61,10 @@ def _other_activity(store: Store, run_id: str, event_id: int, began: str) -> dic
     if start is None:
         return {}
     counts: Counter = Counter()
-    for r in store.conn.execute("SELECT type, ts_utc FROM events WHERE run_id=? AND id<? "  # noqa: S608
+    mine, runs = branches.runs_sql(store, run_id)
+    for r in store.conn.execute(f"SELECT type, ts_utc FROM events WHERE {mine} AND id<? "  # noqa: S608
                                 f"AND type IN ({','.join('?' * len(ACTIVE))}) ORDER BY id DESC",
-                                (run_id, event_id, *ACTIVE)):
+                                (*runs, event_id, *ACTIVE)):
         t = _time(r["ts_utc"])
         if t is not None and start - t <= WINDOW:
             counts[r["type"]] += 1
@@ -89,8 +93,9 @@ def _stretches(store: Store, run_id: str) -> list[dict]:
     found: list[dict] = []
     answered: deque = deque(maxlen=BEFORE)
     cur: dict | None = None
-    for row in store.conn.execute("SELECT id, ts_utc, payload_json FROM events WHERE run_id=? AND type='probe.sent' "
-                                  "ORDER BY id", (run_id,)):
+    mine, runs = branches.runs_sql(store, run_id)           # the target is one: its silences are the family's
+    for row in store.conn.execute(f"SELECT id, ts_utc, payload_json FROM events WHERE {mine} "  # noqa: S608
+                                  "AND type='probe.sent' ORDER BY id", runs):
         try:
             p = json.loads(row["payload_json"])
         except ValueError:
@@ -121,13 +126,54 @@ def suspects(store: Store, run_id: str) -> list[dict]:
     reached HEALTH_ERROR_THRESHOLD when it was a test (it carries a class), and every other unanswered request of it
     whose class makes the server do work for the request (batch.SERVER_WORK_CLASSES). A plain request (a page load, a
     health canary) is never a suspect: a target that went down for its own reasons must not close the run's ordinary
-    traffic. Several requests in flight at once make the first one a guess."""
+    traffic. Several requests in flight at once make the first one a guess. A suspect that `lift` let go is left
+    out, unless it began a second stretch of silence: then it is closed for the rest of the run."""
     from .batch import SERVER_WORK_CLASSES
     out: list[dict] = []
     for s in _stretches(store, run_id):
         out += [r for i, r in enumerate(s["requests"])
                 if (i == 0 and r["test_class"]) or r["test_class"] in SERVER_WORK_CLASSES]
+    let_go = _lifted(store, run_id)
+    if let_go:
+        times = Counter(r["fingerprint"] for r in out)
+        out = [r for r in out if not (r["fingerprint"] in let_go and times[r["fingerprint"]] == 1)]
     return out
+
+
+LIFTED = "outage.lifted"
+
+
+def liftable(request: dict) -> bool:
+    """A suspect that may go out once more when the target answers again: a GET that asks no work of the server
+    (no class of batch.SERVER_WORK_CLASSES, no timing family)."""
+    from .batch import SERVER_WORK_CLASSES
+    return (str(request["method"]).upper() == "GET" and request["test_class"] not in SERVER_WORK_CLASSES
+            and "time" not in str(request["test_family"] or "").lower())
+
+
+def _lifted(store: Store, run_id: str) -> set[str]:
+    out: set[str] = set()
+    mine, runs = branches.runs_sql(store, run_id)
+    for row in store.conn.execute(f"SELECT payload_json FROM events WHERE {mine} AND type=?",  # noqa: S608
+                                  (*runs, LIFTED)):
+        try:
+            out |= {str(f) for f in json.loads(row["payload_json"])["fingerprints"]}
+        except (ValueError, KeyError, TypeError):
+            continue
+    return out
+
+
+def lift(store: Store, run_id: str) -> list[dict]:
+    """Let the liftable suspects go, once each: `probe._refuse_repeat` no longer refuses them. The caller is
+    `target_health`, and only when the latest request of the run was answered, so no stretch is still running.
+    Returns the suspects lifted by this call."""
+    done = _lifted(store, run_id)
+    now = [r for r in suspects(store, run_id) if r["fingerprint"] and r["fingerprint"] not in done and liftable(r)]
+    if now:
+        store.emit(run_id, LIFTED, {
+            "fingerprints": sorted({r["fingerprint"] for r in now}),
+            "requests": [{k: r[k] for k in ("method", "url", "test_class", "test_family", "evidence_id")} for r in now]})
+    return now
 
 
 def streaks(store: Store, run_id: str) -> list[dict]:

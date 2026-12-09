@@ -116,7 +116,7 @@ def test_closing_a_class_proposes_the_row_verdict(workspace):
         s.close()
     assert mark_looked(ws, run_id, cells)
     out = ops.call("record_coverage", {"run_id": run_id, "cells": [
-        {**c, "status": "not_applicable", "note": "demo page has no database behind it"} for c in cells]})
+        {**c, "status": "blocked", "note": "budget_exhausted: closed by the test"} for c in cells]})
     assert row["row_id"] in out["rows_closed_from_coverage"]
     s = Store(ws.data)
     try:
@@ -126,7 +126,7 @@ def test_closing_a_class_proposes_the_row_verdict(workspace):
     finally:
         s.close()
     assert after["state"] == "annotated" and after["verdict"] == "not_assessed"        # AIRT's own verdict untouched
-    assert ann["proposed_verdict"] == "not_applicable" and ann["author"] == "coverage"
+    assert ann["proposed_verdict"] == "inconclusive" and ann["author"] == "coverage"   # blocked cells: not tested
     assert "class-wide" in ann["note"]
     ex = ops.call("export_csv", {"run_id": run_id})
     assert ex["counts"]["annotated"] >= 1
@@ -155,7 +155,8 @@ def close_cells(ws, run_id):
 
 def test_worker_end_leaves_an_autonomous_run_active_until_complete_run(workspace):
     ws = workspace(build="b1", demo_idle=300)
-    run_id = go(ws, SYNTHETIC, extra="model_requests: {enabled: true, max_requests: 20}\n")
+    run_id = go(ws, SYNTHETIC, extra="model_requests: {enabled: true, max_requests: 20}\n",
+                extra_autonomy=", work_gate: false")
     drain(run_id)
     st = ops.call("status", {"run_id": run_id})
     assert st["run_status"] == "active" and st["worker_ended_at"] and "complete_run" in st["next_action"]

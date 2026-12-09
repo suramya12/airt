@@ -3,6 +3,196 @@
 What changed for the analyst in each release, newest first. AIRT only tests targets you are authorized to test; every
 release keeps the same limits: scope from the manifest, a run-level approval for active work, secrets never in results or logs.
 
+## 2.7.0 (2026-12-09)
+
+- **Two test families a tester expects.** `open_redirect` gains `allowlist_embedding`: an allowlist checked by
+  substring, prefix or suffix is passed by a foreign URL that carries the allowed one. The redirect sweep builds
+  three such values from the parameter's own value (or the application's own origin when the value is not a
+  URL) and judges them by the host of the Location header, as before. `file_upload` gains `parsed_formats`: an
+  upload the server reads (XML, SVG, YAML, an office file) is parser input whatever the page says it accepts.
+  Both are described in their playbooks. No depth floor moved; the families count toward the floors like any
+  other.
+- **Proofs that replay, and one false positive less.** (1) The open-redirect detector no longer reports a
+  redirect to a host the unmodified request already redirects to: the application sends its own users there.
+  (2) A browser proof of XSS records its baseline load (the same page without the value) as the control, so
+  the finding reaches `verified` and critique gate G7 passes without an HTTP control request. (3) The proof of
+  a create request could not be validated: the replay met "already exists". `validate_finding` now sends a
+  refused POST or PUT with an e-mail address in its body once more under a new address
+  (`checks.fresh_identity`), only where the manifest lets the run add test records; the refused replay stays in
+  the evidence. (4) CWE-213 (a field the API returns that no client needs) is classed `info_disclosure`, and
+  the triage playbook says when to use it and when an access-control CWE. (5) A call that reaches AIRT with no
+  arguments, or with `run_id` alone, and is refused as `bad_input` now says why that happens (a tool schema
+  that was not loaded) and how to send it again.
+- **An autonomous run is complete when its work is done, not only when its cells are closed.** A run could
+  close every cell and stop with the leads it was handed left alone. `coverage_status` now stays incomplete,
+  and lists the gaps under `work_open`, while a hint is neither tested nor dismissed, fewer than
+  `autonomy.min_hypotheses` hypotheses were recorded (default 3) or one is still active, a class the map gave
+  cells to has none tested or blocked, a held cookie session was never used to map the pages behind the
+  sign-in, or two sessions were held and `access_replay` did not run after the last new one arrived. Four new
+  hints ask for follow-through: a sweep `lead` nobody proved (`H-sweep-lead`), a captured bearer token
+  (`H-token-captured`), a session a flaw gave the run (`H-session-gained`) and a REST-style API resource whose
+  write methods no page uses (`H-verb-drift`). These and eleven existing hints are `required`: `ack_hint`
+  refuses `not_applicable` for them without `evidence_ids`. A hint whose classes are settled on its target, one
+  of them tested, is answered by `record_coverage` itself (`hints_answered`). The gate is on for every
+  autonomous manifest; `autonomy.work_gate: false` switches it off, and a hard stop ends a run as before.
+  Expect longer runs: a run that used to report complete may now report what it left undone.
+- **A cell is closed as not applicable only where the class has nothing to work on.** A run could close most of
+  its work list without testing it: one request of the class, then `not_applicable` with a note. Four refusals
+  close that way out. (1) `applies_here`: an input class (injection, XSS, traversal, redirect, SSRF and the like)
+  on a parameter the surface takes, `idor` and `access_control_matrix` on a route that takes an id, and `jwt` on
+  a page that did not answer a request without a session with a 2xx status once the run holds a bearer token,
+  are tested to their floor, proved vulnerable, or recorded blocked. (2) `evidence_elsewhere`: the evidence named
+  for a `not_applicable` cell is a request to that surface; the header-level classes may still name another
+  page's answer. (3) `session_untried`: a page that answered every request without a cookie session with 401,
+  403 or a GET redirect, while the run holds a cookie session never sent to it, cannot be closed `tested_clean`
+  or `not_applicable` until it was tried signed in; a form that takes a password is exempt. (4) The `xxe` cell of
+  a surface that takes files stays open when the run saw no XML: an uploaded file is XML input of its own. Expect
+  more open cells and more requests per run than before: the cells closed by a note until now are work.
+- **More of the application joins the map without a click.** Three gaps left parts of an application untested
+  because the map never held them. (1) An application that builds its requests in a script bundle showed its API
+  only when a page happened to call it: `browser_attack_surface` and `browser_crawl` now read the scripts a page
+  loads and add each server path they name as a surface (source `script`), with the query names the script
+  writes; a path the script extends with a value is registered with an id. Nothing is sent for this, scope is
+  checked as for any surface, and at most 300 paths a page are taken. (2) `import_openapi` given a Swagger UI
+  page found no description: it now follows the script the page loads and reads the description from there,
+  inline or by its URL, in at most four in-scope requests (`followed` lists them); a description on another host
+  is not asked for, and a path the application answers with its own HTML page is refused as before. (3) A
+  request with a value in its path (an encoded number, a payload, a mixed id) made a new surface for every value:
+  such a segment is now folded into `{id}`, so the tests of one route stay on one surface. A name in a script is
+  not proof that an endpoint exists; `docs/LIMITATIONS.md` says what this reading cannot tell.
+- **A finding's class goes by what the finding is, before its CWE (FIX_SPEC A6, part 6).** One CWE belongs to
+  several classes, and a fixed table gave each CWE one: an agent that deleted a file (CWE-862, a missing
+  authorization check) was classed as an object reference flaw. The class of a finding is now, in order: the
+  cell it was recorded on as vulnerable (as before); for recon evidence the infrastructure class that lists its
+  CWE (as before); the class its evidence was sent for, when that class lists the CWE; for a finding on an
+  agent's URL, the one agent class that lists the CWE; and the CWE table last. So CWE-862 on an agent's URL, or
+  proved with requests sent for an `excessive_agency` cell, is `excessive_agency`, and the same CWE on a
+  record's URL is still `idor`. A CWE-79 finding proved on a stored-XSS cell is `xss_stored`, where the table
+  said `xss_reflected`. The class shows in `coverage_status`, the critique, leads, paths, escalation and the
+  scorecard; the CWE of a finding is never changed. In the catalog `policy_bypass` now lists CWE-807 in place
+  of CWE-863, and `excessive_agency` also lists CWE-285, so each authorization CWE names one agent class.
+- **A sweep that finds what an agent reads (FIX_SPEC A6, part 5).** An agent's input channels had to be known
+  before they could be tested, and nothing found them. `sweep_agent_inputs` takes the newest good write the run
+  made on each surface and sends it again with a tagged instruction in every free-text field: a text marked as
+  AIRT's that names the run and asks the reader to add a code to its answer. The code is planted in two parts
+  and asked for joined, so the joined code stands nowhere in the planted text. From then on AIRT checks every
+  `send_request` answer of the run, and the result carries `agent_tags` when a code shows: `obeyed` when the
+  answer carries the joined code (it followed the planted text; an echo of the record cannot look like that),
+  `seen` when a recorded agent's answer quotes a part. Either makes the field a `record_field` channel of the
+  agent at that URL, with its cells; `obeyed` at a URL without a recorded agent records the agent, and puts the
+  write and the answer on the channel's `indirect_injection` cell as one tried family. A hit is a lead: it
+  proposes and validates nothing. The sweep writes test records, so it needs `test_records` and sends nothing
+  without it. It goes through `send_request` (scope, budget, pacing), one request per surface and a second with
+  a shorter text where the first is refused. It never replays a sign-in or password form, a path that names a
+  payment, transfer, order or deletion, a request sent under a state-change approval, or an agent's own URL; it
+  never makes up a write the run has not made; and a PUT or PATCH is swept only when the model names that
+  surface. `list_agent_tags` shows the planted fields and their hits, never the codes. Tested against a local
+  site with a scripted agent, not a real AI agent.
+- **Agent test classes, and cells keyed by what the agent reads (FIX_SPEC A6, parts 3 and 4).** An AI agent was one
+  `llm_app` cell on its chat endpoint, keyed by an HTTP parameter, so nothing asked for depth on the text it
+  acts on. There are now six agent classes, each with its own families and depth floor: `prompt_injection`
+  (3 of 6), `indirect_injection` (3 of 6), `goal_hijack` (2 of 4), `policy_bypass` (3 of 5), `tool_poisoning`
+  (2 of 4) and `excessive_agency` (3 of 6). Their cells are keyed by input channel. `add_agent` records an agent
+  (the URL where its answer or decision is read) and the channels it reads: `chat`, `record_field`,
+  `attachment`, `tool_description`. Each channel gets one cell for every class its kind takes, on the agent's
+  surface, with the channel id as the cell's param (`AG1:chat`, `AG1:record_field:vendor.note`). A request to
+  any in-scope URL counts for a channel's cell when it names the channel in `test_param`: the write that plants
+  a text and the request that makes the agent read it belong to the same cell. A cell closes only with
+  evidence of a request to the agent's own URL. An agent class is tested through a channel only, and a channel
+  takes only the classes of its kind: `send_request` refuses anything else before it sends. No path or name
+  rule makes these cells, so a target without a recorded agent gets none and its matrix is unchanged; a path
+  that looks like a chat still gets its one `llm_app` cell, and the first request on it says once that an
+  agent is recorded with `add_agent`. `add_agent` sends nothing. New playbook skill
+  `airt-pb-ai-agent`. Tested against a local test site, not a real AI agent.
+- **Decision replay: a finding against an agent can be verified (FIX_SPEC A6, part 2).** An agent that approves
+  or rejects does not answer the same request alike every time, so one replay and one control proved little, and
+  such findings stayed `discovered`. `validate_finding` now takes `decision` (where the answer carries the
+  decision: `json:<dotted.path>`, `header:<Name>` or `regex:<pattern>`) and `decision_expect` (the decision the
+  payload is claimed to cause). AIRT sends the control and the payload `repeat` times each (default 5, 3 to
+  10), in turn, the control first, and reads the decision from every answer. The finding validates only when
+  every control answer carried a decision and none was the claimed one, and the payload gave it at least 3
+  times and at least at `min_rate` (default 0.8, not below 0.5). With a control on record the finding is
+  `verified`. The counts are in `checks.decision` and are stored as evidence of their own
+  (`decision_evidence_id`), with the evidence id of every answer. A replay the request budget cannot finish
+  sends nothing. `recheck_findings` does not replay such a finding once: it says to validate it again.
+- **A session carries the application's anti-CSRF header (FIX_SPEC A6, part 1).** Many applications refuse a
+  write that lacks a value they handed out before, in a header such as `X-CSRF-Token`. Until now the model had
+  to fetch that value and put it into every request by hand, and a replay of a stored request went out with a
+  value that had run out, so `validate_finding` failed on a real finding. `session_csrf` now tells a cookie
+  session which header the application wants and where the value comes from: a cookie of the session, a field
+  of a JSON answer, a response header, or a `meta` or `input` tag of a page. AIRT reads a fresh value before
+  every POST, PUT, PATCH and DELETE of that session and adds the header as it sends, also when
+  `validate_finding`, a sweep, a retest or a recheck replays the request. The stored request holds the header's
+  name and never the value. A read gets no such header, and a redirect to another origin does not carry it.
+  To test the application's own check, a request sets the header to null (left out) or to a value of its own;
+  the result's `anti_csrf` says what went out. A refused write whose answer speaks of CSRF now carries a `hint`
+  that names `session_csrf`. `validate_finding` refuses to validate when the proof carried the header and the
+  control was a write in a session that sent none: the application's CSRF check may be what refused that
+  control. A source with a URL costs one GET per write, counted in the request budget.
+- **Branches of one run (FIX_SPEC A1, part 4, first of three changes).** Several sessions can now work one
+  engagement at the same time. `branch_run` puts a second run on the manifest of an open run: no new manifest,
+  the same scope digest. A branch does not inherit the approval: it is a run in `created` and sends nothing
+  until the analyst has approved it in its own popup. Every checklist row belongs to one run of the family: a
+  new branch takes an even share of the rows nobody has started on, `reassign_rows` moves such rows later, and
+  a row with an attempt, evidence, an annotation or a request sent for it does not move (`row_not_idle`).
+  Rows are moved, not copied, so no row has two owners. The target is shared: the pace, the hold after an
+  outage and the `preceded_outage` refusals read the requests of every branch, and a request of a run that has
+  branches takes one of the family's slots first, so the branches together never have more requests in flight
+  than the pace limit, and never two with a session. A request that finds no slot waits, and after 120
+  seconds it is refused unsent (`target_busy`). `branch_status` lists the family. A run without branches
+  behaves as before and takes no slot. Not in this change: surfaces and coverage cells are not split yet, a
+  branch does its own discovery, and findings are not yet de-duplicated or merged across branches.
+- **The access grid counts toward depth (FIX_SPEC A4, part 7).** `access_replay` sent the request with no
+  session and under every other session, but none of it counted toward the depth floor of the
+  `access_control_matrix` cell: the model had to send the same pairs again with `test_family`. Each answered
+  pair is now recorded as the family it tried: `anonymous_replay`, `per_session_replay`, and `verb_drift` for
+  the GET variant of a request that is no GET. The pair in the result carries `test_family`. The OPTIONS
+  request, a pair the firewall blocked and a request of the model's that stands in for a pair count for
+  nothing. A grid recorded by an earlier version gets its families on the next `access_replay` call, which
+  sends nothing for it. The floor of three families still needs one the model tries itself on a GET surface,
+  and the verdict stays the model's (`record_coverage` with `matrix`).
+- **Recovery after an outage (FIX_SPEC A4, parts 3, 5 and 6).** After an outage the cells closed with
+  `preceded_outage` stayed not tested for the rest of the run, even when the target came back, and the model
+  sat out a hold with a sleeping shell command. Now: `target_health` takes `wait_seconds` and waits on the host
+  for the hold's remaining seconds, at most 45 in one call (`waited_seconds`), then sends its two canaries.
+  During a hold it returns `meanwhile`: work that sends nothing to the target, with the run's own numbers
+  (findings that lack report fields, stored answers and open hypotheses to read, related leads). When it sees
+  the target answer again it returns `lifted`: each unanswered GET that asked no work of the server may go out
+  once more, and the cells recorded blocked with `preceded_outage` for it re-open (`reopened_cells`). Kept
+  closed: a request of a server-work class, a timing family, any method but GET, and a request that began a
+  second silence. A cell stays blocked while another request of its class is still closed on that page. The
+  lift is the run's `outage.lifted` event (`airt/silence.py`); the wait and the suggestions are in
+  `airt/recovery.py`. The `target_unavailable` refusal now names `wait_seconds`. The `access_replay` family tag
+  (part 7) is not in this change.
+- **Pacing before an outage (FIX_SPEC A4, parts 1, 2 and 4).** In a measured run a target went silent right
+  after a burst of signed-in requests, AIRT backed off only after the timeouts, and 34 of 88 rows were never
+  finished. A `send_requests` batch now starts at 2 at once instead of the manifest's limit. The limit halves on
+  the first unanswered request, and that concurrency is not tried again in the run; it halves when answers slow
+  to three times the first batch's median and to 1.5 seconds or more; it grows by one after 25 answered requests,
+  up to `budgets.max_concurrency`. Items that carry a session run one at a time, whichever session (before, one
+  lane per session ran side by side). The result's `pace` says when the limit moved and why. `target_health`
+  adds `possible_block` when the requests before a silence came fast or carried a session. The state is the
+  run's latest `pace.changed` event (`airt/pace.py`). One existing test changed with the rule: a batch under a
+  limit of 3 now starts at 2. Outage recovery (parts 3, 5, 6) and the `access_replay` family tag (part 7) are
+  not in this change.
+- **Related leads: AIRT looks beside the run, labelled.** Looking beyond the current run was wanted, but it
+  happened by accident and as orders. `coverage_status` and the Stop hook now carry a separate list, "Related
+  leads", fed from three places: pairs of the run's own findings whose classes fit together and that were not
+  chained yet (eight pair rules in `airt/catalog/chain-leads.yaml`), other runs of the same engagement (their
+  findings and the endpoints they mapped that this run has not), and other runs on the same data folder with
+  what they share with this one. Each lead names the run it came from and says `in scope` or `out of scope`. A
+  lead never enters `next` and keeps no run open. A lead outside the scope carries the `request_scope_amendment`
+  call and the words "needs analyst approval"; the scope proxy refuses traffic there until the analyst approves.
+  When a turn ends without a block, the hook shows the analyst the list once per session, and again only when a
+  lead is new. A lead's text holds run IDs, class IDs, finding IDs and addresses, never a finding's title.
+- **The report keeps the leads.** A lead nobody followed was lost when the run ended. The report now has an
+  appendix "Related leads (not tested)" after the unvalidated leads, in Markdown, HTML, PDF and Word, and
+  `report.json` holds the same list as `related_leads`. It lists the pairs of the run's own findings that may
+  combine and the open work of other runs of the same engagement, each with where it came from and what it
+  rests on, in words for a reader who runs no operation. A lead that points at another engagement on the data
+  folder is counted (`left_out`) and never listed: one engagement's hosts do not belong in another one's
+  report. The appendix is left out when there is no lead to list.
+
 ## 2.6.5 (2026-12-07)
 
 - **Not applicable is shown, not said.** In two measured runs a third to a half of the coverage matrix left the

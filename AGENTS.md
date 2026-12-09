@@ -120,8 +120,24 @@ evidence shows.
   Never put a token in a header yourself (refused). A token jar is sent only to the origin that issued it
   (`token_origin_mismatch` otherwise). The first POST in a jar is primed with a GET automatically; read
   the result's `hint` before concluding a login failed.
+- **Anti-CSRF header.** When an application refuses a write for a missing CSRF value (the result's `hint` says
+  so), call `session_csrf(run_id, session, source, header, url)` once for that session: `source` is
+  `cookie:<name>`, `json:<dotted.path>`, `header:<Name>` or `html:<name>`, the last three with the in-scope `url`
+  AIRT reads the value from. AIRT then adds the header with a fresh value to every write of that session, also
+  when it replays a request. Do not fetch the value and set the header yourself: a stored request with a value in
+  it fails when it is replayed. To test the check itself (class `csrf`), send the write with that header set to
+  null, or to a value of your own, and read `anti_csrf` in the result. A second session needs its own
+  `session_csrf` before it serves as a control for a write.
 - `send_requests` takes up to 100 `send_request` items with the same checks per item; inspect every result line.
   `import_openapi` adds every operation of an in-scope API description as a surface; it tests nothing by itself.
+  Given a Swagger UI page it follows the script the page loads and reads the description from there (inline or by
+  its in-scope URL; `followed` lists the hops); a path the application answers with its own HTML page is not a
+  description.
+- **Endpoints a page's scripts name.** `browser_attack_surface` and `browser_crawl` also read the scripts a page
+  loads and add each server path they name as a surface (source `script`, with the query names the script
+  writes; a path a script extends with a value takes an id). Nothing is sent for this. A name in a script is not
+  proof the endpoint exists or takes GET: send it once and try the methods the page would use before you test
+  its cells. `coverage_status` counts the surfaces no request has reached yet under `source_only`.
 - **Test records** (`authz_status` shows `test_records: true`): where the application lets a user add content (a
   post, a comment, a paste, a basket item, an upload, a sign-up with a made-up name), add a record of your own and
   test what handles it: stored XSS, upload handling, mass assignment, the workflows. Put `AIRT` and the run id in a
@@ -136,6 +152,8 @@ evidence shows.
 - More scope: `request_scope_amendment(run_id, reason, origins, paths)` records the request and returns the
   analyst's `amend_scope` command. Never test the new origins or paths before `authz_status` shows the new digest.
 - After `target_unavailable`, honor the hold `target_health` reports; `probe: true` checks recovery with two canaries.
+  To sit out a hold, call `target_health` with `wait_seconds`: AIRT waits (at most 45 seconds a call) and then
+  probes. Never wait with a sleeping `run_shell` command. Its `meanwhile` lists work that needs no target.
 - `send_request` returns evidence but sets no verdict. Report what the response shows, cite the
   evidence ID, and say what it does not establish.
 
@@ -195,13 +213,25 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
 - Findings you raise go through `propose_finding`, then `validate_finding` (AIRT replays the request
   and checks the proof, with a control request). They stay "proposed" or "validated".
   The control replays in the session its request used; `control_session` (a jar name or `anonymous`) changes
-  only the control.
+  only the control. A browser proof of XSS carries its own control: the same page loaded without the value. When
+  the proof is a create request (POST or PUT) with an e-mail address in its body and the replay is refused
+  because that address now exists, AIRT sends it once more under a new address (`checks.fresh_identity`); only
+  in a run that may add test records, and the record it makes is one of yours to list and delete.
 - One finding per issue, with its **affected URLs** (instances): a proposal with the same CWE, the same endpoint
   (path template or parent path) and the same parameter attaches to that finding (`attached_to`, `instance_id`,
   `merge_reason`); otherwise it becomes a new finding with `related` set. A model finding takes precedence over a
   scanner lead (the lead gets `superseded_by`). `split_instance` moves a URL into its own finding; `separate` plus a
   `note` forces a new one.
   `validate_finding --instance-id` proves one URL.
+- **Decision replay.** When the target decides something and does not answer alike every time (an agent that
+  approves, rejects, grants or refuses), prove the finding with `validate_finding` and `decision`
+  (`json:<dotted.path>`, `header:<Name>` or `regex:<pattern>`: where the answer carries the decision),
+  `decision_expect` (the decision your payload causes) and `control_evidence_id` (the same request without the
+  payload). AIRT sends both several times in turn and counts: the control must never give that decision, the
+  payload at least 3 times and at the stated rate (`repeat`, `min_rate`). It costs 2 x `repeat` requests, so use
+  a request that is harmless to repeat, on a record of your own. Report the counts from `checks.decision`, not
+  "always" or "sometimes". A failed replay is a result: do not lower `min_rate` to get a pass, and do not swap
+  the control for one that suits.
 - Every reported finding needs its report fields and figures: `update_finding` (observation, impact, scenario,
   remediation, references, CVSS vector) and screenshots from `capture_evidence_screenshot` (request and response,
   or a recon operation and its facts, as an image) or `browser_screenshot --finding-id` (the page, `--session` for
@@ -254,6 +284,19 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   floor or to shorten the work list. AIRT closes by itself the classes whose technology the run never saw (no
   token, no XML, no GraphQL endpoint): leave those alone. A request AIRT refuses makes the cell `blocked` with
   that code. Host and service cells keep their own rule (recon evidence).
+- **Where a class applies, it is tested.** `not_applicable` is refused with `applies_here` for an input class
+  (injection, XSS, traversal, redirect, SSRF and the like) on a parameter the surface takes, for `idor` and
+  `access_control_matrix` on a route that takes an id, and for `jwt` once the run holds a bearer token, unless
+  the page answered a request without a session with a 2xx status. Those cells end `tested_clean` at the depth
+  floor, `vulnerable`, or `blocked`. Encoded or filtered output is a clean result, not an absent class. The
+  evidence you name for a `not_applicable` cell is a request to that surface (`evidence_elsewhere` otherwise);
+  only the header-level classes (clickjacking, cors, hardening, TLS, host header, cache poisoning, request
+  smuggling) may name another page's answer.
+- **A page behind the sign-in is tested signed in.** A page that answered every request without a cookie session
+  with 401, 403, or a GET with a redirect, while the run holds one (`account:<alias>`), cannot be closed
+  `tested_clean` or `not_applicable` (`session_untried`): send it with that session and open it with
+  `browser_attack_surface` (session set) so the forms it shows join the map, then work its cells. A bearer token
+  does not count here. A form that takes a password (a sign-in, a sign-up, a reset) is not asked for this.
 - **A `blocked` cell is a cell that was not tested.** `coverage_status.cells.summary` counts four states: `tested`,
   `not_applicable`, `not_tested` (with `not_tested_by_reason`) and `open`. Say them that way: never call a
   `blocked` cell closed, done or clean, and give the analyst the share tested (`tested` of `applies`). Cells
@@ -313,11 +356,34 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   `business_logic` cells (param `WF1.A1`); break each one with `test_family` requests on your own test accounts.
   With two or more sessions call `access_matrix`, send one request per session and anonymous for each cell, and
   record `matrix` (session, expected, observed, evidence_id) with `record_coverage`.
+- **Agents and what they read.** When the target has an AI agent that decides or acts, call `add_agent` with the
+  URL where its answer or decision is read and every channel it reads: `chat`, `record_field:<field>`,
+  `attachment:<file>`, `tool_description:<tool>`. Each channel gets one cell per agent class of its kind
+  (`prompt_injection`, `indirect_injection`, `goal_hijack`, `policy_bypass`, `tool_poisoning`,
+  `excessive_agency`), with the channel id as param (`AG1:chat`); each class has its own families and floor.
+  Send requests with `test_class`, `test_param <channel id>` and `test_family`, to the URL that plants the text
+  and then to the agent's own URL; a cell closes only with evidence of a request to the agent's URL. An agent
+  class without a channel, or a channel with a class of another kind, is refused before anything is sent.
+  Skill `airt-pb-ai-agent`.
+- **A finding's class.** AIRT classes a finding by the cell it was recorded on, then by the class its evidence
+  was sent for, then by the agent it sits on, and by its CWE last. So send the proving requests with
+  `test_class` and `test_param` of the cell they belong to, and record the cell as `vulnerable` with the finding
+  id; a finding proved with requests that name no cell falls back to the CWE table.
+- **Find what an agent reads.** After you have made the application's ordinary writes once (a vendor, a ticket,
+  a comment), call `sweep_agent_inputs`: AIRT sends each of those writes again with a tagged instruction in every
+  free-text field, then checks every answer of the run. Make each agent work on the planted records. A
+  `send_request` result with `agent_tags` names the field: `obeyed` means an answer followed the planted text,
+  `seen` means a recorded agent quoted it. The field becomes a `record_field` channel with open cells; work
+  them. A hit is a lead, not a finding. The planted records are test records of yours: name them in your summary
+  and delete them when the application lets their owner (`list_agent_tags` lists them).
 - **Replay the grid first.** `access_replay(run_id)` replays one plain signed-in request of every surface as
   anonymous and under each other session and records the pairs on the cell (status, length, `same_as_owner`,
   `denied`, evidence id; never a body). A pair that got the owner's answer is a `lead`, a question for you: a public
   page answers everyone alike. Judge it, confirm with one more request if needed, then `record_coverage` with
   `matrix`. It also asks OPTIONS and tries a GET on a non-GET surface; a state-changing variant is never sent by it.
+  Each answered pair carries `test_family` and counts toward the cell's depth floor (`anonymous_replay`,
+  `per_session_replay`, `verb_drift` for the GET variant): do not send those pairs again to tag them. The
+  families it did not try are yours, and so is the verdict: the grid closes no cell.
 - **GraphQL APIs.** An endpoint that takes GraphQL documents is one URL with many operations, so the matrix would hold
   it as one surface. `import_graphql(run_id)` (a saved introspection result with `path`, else one introspection
   request) adds a surface for every query and mutation, shown in `coverage_status` as `<endpoint>#query:<field>` or
@@ -338,6 +404,21 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   Once every cell is closed, `coverage_status` returns `lenses_open` instead of `complete`: answer each lens with
   `record_lens` (evidence ids, or a reason of 20+ characters), testing anything it turns up first. `complete_run`
   refuses while lenses are open; `critique_findings` reports open hints as gate G10.
+- **Closed cells are not the whole of the work.** In an autonomous run `coverage_status` stays incomplete, and
+  lists the gaps under `work_open`, while a hint is neither tested nor dismissed, fewer than
+  `autonomy.min_hypotheses` hypotheses were recorded (default 3) or one is still active, or a class the map gave
+  cells to (injection, access control, tokens, uploads, XXE, mass assignment, CSRF, sessions, workflows) has no
+  cell tested to its floor, vulnerable or blocked. A held cookie session also asks for the pages mapped with it
+  (`browser_attack_surface` or `browser_crawl` with `session`), and two sessions or more for an `access_replay`
+  after the last new one arrived. Hints marked required (a sweep `lead`, a captured token, a gained session, a
+  new API resource, API documentation, a reflected value, a sequential id and others) are dismissed only with
+  `evidence_ids` of requests that show they do not apply. A hint whose classes are all settled on its target,
+  at least one tested to its floor or vulnerable, is answered by `record_coverage` itself (`hints_answered`):
+  no `ack_hint` is needed for it. `H-verb-drift` asks, for each API resource: as each test account and as
+  anonymous, send the write methods (POST on the collection, PUT, PATCH, DELETE on an item) and compare what
+  each caller may do with its role; a write to a record no test account owns goes through
+  `request_state_change` with its undo. A hard stop ends the run whatever is open here; the analyst turns the
+  gate off with `autonomy.work_gate: false`, never you.
 - **Critique and escalation.** Before finishing, call `critique_findings` and fix what fails (proof, control,
   playbook read, depth, limits, sweep, duplicates, severity, report fields, a High or Critical severity on a claim
   nobody verified). For each proved finding call
@@ -384,6 +465,10 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   it is no test of the application and does not count toward depth. Never reshape a request to get past the
   firewall. When only blocked requests reached a cell, close it as `blocked` with the code `waf_blocked` and say
   what the firewall stopped; `coverage_status.waf` counts the blocks.
+- **Pacing.** AIRT sets how many items of a `send_requests` batch run at once: it starts at 2, halves on an
+  unanswered request or slowing answers, and grows after 25 answered requests (`pace` in the result). Items with a
+  session go one at a time. Do not split a batch into parallel calls to go faster. When `target_health` shows
+  `possible_block`, tell the analyst: a block is theirs to check from another network, not yours to get around.
 - **Requests that get no answer.** `send_requests` stops at the first request that gets no answer: the items not yet
   started come back `not_sent`, and `stopped_at` names the first one. A batch with an item that makes the server work
   (ssrf, xxe, command_injection, file_upload, deserialization, a timing family, a multipart body) goes one at a time
@@ -394,6 +479,11 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   for the rest of the run, and you record the cell `blocked` with the code `preceded_outage`. A fetch of the
   application's own origin is tried once. Record the outage once as an availability observation with the evidence id of
   the request that got no answer; never send it again and never alter it to get past the refusal.
+- **When the target answers again.** `target_health` returns `lifted` once it has seen an answer: the unanswered
+  GET requests that asked no work of the server. Each may go out once more, and the cells you recorded `blocked`
+  with `preceded_outage` for them are open again (`reopened_cells`): test them. Everything else stays refused (a
+  request that makes the server work, a timing family, any method but GET), and so does a lifted request that
+  begins a second silence. Only AIRT lifts a refusal; never treat an answer you saw as a lift.
 - **Components and leaked secrets.** `list_components` lists what the target runs and each known-vulnerable version
   as a lead with a harmless confirmation step. `secrets_seen` on a result and `list_secrets` list keys and tokens the
   target leaked, masked. Both are leads: confirm, report (the masked form only), and never use a found value.
@@ -446,6 +536,14 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   its `stale` block says which manifest file changed and when: tell the analyst that, once, and never edit or
   rewrite a manifest to repair it. A `start_engagement` warning `other_run_open` means another kit folder has an
   approved run on the same engagement: report it in your first reply.
+- **Branches.** `branch_run` makes a second run on the manifest of an open run, for another session to work the
+  same engagement at the same time. The branch is not approved: give the analyst the command in its
+  `next_action` and wait, exactly as for a new run. The parent's approval never covers a branch, and a branch's
+  never covers the parent. Each checklist row belongs to one run of the family; work only the rows of your own
+  run. `reassign_rows` moves rows nobody has started on (`row_not_idle` names the ones somebody has), and
+  `branch_status` lists the runs, their rows and the state they share. The target is one: when another branch
+  ran into a hold, your requests are held too, and `target_busy` means the family's requests in flight were at
+  the limit for two minutes: nothing went out, so send it again later and do not try another route.
 - **Hop limit.** `hop_limit` in the manifest is how many steps a chain of findings may take. Past it
   `propose_finding` answers `hop_limit`: record the untaken step with `record_stop_line` (`why_stopped: hop_limit`)
   and tell the analyst. Do not look for another way to continue the chain.
@@ -465,6 +563,14 @@ that a handoff needs them to open it (`AIRT_GUARD_TOOL_ALLOW`, see `docs/GUARD.m
   writes the ledger for the defence team, and `detection_scorecard` shows the verdicts they gave. A verdict is the
   defenders' statement: you never record one (`record_detection` and `import_detections` are the analyst's), and an
   action nobody reviewed stays `not_reviewed`, never "not detected".
+- **Related leads.** `coverage_status.related_leads` (and the Stop hook, under the same label) lists what lies
+  beside the work list. It is never an order: `next` comes first, and a lead keeps no run open. Each lead names
+  the run it came from and its `scope`. An `in scope` lead you may test like any idea: a `chain` lead pairs two of
+  your findings (test the pair, link new proof with `propose_finding(chained_from=[...])`); a lead from another
+  run lists endpoints to register with `add_surface` and that run's findings. Never call an operation with another
+  run's ID to read more. An `out of scope` lead is not yours to test: if it matters, call
+  `request_scope_amendment` as the lead says, give the analyst the command it returns, and send nothing there
+  before `authz_status` shows the new digest.
 - **Little time.** With `autonomy.order: impact` in the manifest, `coverage_status.next` and `next_task` offer the
   first-tier cells of every surface first, and `coverage_status.pace` says how many open cells fit in the time
   left. Cells still open at the end stay open: the report lists them as untested.

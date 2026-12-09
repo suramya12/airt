@@ -330,6 +330,13 @@ autonomy: {mode: full, import_sessions: true, share_traces: true}
   behind that sign-in, inside the manifest's origins and with the limits of any signed-in testing. The popup
   names this. `session_list` shows `gained_by`, the evidence id of the request that gave the session. Switch it
   off when the rules of engagement say a sign-in flaw is proved and reported, and no account is entered.
+- `work_gate` (on in autonomous mode; `work_gate: false` switches it off) and `min_hypotheses` (default 3): an
+  autonomous run is complete only when the work a reviewer checks is done too. `coverage_status` stays
+  incomplete, and names the gaps under `work_open`, while a hint is unanswered, fewer than `min_hypotheses`
+  hypotheses were recorded or one is still active, a class with cells was closed not applicable everywhere, a
+  held cookie session was never used to map, or two sessions were never replayed against each other. Expect
+  longer runs and more requests. Switch it off for a short run where closed cells are enough; the budgets, the
+  window and every other hard stop end a run as before.
 - `progress_seconds` (default 120; `progress_seconds: 0` switches it off): AIRT composes a three-line progress note
   from its own records (what the run is doing now and where, what is done, the next two steps) and hands it to the
   model inside a tool result (`progress_due`) at every new task and at least this many seconds apart. The model
@@ -566,7 +573,7 @@ error, the requests used and the browser pages visited. `.\airt.ps1 list_finding
 
 ```text
 airt/              engine: typed ops, scope, proxy, checks, worker, approvals, findings, report, adapters, MCP server, chat
-airt/catalog/      checks, coverage rules (39 application and 13 infrastructure classes, families, depth floors), toolbelt, references
+airt/catalog/      checks, coverage rules (45 application and 13 infrastructure classes, families, depth floors), toolbelt, references
 runner/            sealed runner image: Dockerfile, relay, self-test probe, tool downloader
 .agents/skills/    workflow skills, 51 class playbooks, 13 framework packs; mirrored to .claude/skills/
 AGENTS.md          runtime rules for any model driving AIRT (CLAUDE.md imports it)
